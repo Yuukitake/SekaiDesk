@@ -21,6 +21,7 @@ class MediaService : public QObject {
     Q_PROPERTY(bool canNext READ canNext NOTIFY mediaChanged)
     Q_PROPERTY(bool canPrev READ canPrev NOTIFY mediaChanged)
     Q_PROPERTY(bool canSeek READ canSeek NOTIFY mediaChanged)
+    Q_PROPERTY(double playbackRate READ playbackRate NOTIFY mediaChanged)
     Q_PROPERTY(QVariantList players READ players NOTIFY mediaChanged)
 
 public:
@@ -39,6 +40,7 @@ public:
     bool canNext() const { return m_canNext; }
     bool canPrev() const { return m_canPrev; }
     bool canSeek() const { return m_canSeek; }
+    double playbackRate() const { return m_playbackRate; }
     QVariantList players() const { return m_players; }
 
     Q_INVOKABLE void playPause();
@@ -61,6 +63,7 @@ private:
                        const QString& album, const QString& sourceApp,
                        const QString& artUrl, double posSec, double durSec,
                        bool canNext, bool canPrev, bool canSeek,
+                       double playbackRate,
                        const QVariantList& players);
 
     bool m_hasSession = false;
@@ -75,9 +78,11 @@ private:
     bool m_canNext = false;
     bool m_canPrev = false;
     bool m_canSeek = false;
+    double m_playbackRate = 1.0;
     QVariantList m_players;
     QString m_cmdFile;
     QString m_artDir;
+    QString m_lastCleanedArtPath;
 
     QProcess* m_proc = nullptr;
     QByteArray m_buf;

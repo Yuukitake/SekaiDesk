@@ -483,20 +483,20 @@ void LyricsService::onTimelineUpdated()
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const double reported = m_media->positionSec();
     const bool playing = m_media->isPlaying();
+    const double rate = (m_media->playbackRate() > 0.05) ? m_media->playbackRate() : 1.0;
 
     double curInterp = m_anchorPosSec;
     if (m_wasPlaying && m_anchorMs > 0) {
         const qint64 elapsed = now - m_anchorMs;
         if (elapsed > 0 && elapsed < 300000)
-            curInterp += elapsed / 1000.0;
+            curInterp += (elapsed / 1000.0) * rate;
     }
 
-    if (m_lastReportedPosSec < 0.0 || qAbs(reported - m_lastReportedPosSec) > 0.25) {
+    if (m_lastReportedPosSec < 0.0 || !playing || qAbs(reported - curInterp) > 1.2) {
         m_anchorPosSec = reported;
         m_anchorMs = now;
-    } else if (playing != m_wasPlaying) {
-        if (!playing)
-            m_anchorPosSec = curInterp;
+    } else if (playing && qAbs(reported - curInterp) > 0.15) {
+        m_anchorPosSec = curInterp + (reported - curInterp) * 0.25;
         m_anchorMs = now;
     }
 
@@ -846,9 +846,10 @@ void LyricsService::updateActiveLine()
 
     double currentPos = m_anchorPosSec;
     if (m_media && m_media->isPlaying() && m_anchorMs > 0) {
+        const double rate = (m_media->playbackRate() > 0.05) ? m_media->playbackRate() : 1.0;
         const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_anchorMs;
         if (elapsed > 0 && elapsed < 300000)
-            currentPos += elapsed / 1000.0;
+            currentPos += (elapsed / 1000.0) * rate;
     }
 
     int idx = -1;

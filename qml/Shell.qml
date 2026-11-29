@@ -15,7 +15,12 @@ import SekaiDesk
 
 PanelWindow {
     id: dockWindow
-    visible: !GameModeService.active
+    readonly property bool externalPresetActive: ThemeStore.activePreset !== "pjsk" && ThemeStore.activePresetQmlUrl !== ""
+    readonly property bool presetHandlesQuickPanel: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesQuickPanel
+    readonly property bool presetHandlesLauncher: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesLauncher
+    readonly property bool presetHandlesOsd: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesOsd
+    readonly property bool presetHandlesNotifications: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesNotifications
+    visible: !GameModeService.active && !externalPresetActive
     acceptFileDrops: true
     property bool dropFlash: false
 
@@ -37,7 +42,7 @@ PanelWindow {
         })
     }
 
-    readonly property bool needsEdgePolling: themeHub.dockAutoHide || themeHub.barAutoHide
+    readonly property bool needsEdgePolling: themeHub.dockAutoHide || themeHub.barAutoHide || externalPresetActive
     onNeedsEdgePollingChanged: WindowTracker.setEdgePollingNeeded(needsEdgePolling)
     Component.onCompleted: WindowTracker.setEdgePollingNeeded(needsEdgePolling)
 
@@ -2136,7 +2141,7 @@ PanelWindow {
     // =========================================================================
     PanelWindow {
         id: topBarWindow
-        visible: !GameModeService.active
+        visible: !GameModeService.active && !dockWindow.externalPresetActive
         readonly property bool effectiveFullscreen: topBarWindow.fullscreenActive || GameModeService.active
 
         readonly property string barEdge: themeHub.barEdge
@@ -2175,10 +2180,10 @@ PanelWindow {
         onWidthChanged: if (visible && width !== targetW) barGeoGuardTimer.restart()
         onHeightChanged: if (visible && height !== targetH) barGeoGuardTimer.restart()
 
-        reserveTopBar: !themeHub.barAutoHide && !topBarWindow.fullscreenActive
+        reserveTopBar: !themeHub.barAutoHide && !topBarWindow.fullscreenActive && !dockWindow.externalPresetActive
         reserveEdge: barEdge
-        reserveHeight: (themeHub.barAutoHide || topBarWindow.fullscreenActive) ? 0 : stripThickness
-        clickThrough: topBarWindow.fullscreenActive
+        reserveHeight: (themeHub.barAutoHide || topBarWindow.fullscreenActive || dockWindow.externalPresetActive) ? 0 : stripThickness
+        clickThrough: topBarWindow.fullscreenActive || dockWindow.externalPresetActive
 
         property string timeText: ""
         property string dateText: ""
@@ -2224,6 +2229,11 @@ PanelWindow {
                     themeHub.settingsOpen = false
                     topBarWindow.quickPanelClosedAt = Date.now()
                     topBarWindow.quickPanelOpen = false
+                    return
+                }
+                if (dockWindow.presetHandlesQuickPanel && externalPresetLoader.item && typeof externalPresetLoader.item.toggleQuickPanel === "function") {
+                    topBarWindow.quickPanelOpen = false
+                    externalPresetLoader.item.toggleQuickPanel(true)
                     return
                 }
                 if (!topBarWindow.quickPanelOpen && (Date.now() - topBarWindow.quickPanelClosedAt) < 120)
@@ -4931,7 +4941,7 @@ PanelWindow {
     // =========================================================================
     PanelWindow {
         id: quickPanelWindow
-        visible: !topBarWindow.effectiveFullscreen && (topBarWindow.quickPanelOpen || stageLift < hiddenLift || notifAlertPeek || themeHub.settingsOpen || flipProgress > 0.001 || flipPrepTimer.running || flipAnim.running || flipRingAnim.running || settingsEnterAnim.running || settingsExitAnim.running)
+        visible: !topBarWindow.effectiveFullscreen && !presetVeilWindow.veilActive && (topBarWindow.quickPanelOpen || stageLift < hiddenLift || notifAlertPeek || themeHub.settingsOpen || flipProgress > 0.001 || flipPrepTimer.running || flipAnim.running || flipRingAnim.running || settingsEnterAnim.running || settingsExitAnim.running)
         clickThrough: !panelWanted && !settingsWanted && !notifAlertPeek
         color: "transparent"
 
@@ -5288,6 +5298,8 @@ PanelWindow {
         Connections {
             target: NotificationService
             function onNewNotificationReceived(item) {
+                if (dockWindow.presetHandlesNotifications)
+                    return
                 if (!item || themeHub.notifyStyle !== "phone")
                     return
                 if (themeHub.notifyQuietFullscreen && topBarWindow.fullscreenActive)
@@ -8060,6 +8072,7 @@ PanelWindow {
                                                 if (s === "desktop") return "04 · DESKTOP"
                                                 if (s === "system") return "05 · HOTKEYS & SYSTEM"
                                                 if (s === "about") return "06 · ABOUT"
+                                                if (s === "presets") return "07 · PRESETS & STORE"
                                                 return "SEKAIDESK SETTINGS"
                                             }
                                             font.family: "Segoe UI"; font.pixelSize: 28; font.weight: Font.Black; color: themeHub.phoneInk
@@ -8093,6 +8106,39 @@ PanelWindow {
                                                 id: bandDotMa
                                                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                 onClicked: themeHub.setBand(modelData.id)
+                                            }
+                                        }
+                                    }
+
+                                    // Presets & Theme Store pill
+                                    Item {
+                                        width: 132; height: 46
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        Rectangle { x: 4; y: 4; width: parent.width; height: parent.height; radius: 14; color: "#1A1B2E" }
+                                        Rectangle {
+                                            x: landPresetsMa.pressed ? 3 : 0; y: landPresetsMa.pressed ? 3 : 0
+                                            width: parent.width; height: parent.height; radius: 14
+                                            color: (themeHub.landscapeContent === "settings" && themeHub.settingsSection === "presets")
+                                                   ? themeHub.accentB
+                                                   : (landPresetsMa.containsMouse ? themeHub.accentA : themeHub.phoneCardBg)
+                                            border.width: 3
+                                            border.color: (landPresetsMa.containsMouse || themeHub.settingsSection === "presets") ? "#1A1B2E" : themeHub.phoneBorder
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "🎨 PRESETS"
+                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black
+                                                color: (landPresetsMa.containsMouse || themeHub.settingsSection === "presets") ? "#1A1B2E" : themeHub.phoneInk
+                                            }
+                                            MouseArea {
+                                                id: landPresetsMa
+                                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    Qt.callLater(() => {
+                                                        themeHub.landscapeContent = "settings"
+                                                        themeHub.settingsSection = "presets"
+                                                        ThemeStore.refreshCatalog()
+                                                    })
+                                                }
                                             }
                                         }
                                     }
@@ -10357,6 +10403,347 @@ PanelWindow {
                                         }
                                     }
                                 }
+
+                                // ==== SUBPAGE 07: PRESETS & THEME STORE ====
+                                Column {
+                                    id: pstSubpage
+                                    visible: themeHub.settingsSection === "presets"
+                                    anchors.fill: parent
+                                    spacing: 14
+
+                                    // Top Store Toolbar
+                                    Rectangle {
+                                        width: parent.width
+                                        height: 62
+                                        radius: 18
+                                        color: themeHub.phoneCardBg
+                                        border.width: 3
+                                        border.color: themeHub.phoneBorder
+
+                                        Row {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 16
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 12
+
+                                            Rectangle {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: pstActiveBadgeTxt.implicitWidth + 22
+                                                height: 32; radius: 16
+                                                color: themeHub.accentA
+                                                border.width: 2.5; border.color: "#1A1B2E"
+                                                Text {
+                                                    id: pstActiveBadgeTxt
+                                                    anchors.centerIn: parent
+                                                    text: "ACTIVE: " + ThemeStore.activePreset.toUpperCase()
+                                                    font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black
+                                                    color: "#1A1B2E"
+                                                }
+                                            }
+
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 480
+                                                elide: Text.ElideRight
+                                                text: ThemeStore.errorMessage !== "" ? ThemeStore.errorMessage : ThemeStore.statusMessage
+                                                font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold
+                                                color: ThemeStore.errorMessage !== "" ? "#FB7185" : themeHub.phoneMutedInk
+                                            }
+                                        }
+
+                                        Row {
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 14
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 10
+
+                                            Rectangle {
+                                                width: 158; height: 38; radius: 12
+                                                color: pstFolderMa.containsMouse ? themeHub.accentB : themeHub.phoneSubBg
+                                                border.width: 2.5; border.color: themeHub.phoneBorder
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "📁 OPEN FOLDER"
+                                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                                    color: pstFolderMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
+                                                }
+                                                MouseArea {
+                                                    id: pstFolderMa
+                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: Qt.callLater(() => ThemeStore.openThemesFolder())
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: 158; height: 38; radius: 12
+                                                color: pstRefMa.containsMouse ? themeHub.accentA : themeHub.phoneSubBg
+                                                border.width: 2.5; border.color: themeHub.phoneBorder
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: ThemeStore.refreshing ? "↻ SYNCING..." : "↻ REFRESH STORE"
+                                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                                    color: pstRefMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
+                                                }
+                                                MouseArea {
+                                                    id: pstRefMa
+                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    enabled: !ThemeStore.refreshing && ThemeStore.busyPresetId === ""
+                                                    onClicked: Qt.callLater(() => ThemeStore.refreshCatalog())
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Preset Cards Grid
+                                    Flickable {
+                                        id: pstFlick
+                                        width: parent.width
+                                        height: parent.height - 76
+                                        contentHeight: pstGrid.implicitHeight + 16
+                                        clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+
+                                        Grid {
+                                            id: pstGrid
+                                            width: pstFlick.width
+                                            columns: 2
+                                            columnSpacing: 16
+                                            rowSpacing: 16
+
+                                            Repeater {
+                                                model: ThemeStore.presets
+                                                delegate: Item {
+                                                    required property var modelData
+                                                    required property int index
+                                                    readonly property bool isActive: ThemeStore.activePreset === modelData.id
+                                                    readonly property bool isInstalled: !!modelData.installed
+                                                    readonly property bool isBuiltIn: !!modelData.builtIn
+                                                    readonly property bool hasUpdate: !!modelData.updateAvailable
+                                                    readonly property bool isBusy: ThemeStore.busyPresetId === modelData.id
+
+                                                    width: (pstGrid.width - 16) * 0.5
+                                                    height: 268
+
+                                                    Rectangle {
+                                                        x: 5; y: 5
+                                                        width: parent.width - 5; height: parent.height - 5
+                                                        radius: 20
+                                                        color: "#1A1B2E"
+                                                    }
+
+                                                    Rectangle {
+                                                        width: parent.width - 5; height: parent.height - 5
+                                                        radius: 20
+                                                        color: themeHub.phoneCardBg
+                                                        border.width: isActive ? 4 : 3
+                                                        border.color: isActive ? (modelData.accent || themeHub.accentA) : themeHub.phoneBorder
+                                                        clip: true
+
+                                                        // Preview Color Strip Banner
+                                                        Rectangle {
+                                                            id: pstCardBanner
+                                                            width: parent.width
+                                                            height: 62
+                                                            gradient: Gradient {
+                                                                orientation: Gradient.Horizontal
+                                                                GradientStop { position: 0.0; color: modelData.previewColorA || themeHub.accentA }
+                                                                GradientStop { position: 1.0; color: modelData.previewColorB || "#1E293B" }
+                                                            }
+
+                                                            Row {
+                                                                anchors.left: parent.left; anchors.leftMargin: 16
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                spacing: 10
+
+                                                                Text {
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    text: modelData.name || modelData.id
+                                                                    font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black
+                                                                    color: "#FFFFFF"
+                                                                    style: Text.Outline; styleColor: "#1A1B2E"
+                                                                }
+                                                            }
+
+                                                            Row {
+                                                                anchors.right: parent.right; anchors.rightMargin: 14
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                spacing: 6
+
+                                                                Rectangle {
+                                                                    visible: isActive
+                                                                    width: 78; height: 26; radius: 13
+                                                                    color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: "ACTIVE"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#4ADE80" }
+                                                                }
+
+                                                                Rectangle {
+                                                                    width: pstVerLbl.implicitWidth + 16; height: 26; radius: 13
+                                                                    color: "#CC1A1B2E"
+                                                                    Text {
+                                                                        id: pstVerLbl
+                                                                        anchors.centerIn: parent
+                                                                        text: "v" + (modelData.version || "1.0.0")
+                                                                        font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; color: "#FFFFFF"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Column {
+                                                            x: 16; y: 74
+                                                            width: parent.width - 32
+                                                            spacing: 8
+
+                                                            Text {
+                                                                width: parent.width
+                                                                text: "by " + (modelData.author || "Community")
+                                                                      + " · " + (modelData.license || "MIT")
+                                                                      + (modelData.sizeKb > 0 ? (" · " + modelData.sizeKb + " KB") : " · Built-in")
+                                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold
+                                                                color: themeHub.phoneMutedInk
+                                                                elide: Text.ElideRight
+                                                            }
+
+                                                            Text {
+                                                                width: parent.width
+                                                                height: 44
+                                                                wrapMode: Text.WordWrap
+                                                                maximumLineCount: 2
+                                                                elide: Text.ElideRight
+                                                                text: modelData.description || "Custom SekaiDesk desktop shell preset."
+                                                                font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold
+                                                                color: themeHub.phoneInk
+                                                            }
+
+                                                            // Tags row
+                                                            Row {
+                                                                width: parent.width
+                                                                spacing: 6
+                                                                Repeater {
+                                                                    model: modelData.tags || []
+                                                                    delegate: Rectangle {
+                                                                        required property string modelData
+                                                                        width: pstTagTxt.implicitWidth + 14; height: 22; radius: 11
+                                                                        color: themeHub.phoneSubBg
+                                                                        border.width: 1.5; border.color: themeHub.phoneBorder
+                                                                        Text {
+                                                                            id: pstTagTxt
+                                                                            anchors.centerIn: parent
+                                                                            text: modelData
+                                                                            font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold
+                                                                            color: themeHub.phoneMutedInk
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            // Download Progress Bar when busy
+                                                            Rectangle {
+                                                                visible: isBusy
+                                                                width: parent.width; height: 10; radius: 5
+                                                                color: themeHub.phoneSubBg
+                                                                border.width: 1.5; border.color: themeHub.phoneBorder
+                                                                clip: true
+                                                                Rectangle {
+                                                                    height: parent.height
+                                                                    width: parent.width * ThemeStore.downloadProgress
+                                                                    color: modelData.accent || themeHub.accentA
+                                                                }
+                                                            }
+
+                                                            // Action Buttons Row
+                                                            Row {
+                                                                visible: !isBusy
+                                                                width: parent.width
+                                                                spacing: 10
+
+                                                                // Primary button: Apply / Download / Active
+                                                                Rectangle {
+                                                                    width: (isInstalled && !isBuiltIn) ? parent.width - 108 : parent.width
+                                                                    height: 40; radius: 12
+                                                                    color: isActive
+                                                                           ? "#4ADE80"
+                                                                           : (pstPrimaryMa.containsMouse
+                                                                              ? (modelData.accent || themeHub.accentA)
+                                                                              : (isInstalled ? themeHub.phoneSubBg : themeHub.accentA))
+                                                                    border.width: 2.5
+                                                                    border.color: "#1A1B2E"
+
+                                                                    Text {
+                                                                        anchors.centerIn: parent
+                                                                        text: {
+                                                                            if (isActive) return "✓ CURRENTLY ACTIVE"
+                                                                            if (isInstalled) return "APPLY PRESET"
+                                                                            return "⬇ DOWNLOAD PRESET"
+                                                                        }
+                                                                        font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black
+                                                                        color: (isActive || !isInstalled || pstPrimaryMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
+                                                                    }
+
+                                                                    MouseArea {
+                                                                        id: pstPrimaryMa
+                                                                        anchors.fill: parent
+                                                                        hoverEnabled: true
+                                                                        cursorShape: isActive ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                                                        enabled: !isActive && ThemeStore.busyPresetId === ""
+                                                                        onClicked: {
+                                                                            const pid = modelData.id
+                                                                            const inst = !!modelData.installed
+                                                                            Qt.callLater(() => {
+                                                                                if (inst) {
+                                                                                    themeHub.settingsOpen = false
+                                                                                    themeHub.requestPresetSwitch(pid)
+                                                                                } else {
+                                                                                    ThemeStore.installPreset(pid)
+                                                                                }
+                                                                            })
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                // Update or Reinstall / Remove button for external installed packs
+                                                                Rectangle {
+                                                                    visible: isInstalled && !isBuiltIn
+                                                                    width: 98; height: 40; radius: 12
+                                                                    color: hasUpdate
+                                                                           ? themeHub.accentB
+                                                                           : (pstSecMa.containsMouse ? "#FB7185" : themeHub.phoneSubBg)
+                                                                    border.width: 2.5
+                                                                    border.color: themeHub.phoneBorder
+
+                                                                    Text {
+                                                                        anchors.centerIn: parent
+                                                                        text: hasUpdate ? "UPDATE" : "DELETE"
+                                                                        font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                                                        color: (hasUpdate || pstSecMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
+                                                                    }
+
+                                                                    MouseArea {
+                                                                        id: pstSecMa
+                                                                        anchors.fill: parent
+                                                                        hoverEnabled: true
+                                                                        cursorShape: Qt.PointingHandCursor
+                                                                        enabled: ThemeStore.busyPresetId === ""
+                                                                        onClicked: {
+                                                                            const pid = modelData.id
+                                                                            const upd = !!modelData.updateAvailable
+                                                                            Qt.callLater(() => {
+                                                                                if (upd)
+                                                                                    ThemeStore.installPreset(pid)
+                                                                                else
+                                                                                    ThemeStore.removePreset(pid)
+                                                                            })
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             }
 
@@ -10466,6 +10853,8 @@ PanelWindow {
         Connections {
             target: NotificationService
             function onNewNotificationReceived(item) {
+                if (dockWindow.presetHandlesNotifications)
+                    return
                 notifPeekWindow.pushNotification(item)
             }
         }
@@ -12519,7 +12908,7 @@ PanelWindow {
 
     SekaiOsd {
         themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen
+        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.presetHandlesOsd
     }
 
     ScreenRound {
@@ -12532,8 +12921,13 @@ PanelWindow {
     PowerTools {
         themeHub: themeHub
         fullscreenActive: topBarWindow.effectiveFullscreen
+        presetHandlesLauncher: dockWindow.presetHandlesLauncher
         onQuickPanelRequested: topBarWindow.quickPanelOpen = true
         onDismissQuickPanelRequested: quickPanelWindow.dismissImmediatelyForLauncher()
+        onExternalLauncherRequested: {
+            if (externalPresetLoader.item && typeof externalPresetLoader.item.toggleLauncher === "function")
+                externalPresetLoader.item.toggleLauncher(true)
+        }
     }
 
     WallpaperTransitionOverlay {
@@ -12542,25 +12936,300 @@ PanelWindow {
 
     DesktopImageWidgets {
         themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen
+        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
     }
 
     BarExtraPopups {
         id: barExtraPopups
         themeHub: themeHub
         topBarWindow: topBarWindow
-        fullscreenActive: topBarWindow.effectiveFullscreen
+        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
     }
 
     DockExtraCards {
         id: dockExtraCards
         themeHub: themeHub
         dockWindow: dockWindow
-        fullscreenActive: topBarWindow.effectiveFullscreen
+        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
     }
 
     DesktopWidgets {
         themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen
+        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
+    }
+
+    Loader {
+        id: externalPresetLoader
+        active: dockWindow.externalPresetActive
+        asynchronous: true
+        source: dockWindow.externalPresetActive ? ThemeStore.activePresetQmlUrl : ""
+        onLoaded: {
+            if (!item) return
+            if ("themeHub" in item) item.themeHub = themeHub
+            if ("presetDirUrl" in item) item.presetDirUrl = ThemeStore.activePresetDirUrl
+            if ("fullscreenActive" in item)
+                item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen)
+            if ("quickPanelOpen" in item)
+                item.quickPanelOpen = Qt.binding(() => topBarWindow.quickPanelOpen)
+            if (typeof item.requestQuickPanel === "function") {
+                item.requestQuickPanel.connect(() => {
+                    if (item.handlesQuickPanel && typeof item.toggleQuickPanel === "function")
+                        item.toggleQuickPanel(false)
+                    else
+                        topBarWindow.quickPanelOpen = !topBarWindow.quickPanelOpen
+                })
+            }
+            if (typeof item.requestLauncher === "function") {
+                item.requestLauncher.connect(() => {
+                    if (item.handlesLauncher && typeof item.toggleLauncher === "function")
+                        item.toggleLauncher(false)
+                    else
+                        themeHub.spotlightOpen = !themeHub.spotlightOpen
+                })
+            }
+            if (presetVeilWindow.veilActive)
+                presetVeilWindow.triggerFinishFill()
+        }
+        onStatusChanged: {
+            if (status === Loader.Error) {
+                const badId = ThemeStore.activePreset
+                const errStr = sourceComponent ? sourceComponent.errorString() : "Failed to load PresetShell.qml"
+                Qt.callLater(() => ThemeStore.reportPresetLoadError(badId, errStr))
+            }
+        }
+    }
+
+    // Smooth Preset Switch Crossfade Veil (NeoLeaf Cyan Liquid Wave Text Fill)
+    PanelWindow {
+        id: presetVeilWindow
+        property bool veilActive: false
+        property string pendingPresetId: ""
+        property string pendingLabel: "SekaiDesk"
+        property real fillProgress: 0.0
+        property real wavePhase: 0.0
+        property bool finishTriggered: false
+        property real veilAlpha: veilActive ? 1.0 : 0.0
+        Behavior on veilAlpha {
+            NumberAnimation {
+                duration: presetVeilWindow.veilActive ? 180 : 320
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        function triggerFinishFill() {
+            if (finishTriggered)
+                return
+            finishTriggered = true
+            presetVeilSafetyTimer.stop()
+            veilStage1Anim.stop()
+            veilStage2Anim.restart()
+        }
+
+        visible: veilActive || veilAlpha > 0.01
+        clickThrough: true
+        x: 0
+        y: 0
+        width: themeHub.screenW
+        height: themeHub.screenH
+        color: "transparent"
+
+        onWavePhaseChanged: if (visible) veilWaveCanvas.requestPaint()
+        onFillProgressChanged: if (visible) veilWaveCanvas.requestPaint()
+        onPendingLabelChanged: if (visible) veilWaveCanvas.requestPaint()
+        onVisibleChanged: {
+            if (visible) {
+                setPanelGeometry(0, 0, themeHub.screenW, themeHub.screenH)
+                veilWaveCanvas.requestPaint()
+            }
+        }
+
+        NumberAnimation {
+            id: wavePhaseAnim
+            target: presetVeilWindow
+            property: "wavePhase"
+            from: 0.0
+            to: Math.PI * 2.0
+            duration: 1050
+            loops: Animation.Infinite
+            running: presetVeilWindow.visible
+        }
+
+        NumberAnimation {
+            id: veilStage1Anim
+            target: presetVeilWindow
+            property: "fillProgress"
+            to: 0.72
+            duration: 680
+            easing.type: Easing.OutCubic
+        }
+
+        NumberAnimation {
+            id: veilStage2Anim
+            target: presetVeilWindow
+            property: "fillProgress"
+            to: 1.0
+            duration: 360
+            easing.type: Easing.InOutCubic
+            onFinished: presetVeilHoldTimer.restart()
+        }
+
+        Timer {
+            id: presetVeilSwapTimer
+            interval: 230
+            repeat: false
+            onTriggered: {
+                const pid = presetVeilWindow.pendingPresetId
+                if (pid !== "")
+                    ThemeStore.applyPreset(pid)
+                if (pid === "pjsk")
+                    presetVeilWindow.triggerFinishFill()
+                else
+                    presetVeilSafetyTimer.restart()
+            }
+        }
+
+        Timer {
+            id: presetVeilHoldTimer
+            interval: 150
+            repeat: false
+            onTriggered: presetVeilWindow.veilActive = false
+        }
+
+        Timer {
+            id: presetVeilSafetyTimer
+            interval: 2500
+            repeat: false
+            onTriggered: presetVeilWindow.triggerFinishFill()
+        }
+
+        Connections {
+            target: themeHub
+            function onPresetSwitchRequested(presetId) {
+                if (!presetId || presetId === ThemeStore.activePreset)
+                    return
+                quickPanelWindow.dismissImmediatelyForLauncher()
+                presetVeilSwapTimer.stop()
+                presetVeilHoldTimer.stop()
+                presetVeilSafetyTimer.stop()
+                veilStage1Anim.stop()
+                veilStage2Anim.stop()
+
+                presetVeilWindow.finishTriggered = false
+                presetVeilWindow.fillProgress = 0.0
+                presetVeilWindow.pendingPresetId = presetId
+                presetVeilWindow.pendingLabel = "SekaiDesk"
+                presetVeilWindow.veilActive = true
+                veilStage1Anim.restart()
+                presetVeilSwapTimer.restart()
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(0.067, 0.067, 0.075, 0.98 * presetVeilWindow.veilAlpha)
+
+            Item {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 120, 1020)
+                height: 240
+                opacity: presetVeilWindow.veilAlpha
+                scale: 0.96 + 0.04 * presetVeilWindow.veilAlpha
+
+                Canvas {
+                    id: veilWaveCanvas
+                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width
+                    height: 204
+                    renderTarget: Canvas.FramebufferObject
+
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.globalCompositeOperation = "source-over"
+                        ctx.clearRect(0, 0, width, height)
+
+                        const label = presetVeilWindow.pendingLabel || "SekaiDesk"
+                        let fontPx = 136
+                        ctx.font = "900 " + fontPx + "px \"Segoe UI Black\", \"Arial Black\", \"Segoe UI\""
+                        while (fontPx > 48 && ctx.measureText(label).width > width - 36) {
+                            fontPx -= 4
+                            ctx.font = "900 " + fontPx + "px \"Segoe UI Black\", \"Arial Black\", \"Segoe UI\""
+                        }
+
+                        ctx.textAlign = "center"
+                        ctx.textBaseline = "middle"
+                        const cx = width * 0.5
+                        const cy = height * 0.52
+
+                        // Unfilled silhouette base
+                        ctx.fillStyle = "#32343A"
+                        ctx.fillText(label, cx, cy)
+
+                        // Liquid waves clipped inside glyph alpha
+                        ctx.globalCompositeOperation = "source-atop"
+                        const p = Math.max(0.0, Math.min(1.0, presetVeilWindow.fillProgress))
+                        const textTop = cy - fontPx * 0.44
+                        const textBot = cy + fontPx * 0.44
+                        const baseY = textBot - p * (textBot - textTop)
+                        const waveEdge = Math.sin(p * Math.PI)
+                        const ph = presetVeilWindow.wavePhase
+                        const step = 10
+
+                        // Back wave (deeper cyan shadow)
+                        const backAmp = 11.0 * waveEdge
+                        ctx.beginPath()
+                        ctx.moveTo(0, height)
+                        for (let x = 0; x <= width; x += step) {
+                            const wy = baseY - 4 + Math.sin(x * (Math.PI * 2 / 240) + ph * 1.15 + 2.0) * backAmp
+                            ctx.lineTo(x, wy)
+                        }
+                        ctx.lineTo(width, height)
+                        ctx.closePath()
+                        ctx.fillStyle = "rgba(8, 145, 178, 0.50)"
+                        ctx.fill()
+
+                        // Front wave (bright cyan gradient)
+                        const frontAmp = 13.0 * waveEdge
+                        const grad = ctx.createLinearGradient(0, textTop, 0, textBot)
+                        grad.addColorStop(0.0, "#67E8F9")
+                        grad.addColorStop(0.45, "#22D3EE")
+                        grad.addColorStop(1.0, "#06B6D4")
+                        ctx.beginPath()
+                        ctx.moveTo(0, height)
+                        for (let x2 = 0; x2 <= width; x2 += step) {
+                            const wy2 = baseY + Math.sin(x2 * (Math.PI * 2 / 240) + ph) * frontAmp
+                            ctx.lineTo(x2, wy2)
+                        }
+                        ctx.lineTo(width, height)
+                        ctx.closePath()
+                        ctx.fillStyle = grad
+                        ctx.fill()
+
+                        ctx.globalCompositeOperation = "source-over"
+                    }
+                }
+
+                Row {
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    anchors.rightMargin: 18
+                    spacing: 2
+
+                    Text {
+                        text: "loading... "
+                        font.family: "Segoe UI"
+                        font.pixelSize: 15
+                        color: "#94A3B8"
+                    }
+                    Text {
+                        text: Math.round(presetVeilWindow.fillProgress * 100) + " %"
+                        font.family: "Segoe UI"
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
+                        color: "#22D3EE"
+                    }
+                }
+            }
+        }
     }
 }

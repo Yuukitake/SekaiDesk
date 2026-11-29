@@ -575,6 +575,7 @@ void WindowTracker::refresh()
         emit desktopOccludedChanged();
     }
     updateSystemStats();
+    refreshVirtualDesktops();
 #endif
 }
 
@@ -1491,4 +1492,140 @@ QVariantList WindowTracker::topProcesses(int limit) const
     Q_UNUSED(limit);
 #endif
     return out;
+}
+
+#ifdef Q_OS_WIN
+namespace {
+QByteArray readHkcuBinary(const wchar_t* subKey, const wchar_t* valueName)
+{
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return {};
+    DWORD type = 0;
+    DWORD size = 0;
+    QByteArray buf;
+    if (RegQueryValueExW(hKey, valueName, nullptr, &type, nullptr, &size) == ERROR_SUCCESS
+        && type == REG_BINARY && size > 0 && size <= 4096) {
+        buf.resize(static_cast<int>(size));
+        if (RegQueryValueExW(hKey, valueName, nullptr, &type,
+                             reinterpret_cast<LPBYTE>(buf.data()), &size) != ERROR_SUCCESS) {
+            buf.clear();
+        }
+    }
+    RegCloseKey(hKey);
+    return buf;
+}
+
+void sendKeyCombo3(WORD mod1, bool mod1Ext, WORD mod2, bool mod2Ext, WORD key, bool keyExt)
+{
+    INPUT inputs[6] = {};
+    auto fill = [](INPUT& in, WORD vk, bool ext, bool up) {
+        in.type = INPUT_KEYBOARD;
+        in.ki.wVk = vk;
+        in.ki.dwFlags = (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    };
+    fill(inputs[0], mod1, mod1Ext, false);
+    fill(inputs[1], mod2, mod2Ext, false);
+    fill(inputs[2], key,  keyExt,  false);
+    fill(inputs[3], key,  keyExt,  true);
+    fill(inputs[4], mod2, mod2Ext, true);
+    fill(inputs[5], mod1, mod1Ext, true);
+    SendInput(6, inputs, sizeof(INPUT));
+}
+} // namespace
+#endif
+
+void WindowTracker::refreshVirtualDesktops()
+{
+#ifdef Q_OS_WIN
+    const wchar_t* vdKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
+    const QByteArray ids = readHkcuBinary(vdKey, L"VirtualDesktopIDs");
+    int count = 1;
+    if (ids.size() >= 16)
+        count = qBound(1, ids.size() / 16, 10);
+
+    QByteArray cur = readHkcuBinary(vdKey, L"CurrentVirtualDesktop");
+    if (cur.size() != 16) {
+        DWORD sid = 0;
+        if (ProcessIdToSessionId(GetCurrentProcessId(), &sid)) {
+            const std::wstring sessKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo\\"
+                + std::to_wstring(sid) + L"\\VirtualDesktops";
+            cur = readHkcuBinary(sessKey.c_str(), L"CurrentVirtualDesktop");
+        }
+    }
+
+    int curIdx = 0;
+    if (cur.size() == 16 && ids.size() >= 16) {
+        for (int i = 0; i < count; ++i) {
+            if (memcmp(ids.constData() + i * 16, cur.constData(), 16) == 0) {
+                curIdx = i;
+                break;
+            }
+        }
+    }
+    curIdx = qBound(0, curIdx, count - 1);
+
+    if (count != m_virtualDesktopCount || curIdx != m_currentVirtualDesktop) {
+        m_virtualDesktopCount = count;
+        m_currentVirtualDesktop = curIdx;
+        emit virtualDesktopChanged();
+    }
+#endif
+}
+
+void WindowTracker::switchVirtualDesktop(int index)
+{
+#ifdef Q_OS_WIN
+    const int target = qBound(0, index, 9);
+    refreshVirtualDesktops();
+
+    if (target >= m_virtualDesktopCount) {
+        const int toCreate = target - m_virtualDesktopCount + 1;
+        for (int i = 0; i < toCreate; ++i) {
+            QTimer::singleShot(i * 95, this, []() {
+                sendKeyCombo3(VK_LCONTROL, false, VK_LWIN, true, 'D', false);
+            });
+        }
+        m_virtualDesktopCount = target + 1;
+        m_currentVirtualDesktop = target;
+        emit virtualDesktopChanged();
+        QTimer::singleShot(toCreate * 95 + 320, this, &WindowTracker::refreshVirtualDesktops);
+        return;
+    }
+
+    const int diff = target - m_currentVirtualDesktop;
+    if (diff != 0) {
+        const int steps = qAbs(diff);
+        const WORD arrow = (diff > 0) ? VK_RIGHT : VK_LEFT;
+        for (int i = 0; i < steps; ++i) {
+            QTimer::singleShot(i * 70, this, [arrow]() {
+                sendKeyCombo3(VK_LCONTROL, false, VK_LWIN, true, arrow, true);
+            });
+        }
+        m_currentVirtualDesktop = target;
+        emit virtualDesktopChanged();
+        QTimer::singleShot(steps * 70 + 280, this, &WindowTracker::refreshVirtualDesktops);
+    }
+#else
+    Q_UNUSED(index);
+#endif
+}
+
+void WindowTracker::openTaskView()
+{
+#ifdef Q_OS_WIN
+    INPUT inputs[4] = {};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = VK_LWIN;
+    inputs[0].ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
+    inputs[1].type = INPUT_KEYBOARD;
+    inputs[1].ki.wVk = VK_TAB;
+    inputs[2].type = INPUT_KEYBOARD;
+    inputs[2].ki.wVk = VK_TAB;
+    inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
+    inputs[3].type = INPUT_KEYBOARD;
+    inputs[3].ki.wVk = VK_LWIN;
+    inputs[3].ki.dwFlags = KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP;
+    SendInput(4, inputs, sizeof(INPUT));
+#endif
 }

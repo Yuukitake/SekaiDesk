@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -199,9 +200,14 @@ void MediaService::startWorker()
         "$lastTrackKey = ''\n"
         "$cachedArt = ''\n"
         "$artSeq = 0\n"
+        "$lastArtSig = ''\n"
+        "$prevTrackArtSig = ''\n"
+        "$artRecheckLeft = 0\n"
+        "$sha = [System.Security.Cryptography.SHA256]::Create()\n"
         "$lastDur = 0.0\n"
         "$lastPos = 0.0\n"
         "$lastPlaying = $false\n"
+        "$lastTickUtc = [DateTimeOffset]::MinValue\n"
         "$seekBasePos = -1.0\n"
         "$seekBaseTime = [DateTimeOffset]::MinValue\n"
         "$seekBaseTlUpdated = [DateTimeOffset]::MinValue\n"
@@ -248,15 +254,15 @@ void MediaService::startWorker()
         "        elseif ($cmd.StartsWith('seek:')) {\n"
         "          $sec = [double]$cmd.Substring(5)\n"
         "          $tl = $cs.GetTimelineProperties()\n"
-        "          if ($tl) {\n"
-        "            $seekBaseTlUpdated = $tl.LastUpdatedTime\n"
-        "            $seekBasePos = $sec\n"
-        "            $seekBaseTime = [DateTimeOffset]::UtcNow\n"
-        "            $targetTicks = [long]($tl.StartTime.Ticks + [long]($sec * 10000000.0))\n"
-        "            $null = Await ($cs.TryChangePlaybackPositionAsync($targetTicks)) ([bool])\n"
-        "            $lastPos = $sec\n"
-        "            Start-Sleep -Milliseconds 150\n"
-        "          }\n"
+        "          $startTicks = if ($tl) { $tl.StartTime.Ticks } else { 0L }\n"
+        "          $seekBaseTlUpdated = if ($tl) { $tl.LastUpdatedTime } else { [DateTimeOffset]::MinValue }\n"
+        "          $seekBasePos = $sec\n"
+        "          $seekBaseTime = [DateTimeOffset]::UtcNow\n"
+        "          $targetTicks = [long]($startTicks + [long]($sec * 10000000.0))\n"
+        "          $null = Await ($cs.TryChangePlaybackPositionAsync($targetTicks)) ([bool])\n"
+        "          $lastPos = $sec\n"
+        "          $lastTickUtc = [DateTimeOffset]::UtcNow\n"
+        "          Start-Sleep -Milliseconds 150\n"
         "        }\n"
         "        $tick = 4\n"
         "      }\n"
@@ -285,84 +291,120 @@ void MediaService::startWorker()
         "      $obj.has = $true\n"
         "      $obj.app = [string]$s.SourceAppUserModelId\n"
         "      $pb = $s.GetPlaybackInfo()\n"
+        "      $rate = 1.0\n"
         "      if ($pb) {\n"
         "        $obj.playing = ($pb.PlaybackStatus -eq 'Playing')\n"
+        "        if ($null -ne $pb.PlaybackRate -and [double]$pb.PlaybackRate -gt 0.05) { $rate = [double]$pb.PlaybackRate }\n"
         "        if ($pb.Controls) {\n"
         "          $obj.canNext = [bool]$pb.Controls.IsNextEnabled\n"
         "          $obj.canPrev = [bool]$pb.Controls.IsPreviousEnabled\n"
         "          $obj.canSeek = [bool]$pb.Controls.IsPlaybackPositionEnabled\n"
         "        }\n"
         "      }\n"
+        "      $obj.rate = [math]::Round($rate, 3)\n"
         "      $pr = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])\n"
         "      if ($pr) {\n"
         "        $obj.title = [string]$pr.Title\n"
         "        $obj.artist = [string]$pr.Artist\n"
         "        $obj.album = [string]$pr.AlbumTitle\n"
         "      }\n"
+        "      $nowUtc = [DateTimeOffset]::UtcNow\n"
+        "      $tk = $obj.app + '|' + $obj.title + '|' + $obj.artist\n"
+        "      if ($tk -ne $lastTrackKey) {\n"
+        "        $seekBasePos = -1.0\n"
+        "        $lastDur = 0.0\n"
+        "        $lastPos = 0.0\n"
+        "        $lastTickUtc = $nowUtc\n"
+        "      }\n"
         "      $tl = $s.GetTimelineProperties()\n"
-        "      if ($tl) {\n"
-        "        $dur = ($tl.EndTime - $tl.StartTime).TotalSeconds\n"
-        "        $pos = ($tl.Position - $tl.StartTime).TotalSeconds\n"
+        "      $rawDur = if ($tl) { ($tl.EndTime - $tl.StartTime).TotalSeconds } else { 0.0 }\n"
+        "      $rawPos = if ($tl) { ($tl.Position - $tl.StartTime).TotalSeconds } else { 0.0 }\n"
+        "      if ($rawDur -gt 0.5) {\n"
+        "        $dur = $rawDur\n"
+        "        $pos = $rawPos\n"
         "        if ($obj.playing -and $tl.LastUpdatedTime.Year -gt 2000) {\n"
-        "          $elapsed = ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds\n"
-        "          if ($elapsed -gt 0 -and $elapsed -lt 3600) { $pos += $elapsed }\n"
+        "          $elapsed = ($nowUtc - $tl.LastUpdatedTime).TotalSeconds\n"
+        "          if ($elapsed -gt 0 -and $elapsed -lt 3600) { $pos += $elapsed * $rate }\n"
         "        }\n"
         "        if ($dur -lt 0) { $dur = 0 }\n"
         "        if ($pos -lt 0) { $pos = 0 }\n"
         "        if ($dur -gt 0 -and $pos -gt $dur) { $pos = $dur }\n"
         "        $obj.dur = [math]::Round($dur, 1)\n"
-        "        $obj.pos = [math]::Round($pos, 1)\n"
+        "        $obj.pos = [math]::Round($pos, 2)\n"
+        "      } elseif ($lastDur -gt 0.5) {\n"
+        "        $obj.dur = $lastDur\n"
+        "        $dt = if ($lastTickUtc.Year -gt 2000) { ($nowUtc - $lastTickUtc).TotalSeconds } else { 0.0 }\n"
+        "        if ($dt -lt 0) { $dt = 0.0 }\n"
+        "        if ($dt -gt 5.0) { $dt = 5.0 }\n"
+        "        $pos = if ($obj.playing) { [math]::Min($lastDur, $lastPos + $dt * $rate) } else { $lastPos }\n"
+        "        if ($pos -lt 0) { $pos = 0.0 }\n"
+        "        $obj.pos = [math]::Round($pos, 2)\n"
+        "      } else {\n"
+        "        $obj.dur = 0.0\n"
+        "        $obj.pos = 0.0\n"
         "      }\n"
-        "      $tk = $obj.app + '|' + $obj.title + '|' + $obj.artist\n"
-        "      if ($tk -ne $lastTrackKey) { $seekBasePos = -1.0 }\n"
         "      if ($seekBasePos -ge 0) {\n"
-        "        $rawTlPos = if ($tl) { ($tl.Position - $tl.StartTime).TotalSeconds } else { 0.0 }\n"
-        "        if ($tl -and $tl.LastUpdatedTime -gt $seekBaseTlUpdated -and $rawTlPos -gt 1.0 -and [math]::Abs($rawTlPos - $seekBasePos) -lt 10.0) {\n"
+        "        if ($rawDur -gt 0.5 -and $tl -and $tl.LastUpdatedTime -gt $seekBaseTlUpdated -and $rawPos -gt 1.0 -and [math]::Abs($rawPos - $seekBasePos) -lt 10.0) {\n"
         "          $seekBasePos = -1.0\n"
         "        } else {\n"
         "          if (-not $obj.playing) {\n"
         "            if ($lastPlaying) { $seekBasePos = $lastPos }\n"
-        "            $seekBaseTime = [DateTimeOffset]::UtcNow\n"
-        "            $obj.pos = [math]::Round($seekBasePos, 1)\n"
+        "            $seekBaseTime = $nowUtc\n"
+        "            $obj.pos = [math]::Round($seekBasePos, 2)\n"
         "          } else {\n"
-        "            if (-not $lastPlaying) { $seekBaseTime = [DateTimeOffset]::UtcNow }\n"
-        "            $spos = $seekBasePos + ([DateTimeOffset]::UtcNow - $seekBaseTime).TotalSeconds\n"
+        "            if (-not $lastPlaying) { $seekBaseTime = $nowUtc }\n"
+        "            $spos = $seekBasePos + ($nowUtc - $seekBaseTime).TotalSeconds * $rate\n"
         "            if ($obj.dur -gt 0 -and $spos -gt $obj.dur) { $spos = $obj.dur }\n"
-        "            $obj.pos = [math]::Round($spos, 1)\n"
+        "            $obj.pos = [math]::Round($spos, 2)\n"
         "          }\n"
         "        }\n"
         "      }\n"
         "      $lastPlaying = $obj.playing\n"
-        "      if ($tk -eq $lastTrackKey -and $obj.dur -le 0 -and $lastDur -gt 0) {\n"
-        "        $obj.dur = $lastDur\n"
-        "        if ($obj.pos -le 0) { $obj.pos = $lastPos }\n"
-        "      }\n"
-        "      if ($obj.dur -gt 0) { $lastDur = $obj.dur; $lastPos = $obj.pos }\n"
+        "      $lastTickUtc = $nowUtc\n"
+        "      if ($obj.dur -gt 0.5) { $lastDur = $obj.dur; $lastPos = $obj.pos }\n"
         "      if ($tk -ne $lastTrackKey) {\n"
+        "        $prevTrackArtSig = $lastArtSig\n"
         "        $lastTrackKey = $tk\n"
         "        $lastDur = $obj.dur\n"
         "        $lastPos = $obj.pos\n"
         "        if ($cachedArt -ne '' -and [System.IO.File]::Exists($cachedArt)) { [System.IO.File]::Delete($cachedArt) }\n"
         "        $cachedArt = ''\n"
-        "        if ($pr -and $pr.Thumbnail) {\n"
-        "          $st = Await ($pr.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])\n"
-        "          if ($st) {\n"
-        "            $bytes = [WinRtStreamHelper]::ReadAll($st)\n"
-        "            if ($bytes -and $bytes.Length -gt 0) {\n"
+        "        $lastArtSig = ''\n"
+        "        $artRecheckLeft = 10\n"
+        "      }\n"
+        "      $needArtCheck = ($artRecheckLeft -gt 0) -or ($cachedArt -eq '' -and ($tick % 16 -eq 0))\n"
+        "      if ($needArtCheck -and $pr -and $pr.Thumbnail) {\n"
+        "        $st = Await ($pr.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])\n"
+        "        if ($st) {\n"
+        "          $bytes = [WinRtStreamHelper]::ReadAll($st)\n"
+        "          if ($bytes -and $bytes.Length -gt 0) {\n"
+        "            $sig = [System.BitConverter]::ToString($sha.ComputeHash([byte[]]$bytes))\n"
+        "            $isStalePrev = ($prevTrackArtSig -ne '' -and $sig -eq $prevTrackArtSig -and $artRecheckLeft -gt 7)\n"
+        "            if (-not $isStalePrev -and ($sig -ne $lastArtSig -or $cachedArt -eq '')) {\n"
+        "              if ($cachedArt -ne '' -and [System.IO.File]::Exists($cachedArt)) { [System.IO.File]::Delete($cachedArt) }\n"
         "              $artSeq++\n"
         "              $outArt = Join-Path $artDir ('cover_' + $artSeq + '.png')\n"
         "              [System.IO.File]::WriteAllBytes($outArt, $bytes)\n"
         "              $cachedArt = $outArt\n"
+        "              $lastArtSig = $sig\n"
+        "              if ($sig -ne $prevTrackArtSig) {\n"
+        "                $prevTrackArtSig = ''\n"
+        "                $artRecheckLeft = [math]::Min($artRecheckLeft, 2)\n"
+        "              }\n"
         "            }\n"
         "          }\n"
         "        }\n"
         "      }\n"
+        "      if ($artRecheckLeft -gt 0) { $artRecheckLeft-- }\n"
         "      $obj.art = $cachedArt\n"
         "    } else {\n"
         "      if ($lastTrackKey -ne '') {\n"
         "        $lastTrackKey = ''\n"
         "        if ($cachedArt -ne '' -and [System.IO.File]::Exists($cachedArt)) { [System.IO.File]::Delete($cachedArt) }\n"
         "        $cachedArt = ''\n"
+        "        $lastArtSig = ''\n"
+        "        $prevTrackArtSig = ''\n"
+        "        $artRecheckLeft = 0\n"
         "      }\n"
         "    }\n"
         "    $line = ($obj | ConvertTo-Json -Compress -Depth 4)\n"
@@ -401,7 +443,48 @@ void MediaService::onStdoutReady()
         if (!doc.isObject())
             continue;
         const QJsonObject obj = doc.object();
+        const QString sourceApp = obj.value(QStringLiteral("app")).toString();
         const QString artPath = obj.value(QStringLiteral("art")).toString();
+        if (!artPath.isEmpty() && artPath != m_lastCleanedArtPath) {
+            m_lastCleanedArtPath = artPath;
+            if (sourceApp.contains(QStringLiteral("spotify"), Qt::CaseInsensitive)) {
+                QImage img(artPath);
+                if (!img.isNull() && img.width() >= 120 && img.height() >= 120) {
+                    img = img.convertToFormat(QImage::Format_RGBA8888);
+                    const int w = img.width();
+                    const int h = img.height();
+                    auto findSidePads = [&](int yRow, int& lPad, int& rPad) {
+                        const QRgb* row = reinterpret_cast<const QRgb*>(img.constScanLine(yRow));
+                        lPad = 0;
+                        while (lPad < w / 2) {
+                            const QRgb px = row[lPad];
+                            if ((qRed(px) + qGreen(px) + qBlue(px)) > 48)
+                                break;
+                            ++lPad;
+                        }
+                        rPad = 0;
+                        while (rPad < w / 2) {
+                            const QRgb px = row[w - 1 - rPad];
+                            if ((qRed(px) + qGreen(px) + qBlue(px)) > 48)
+                                break;
+                            ++rPad;
+                        }
+                    };
+                    int l1 = 0, r1 = 0, l2 = 0, r2 = 0;
+                    findSidePads(h / 4, l1, r1);
+                    findSidePads(h / 2, l2, r2);
+                    const int leftPad = qMin(l1, l2);
+                    const int rightPad = qMin(r1, r2);
+                    if (leftPad >= w * 5 / 100 && leftPad <= w * 24 / 100
+                        && rightPad >= w * 5 / 100 && rightPad <= w * 24 / 100) {
+                        const int cropW = w - leftPad - rightPad;
+                        const int cropH = qMin(h, cropW);
+                        if (cropW >= 80 && cropH >= 80)
+                            img.copy(leftPad, 0, cropW, cropH).save(artPath, "PNG");
+                    }
+                }
+            }
+        }
         const QString artUrl = artPath.isEmpty()
             ? QString()
             : QUrl::fromLocalFile(artPath).toString();
@@ -432,6 +515,7 @@ void MediaService::onStdoutReady()
                       obj.value(QStringLiteral("canNext")).toBool(false),
                       obj.value(QStringLiteral("canPrev")).toBool(false),
                       obj.value(QStringLiteral("canSeek")).toBool(false),
+                      obj.value(QStringLiteral("rate")).toDouble(1.0),
                       playersList);
     }
 }
@@ -441,8 +525,10 @@ void MediaService::applySnapshot(bool hasSession, bool isPlaying,
                                  const QString& album, const QString& sourceApp,
                                  const QString& artUrl, double posSec, double durSec,
                                  bool canNext, bool canPrev, bool canSeek,
+                                 double playbackRate,
                                  const QVariantList& players)
 {
+    const double effRate = (playbackRate > 0.05) ? playbackRate : 1.0;
     const bool metaChanged = (m_hasSession != hasSession
         || m_isPlaying != isPlaying
         || m_title != title
@@ -454,9 +540,10 @@ void MediaService::applySnapshot(bool hasSession, bool isPlaying,
         || m_canNext != canNext
         || m_canPrev != canPrev
         || m_canSeek != canSeek
+        || qAbs(m_playbackRate - effRate) > 0.01
         || m_players != players);
 
-    const bool posChanged = qAbs(m_positionSec - posSec) > 0.2;
+    const bool posChanged = qAbs(m_positionSec - posSec) > 0.1;
 
     if (!metaChanged && !posChanged)
         return;
@@ -473,6 +560,7 @@ void MediaService::applySnapshot(bool hasSession, bool isPlaying,
     m_canNext = canNext;
     m_canPrev = canPrev;
     m_canSeek = canSeek;
+    m_playbackRate = effRate;
     m_players = players;
 
     if (metaChanged)

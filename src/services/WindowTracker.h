@@ -43,6 +43,8 @@ class WindowTracker : public QObject {
     Q_PROPERTY(QString gpuSpec READ gpuSpec CONSTANT)
     Q_PROPERTY(QString osSpec READ osSpec CONSTANT)
     Q_PROPERTY(bool desktopOccluded READ desktopOccluded NOTIFY desktopOccludedChanged)
+    Q_PROPERTY(int virtualDesktopCount READ virtualDesktopCount NOTIFY virtualDesktopChanged)
+    Q_PROPERTY(int currentVirtualDesktop READ currentVirtualDesktop NOTIFY virtualDesktopChanged)
 
 public:
     explicit WindowTracker(QObject* parent = nullptr);
@@ -100,6 +102,10 @@ public:
     Q_INVOKABLE void sleepComputer();
     Q_INVOKABLE void takeScreenshot();
     Q_INVOKABLE void checkLowBatteryAlert();
+    int virtualDesktopCount() const { return m_virtualDesktopCount; }
+    int currentVirtualDesktop() const { return m_currentVirtualDesktop; }
+    Q_INVOKABLE void switchVirtualDesktop(int index);
+    Q_INVOKABLE void openTaskView();
 
 signals:
     void runningAppsChanged();
@@ -115,10 +121,12 @@ signals:
     void statsChanged();
     void lowBatteryAlert(int percent, bool critical);
     void desktopOccludedChanged();
+    void virtualDesktopChanged();
 
 private:
     void pollEdgeAndOverlap();
     void updateSystemStats();
+    void refreshVirtualDesktops();
     struct AppGroup {
         QString exePath;
         QString exeKey;
@@ -180,4 +188,6 @@ private:
     int m_cpuTick = 0;
     QVariantList m_runningApps;
     QHash<QString, AppGroup> m_groups;
+    int m_virtualDesktopCount = 1;
+    int m_currentVirtualDesktop = 0;
 };

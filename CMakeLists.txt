@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(SekaiDesk VERSION 0.3.5 LANGUAGES C CXX)
+project(SekaiDesk VERSION 0.3.6 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -36,6 +36,7 @@ qt_add_executable(SekaiDesk WIN32
     src/services/GameModeService.h  src/services/GameModeService.cpp
     src/services/UpdateService.h    src/services/UpdateService.cpp
     src/services/RamCleanerService.h src/services/RamCleanerService.cpp
+    src/services/ThemeStoreService.h src/services/ThemeStoreService.cpp
     src/SekaiDesk.rc
 )
 

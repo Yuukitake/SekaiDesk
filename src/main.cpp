@@ -57,6 +57,7 @@
 #include "services/GameModeService.h"
 #include "services/UpdateService.h"
 #include "services/RamCleanerService.h"
+#include "services/ThemeStoreService.h"
 
 namespace {
 QFile* g_logFile = nullptr;
@@ -237,6 +238,7 @@ int main(int argc, char* argv[])
     static GameModeService gameModeService;
     static UpdateService updateService;
     static RamCleanerService ramCleanerService(&settings);
+    static ThemeStoreService themeStore(&settings);
 #ifdef Q_OS_WIN
     if (!instanceTag.empty())
         gameModeService.setInstanceTag(QString::fromStdWString(instanceTag));
@@ -341,6 +343,8 @@ int main(int argc, char* argv[])
                                  "UpdateService", &updateService);
     qmlRegisterSingletonInstance("SekaiDesk", 1, 0,
                                  "RamCleanerService", &ramCleanerService);
+    qmlRegisterSingletonInstance("SekaiDesk", 1, 0,
+                                 "ThemeStore", &themeStore);
     qmlRegisterType<DwmThumbnailItem>("SekaiDesk", 1, 0,
                                       "DwmThumbnail");
 

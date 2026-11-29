@@ -1182,4 +1182,10 @@ Item {
     function removeImageFrame(id) {
         _saveImageFrames(imageFrames.filter(it => it.id !== id))
     }
+
+    signal presetSwitchRequested(string presetId)
+
+    function requestPresetSwitch(presetId) {
+        presetSwitchRequested(presetId)
+    }
 }

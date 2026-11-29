@@ -8,13 +8,22 @@ Item {
 
     required property var themeHub
     required property bool fullscreenActive
+    property bool presetHandlesLauncher: false
 
     signal quickPanelRequested()
     signal dismissQuickPanelRequested()
+    signal externalLauncherRequested()
 
     Connections {
         target: SystemControl
         function onSpotlightToggleRequested() {
+            if (powerToolsRoot.presetHandlesLauncher) {
+                powerToolsRoot.dismissQuickPanelRequested()
+                themeHub.clipboardOpen = false
+                themeHub.settingsOpen = false
+                powerToolsRoot.externalLauncherRequested()
+                return
+            }
             if (launcherPhone.visible && !launcherPhone.isClipMode) {
                 launcherPhone.closePhone()
                 return
