@@ -11259,6 +11259,238 @@ PanelWindow {
     }
 
     // =========================================================================
+    // Post-Update One-Time "What's New" Preset Spotlight Modal
+    // =========================================================================
+    PanelWindow {
+        id: whatsNewModalWindow
+        property bool modalOpen: false
+        property real popK: modalOpen ? 1.0 : 0.0
+        Behavior on popK {
+            NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+        }
+
+        function markSeenAndClose() {
+            ConfigStore.set("app.whatsNewSeenVersion", UpdateService.currentVersion)
+            modalOpen = false
+        }
+
+        function openPresetsFromWhatsNew() {
+            markSeenAndClose()
+            Qt.callLater(function() {
+                if (dockWindow.externalPresetActive && externalPresetLoader.item && typeof externalPresetLoader.item.togglePresetStore === "function") {
+                    externalPresetLoader.item.togglePresetStore()
+                } else {
+                    themeHub.landscapeContent = "settings"
+                    themeHub.settingsSection = "presets"
+                    themeHub.settingsOpen = true
+                    ThemeStore.refreshCatalog()
+                }
+            })
+        }
+
+        visible: (modalOpen || popK > 0.01) && !GameModeService.active
+        clickThrough: false
+        color: "transparent"
+
+        width: 440
+        height: 248
+        x: Math.round((themeHub.screenW - width) * 0.5)
+        y: Math.round((themeHub.screenH - height) * 0.46)
+        mask: [{ x: 0, y: 0, width: width, height: height }]
+
+        Timer {
+            id: whatsNewBootTimer
+            interval: 1300
+            repeat: false
+            running: true
+            onTriggered: {
+                const seen = ConfigStore.stringValue("app.whatsNewSeenVersion", "")
+                if (seen !== UpdateService.currentVersion) {
+                    whatsNewModalWindow.modalOpen = true
+                }
+            }
+        }
+        Timer {
+            id: whatsNewFocusTimer
+            interval: 45
+            repeat: false
+            onTriggered: {
+                if (whatsNewModalWindow.modalOpen) {
+                    whatsNewModalWindow.focusActivate()
+                    whatsNewCard.forceActiveFocus()
+                    whatsNewFocusRetryTimer.restart()
+                }
+            }
+        }
+        Timer {
+            id: whatsNewFocusRetryTimer
+            interval: 120
+            repeat: false
+            onTriggered: {
+                if (whatsNewModalWindow.modalOpen && !whatsNewCard.activeFocus) {
+                    whatsNewModalWindow.focusActivate()
+                    whatsNewCard.forceActiveFocus()
+                }
+            }
+        }
+
+        onVisibleChanged: {
+            if (visible) {
+                focusActivate()
+                whatsNewCard.forceActiveFocus()
+                whatsNewFocusTimer.restart()
+            } else {
+                whatsNewFocusTimer.stop()
+                whatsNewFocusRetryTimer.stop()
+            }
+        }
+
+        Item {
+            anchors.fill: parent
+            opacity: whatsNewModalWindow.popK
+            scale: 0.94 + 0.06 * whatsNewModalWindow.popK
+
+            // Hard Neo-Brutalist offset shadow
+            Rectangle {
+                x: 8; y: 8
+                width: parent.width - 12; height: parent.height - 12
+                radius: 22
+                color: "#1A1B2E"
+            }
+
+            Rectangle {
+                id: whatsNewCard
+                focus: true
+                x: 4; y: 4
+                width: parent.width - 12; height: parent.height - 12
+                radius: 22
+                color: themeHub.phoneCardBg
+                border.width: 3
+                border.color: "#1A1B2E"
+
+                Keys.onEscapePressed: whatsNewModalWindow.markSeenAndClose()
+
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: 18
+                    spacing: 12
+
+                    Item {
+                        width: parent.width; height: 30
+                        Rectangle {
+                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                            height: 26; width: wnBadgeTxt.implicitWidth + 20; radius: 13
+                            color: themeHub.accentA
+                            border.width: 2; border.color: "#1A1B2E"
+                            Text {
+                                id: wnBadgeTxt
+                                anchors.centerIn: parent
+                                text: "WHAT'S NEW · v" + UpdateService.currentVersion
+                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black
+                                color: "#1A1B2E"
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            width: 26; height: 26; radius: 13
+                            color: whatsNewCloseMa.containsMouse ? "#FB7185" : themeHub.phoneSubBg
+                            border.width: 2; border.color: "#1A1B2E"
+                            Text {
+                                anchors.centerIn: parent
+                                text: "×"; font.pixelSize: 14; font.weight: Font.Black
+                                color: whatsNewCloseMa.containsMouse ? "#FFFFFF" : themeHub.phoneInk
+                            }
+                            MouseArea {
+                                id: whatsNewCloseMa
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: whatsNewModalWindow.markSeenAndClose()
+                            }
+                        }
+                    }
+
+                    Column {
+                        width: parent.width; spacing: 6
+                        Text {
+                            width: parent.width
+                            text: "New Minimalistic Preset!"
+                            font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black
+                            color: themeHub.phoneInk
+                        }
+                        Text {
+                            width: parent.width
+                            text: "There is now a new preset for those who like minimalistic."
+                            font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold
+                            color: themeHub.phoneMutedInk
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width; height: 32; radius: 12
+                        color: themeHub.phoneSubBg
+                        border.width: 2; border.color: themeHub.phoneBorder
+                        Text {
+                            anchors.centerIn: parent
+                            text: "✦ Material You v2 · Available in Preset Store"
+                            font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
+                            color: themeHub.phoneInk
+                        }
+                    }
+
+                    Row {
+                        width: parent.width; height: 42; spacing: 12
+
+                        Item {
+                            width: (parent.width - 12) * 0.5; height: 40
+                            Rectangle { x: 3; y: 3; width: parent.width; height: parent.height; radius: 13; color: "#1A1B2E" }
+                            Rectangle {
+                                x: whatsNewGotItMa.pressed ? 2 : 0; y: whatsNewGotItMa.pressed ? 2 : 0
+                                width: parent.width; height: parent.height; radius: 13
+                                color: whatsNewGotItMa.containsMouse ? themeHub.phoneSubBg : themeHub.phoneCardBg
+                                border.width: 2.5; border.color: "#1A1B2E"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Got it"
+                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                    color: themeHub.phoneInk
+                                }
+                                MouseArea {
+                                    id: whatsNewGotItMa
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: whatsNewModalWindow.markSeenAndClose()
+                                }
+                            }
+                        }
+
+                        Item {
+                            width: (parent.width - 12) * 0.5; height: 40
+                            Rectangle { x: 3; y: 3; width: parent.width; height: parent.height; radius: 13; color: "#1A1B2E" }
+                            Rectangle {
+                                x: whatsNewGoMa.pressed ? 2 : 0; y: whatsNewGoMa.pressed ? 2 : 0
+                                width: parent.width; height: parent.height; radius: 13
+                                color: whatsNewGoMa.containsMouse ? "#4ADE80" : themeHub.accentA
+                                border.width: 2.5; border.color: "#1A1B2E"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Take me there →"
+                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                    color: "#1A1B2E"
+                                }
+                                MouseArea {
+                                    id: whatsNewGoMa
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: whatsNewModalWindow.openPresetsFromWhatsNew()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
     // Low-Battery Warning Alert Toast (<=20% warning, <=10% critical)
     // =========================================================================
     PanelWindow {
