@@ -182,6 +182,22 @@ Item {
         }
     }
 
+    Timer {
+        id: termSyncTimer
+        interval: 180
+        repeat: false
+        running: true
+        onTriggered: {
+            if (typeof TerminalService !== "undefined" && TerminalService.syncColorsEnabled)
+                TerminalService.syncPalette(String(hub.accentA), hub.phoneDarkMode)
+        }
+    }
+
+    onAccentAChanged: {
+        if (ThemeStore.activePresetId !== "material-you")
+            termSyncTimer.restart()
+    }
+
     // Shell / UI toggles
     property bool screenRoundEnabled: ConfigStore.boolValue("ui.screenRound", true)
     property bool dockAutoHide: ConfigStore.boolValue("dock.autoHide", true)

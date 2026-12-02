@@ -117,6 +117,7 @@ signals:
     void volumeMuteToggleRequested();
     void taskbarToggleRequested();
     void gameModeToggleRequested();
+    void terminalLaunchRequested();
 
 private:
     void readBrightness();
@@ -160,6 +161,7 @@ private:
     bool m_clipboardHotkeyRegistered = false;
     bool m_taskbarHotkeyRegistered = false;
     bool m_gameModeHotkeyRegistered = false;
+    bool m_terminalHotkeyRegistered = false;
     bool m_paused = false;
     void* m_kbdHook = nullptr;
     void* m_hotkeyMsgHwnd = nullptr;

@@ -50,6 +50,7 @@ constexpr int kSpotlightHotkeyId = 0x534C;
 constexpr int kClipboardHotkeyId = 0x5343;
 constexpr int kTaskbarToggleHotkeyId = 0x534D;
 constexpr int kGameModeHotkeyId = 0x5347;
+constexpr int kTerminalHotkeyId = 0x5352;
 constexpr UINT kLlAltSpaceMsg = WM_APP + 0x51;
 constexpr UINT kLlQuickPanelMsg = WM_APP + 0x52;
 constexpr UINT kLlVolMuteMsg = WM_APP + 0x53;
@@ -364,6 +365,8 @@ SystemControlService::~SystemControlService()
         UnregisterHotKey(msgHwnd, kTaskbarToggleHotkeyId);
     if (m_gameModeHotkeyRegistered)
         UnregisterHotKey(msgHwnd, kGameModeHotkeyId);
+    if (m_terminalHotkeyRegistered)
+        UnregisterHotKey(msgHwnd, kTerminalHotkeyId);
     if (msgHwnd) {
         DestroyWindow(msgHwnd);
         m_hotkeyMsgHwnd = nullptr;
@@ -401,6 +404,12 @@ void SystemControlService::registerHotkeys()
         qInfo("SystemControlService: RegisterHotKey Ctrl+Alt+G %s",
               m_gameModeHotkeyRegistered ? "ok" : "pending");
     }
+    if (!m_terminalHotkeyRegistered) {
+        m_terminalHotkeyRegistered = (RegisterHotKey(msgHwnd, kTerminalHotkeyId,
+                                                     MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_RETURN) != FALSE);
+        qInfo("SystemControlService: RegisterHotKey Ctrl+Alt+Enter %s",
+              m_terminalHotkeyRegistered ? "ok" : "pending");
+    }
     if (!m_kbdHook && !m_spotlightHotkeyRegistered) {
         m_spotlightHotkeyRegistered = (RegisterHotKey(msgHwnd, kSpotlightHotkeyId,
                                                       MOD_ALT | MOD_NOREPEAT, VK_SPACE) != FALSE);
@@ -408,6 +417,7 @@ void SystemControlService::registerHotkeys()
 
     const bool needRetry = !m_hotkeyRegistered || !m_clipboardHotkeyRegistered
                            || !m_taskbarHotkeyRegistered || !m_gameModeHotkeyRegistered
+                           || !m_terminalHotkeyRegistered
                            || (!m_kbdHook && !m_spotlightHotkeyRegistered);
     if (needRetry && !m_paused && !m_hotkeyRetryTimer.isActive())
         m_hotkeyRetryTimer.start();
@@ -527,6 +537,10 @@ bool SystemControlService::nativeEventFilter(const QByteArray& eventType, void* 
             }
             if (id == kGameModeHotkeyId) {
                 emit gameModeToggleRequested();
+                return true;
+            }
+            if (id == kTerminalHotkeyId) {
+                emit terminalLaunchRequested();
                 return true;
             }
         }

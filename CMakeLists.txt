@@ -37,6 +37,7 @@ qt_add_executable(SekaiDesk WIN32
     src/services/UpdateService.h    src/services/UpdateService.cpp
     src/services/RamCleanerService.h src/services/RamCleanerService.cpp
     src/services/ThemeStoreService.h src/services/ThemeStoreService.cpp
+    src/services/TerminalService.h   src/services/TerminalService.cpp
     src/SekaiDesk.rc
 )
 

@@ -58,6 +58,7 @@
 #include "services/UpdateService.h"
 #include "services/RamCleanerService.h"
 #include "services/ThemeStoreService.h"
+#include "services/TerminalService.h"
 
 namespace {
 QFile* g_logFile = nullptr;
@@ -239,6 +240,7 @@ int main(int argc, char* argv[])
     static UpdateService updateService;
     static RamCleanerService ramCleanerService(&settings);
     static ThemeStoreService themeStore(&settings);
+    static TerminalService terminalService(&settings);
 #ifdef Q_OS_WIN
     if (!instanceTag.empty())
         gameModeService.setInstanceTag(QString::fromStdWString(instanceTag));
@@ -259,6 +261,8 @@ int main(int argc, char* argv[])
                      &taskbarManager, &TaskbarManager::toggleTemporary);
     QObject::connect(&systemControl, &SystemControlService::gameModeToggleRequested,
                      &gameModeService, &GameModeService::toggleManual);
+    QObject::connect(&systemControl, &SystemControlService::terminalLaunchRequested,
+                     &terminalService, [&terminalService]() { terminalService.launchTerminal(); });
     QObject::connect(&gameModeService, &GameModeService::hibernateChanged,
                      &app, [](bool hibernated, const QString&) {
                          PanelWindow::setGlobalHibernated(hibernated);
@@ -347,6 +351,8 @@ int main(int argc, char* argv[])
                                  "RamCleanerService", &ramCleanerService);
     qmlRegisterSingletonInstance("SekaiDesk", 1, 0,
                                  "ThemeStore", &themeStore);
+    qmlRegisterSingletonInstance("SekaiDesk", 1, 0,
+                                 "TerminalService", &terminalService);
     qmlRegisterType<DwmThumbnailItem>("SekaiDesk", 1, 0,
                                       "DwmThumbnail");
 
