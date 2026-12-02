@@ -167,10 +167,18 @@ Item {
         target: WallpaperService
         function onCurrentWallpaperChanged() {
             if (hub.useCustomPalette && WallpaperService.currentWallpaper !== "") {
-                const pal = WallpaperService.extractPalette(WallpaperService.currentWallpaper)
+                const pal = WallpaperService.extractCurrentPalette()
                 if (pal && pal.accentA)
                     hub.applyWallpaperPalette(pal)
             }
+        }
+        function onLivePaletteChanged(pal) {
+            if (!pal || !pal.accentA)
+                return
+            const m3Synced = (ThemeStore.activePresetId === "material-you")
+                && ConfigStore.boolValue("m3.color.useSynced", true)
+            if (hub.useCustomPalette || m3Synced)
+                hub.applyWallpaperPalette(pal)
         }
     }
 

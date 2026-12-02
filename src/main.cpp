@@ -264,6 +264,7 @@ int main(int argc, char* argv[])
                          PanelWindow::setGlobalHibernated(hibernated);
                          trayService.setPaused(hibernated);
                          taskbarManager.setPaused(hibernated);
+                         wallpaperService.setPaused(hibernated);
                          windowTracker.setPaused(hibernated);
                          audioService.setPaused(hibernated);
                          lyricsService.setPaused(hibernated);

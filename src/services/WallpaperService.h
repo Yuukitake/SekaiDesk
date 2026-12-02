@@ -22,6 +22,8 @@ class WallpaperService : public QObject {
     Q_PROPERTY(bool slideshowEnabled READ slideshowEnabled WRITE setSlideshowEnabled NOTIFY slideshowChanged)
     Q_PROPERTY(int slideshowMinutes READ slideshowMinutes WRITE setSlideshowMinutes NOTIFY slideshowChanged)
     Q_PROPERTY(QString transitionStyle READ transitionStyle WRITE setTransitionStyle NOTIFY transitionStyleChanged)
+    Q_PROPERTY(bool liveWallpaperSync READ liveWallpaperSync WRITE setLiveWallpaperSync NOTIFY liveWallpaperSyncChanged)
+    Q_PROPERTY(QString liveWallpaperSource READ liveWallpaperSource NOTIFY liveWallpaperSourceChanged)
 
 public:
     explicit WallpaperService(SettingsStore* settings, QObject* parent = nullptr);
@@ -36,11 +38,15 @@ public:
     bool slideshowEnabled() const { return m_slideshowEnabled; }
     int slideshowMinutes() const { return m_slideshowMinutes; }
     QString transitionStyle() const { return m_transitionStyle; }
+    bool liveWallpaperSync() const { return m_liveWallpaperSync; }
+    QString liveWallpaperSource() const { return m_liveWallpaperSource; }
 
     void setSortBy(const QString& sortBy);
     void setSlideshowEnabled(bool enabled);
     void setSlideshowMinutes(int minutes);
     void setTransitionStyle(const QString& style);
+    Q_INVOKABLE void setLiveWallpaperSync(bool enabled);
+    void setPaused(bool paused);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool applyWallpaper(const QString& filePath);
@@ -49,6 +55,7 @@ public:
     Q_INVOKABLE QString syncSystemWallpaper();
     Q_INVOKABLE QVariantMap extractCurrentPalette();
     Q_INVOKABLE QVariantMap extractPalette(const QString& filePath) const;
+    Q_INVOKABLE bool resyncWallpaperPalette();
     Q_INVOKABLE void pickFolder();
     Q_INVOKABLE void resetFolder();
     Q_INVOKABLE void nextRandomWallpaper();
@@ -60,6 +67,9 @@ signals:
     void sortByChanged();
     void slideshowChanged();
     void transitionStyleChanged();
+    void liveWallpaperSyncChanged();
+    void liveWallpaperSourceChanged();
+    void livePaletteChanged(const QVariantMap& palette);
     void transitionRequested(const QString& fromPath, const QString& toPath, const QString& style);
 
 private:
@@ -69,6 +79,12 @@ private:
     void syncWatcher();
     void syncSlideshowTimer();
     void querySystemWallpaperState(QString& outPath, qint64& outMtime) const;
+    QVariantMap extractPaletteFromImage(const QImage& sourceImg) const;
+    bool tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
+                                         QString& outSource,
+                                         QString& outKey,
+                                         bool forceDecode) const;
+    void updateLiveWallpaperSource(const QString& source);
 
     SettingsStore* m_settings = nullptr;
     QString m_directory;
@@ -83,6 +99,12 @@ private:
     int m_slideshowMinutes = 15;
     QString m_transitionStyle = QStringLiteral("sekaiRing");
     QString m_lastRolledStyle;
+    bool m_liveWallpaperSync = true;
+    bool m_paused = false;
+    QString m_liveWallpaperSource;
+    QString m_lastLiveKey;
+    QString m_lastLiveAccentHex;
+    int m_livePollTick = 0;
 
     QFileSystemWatcher m_watcher;
     QTimer m_watchDebounce;

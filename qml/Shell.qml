@@ -8506,6 +8506,51 @@ PanelWindow {
                                                         }
                                                     }
                                                 }
+
+                                                // Live Wallpaper Sync toggle (Wallpaper Engine / Lively / Dynamic)
+                                                Rectangle {
+                                                    width: parent.width; height: 50; radius: 14
+                                                    color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
+                                                    Row {
+                                                        anchors { left: parent.left; leftMargin: 14; right: sekaiLiveWpSwitch.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                                        Column {
+                                                            width: parent.width; spacing: 1
+                                                            Text { text: "LIVE WALLPAPER SYNC"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Text {
+                                                                width: parent.width; elide: Text.ElideRight
+                                                                text: WallpaperService.liveWallpaperSource !== ""
+                                                                      ? ("Active: " + WallpaperService.liveWallpaperSource)
+                                                                      : "Wallpaper Engine · Lively · Dynamic"
+                                                                font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold; color: themeHub.phoneMutedInk
+                                                            }
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        id: sekaiLiveWpSwitch
+                                                        anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                                                        width: 62; height: 30; radius: 15
+                                                        color: WallpaperService.liveWallpaperSync ? themeHub.accentA : themeHub.phonePillBg
+                                                        border.width: 2; border.color: themeHub.phoneBorder
+                                                        Text {
+                                                            anchors.centerIn: parent
+                                                            text: WallpaperService.liveWallpaperSync ? "ON" : "OFF"
+                                                            font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black
+                                                            color: WallpaperService.liveWallpaperSync ? "#FFFFFF" : themeHub.phoneInk
+                                                        }
+                                                        MouseArea {
+                                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                const next = !WallpaperService.liveWallpaperSync
+                                                                WallpaperService.setLiveWallpaperSync(next)
+                                                                if (next) {
+                                                                    const pal = WallpaperService.extractCurrentPalette()
+                                                                    if (pal && pal.accentA)
+                                                                        themeHub.applyWallpaperPalette(pal)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
