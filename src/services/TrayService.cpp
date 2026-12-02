@@ -76,6 +76,17 @@ namespace {
 constexpr qint64 kBroadcastCooldownMs = 8000;
 constexpr size_t kMaxPipeMessageBytes = 1024U * 1024U;
 
+bool sendMessageTimeoutSafe(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                            DWORD_PTR* outResult, UINT timeoutMs = 250) noexcept
+{
+    DWORD_PTR res = 0;
+    const LRESULT ok = SendMessageTimeoutW(
+        hwnd, msg, wp, lp, SMTO_ABORTIFHUNG | SMTO_NORMAL, timeoutMs, &res);
+    if (outResult)
+        *outResult = res;
+    return ok != 0;
+}
+
 static_assert(sizeof(SekaiPipeHeader) == 4, "SekaiPipeHeader wire size mismatch");
 static_assert(sizeof(SekaiPipeCopyDataMsg) == 28, "SekaiPipeCopyDataMsg wire size mismatch");
 static_assert(sizeof(SekaiNotifyIconData32) == 956, "SekaiNotifyIconData32 wire size mismatch");
@@ -379,11 +390,17 @@ void TrayService::setPaused(bool paused)
 {
 #ifdef Q_OS_WIN
     const bool prev = m_paused.exchange(paused, std::memory_order_acq_rel);
+    if (m_hActiveEvent) {
+        if (paused)
+            ResetEvent(m_hActiveEvent);
+        else
+            SetEvent(m_hActiveEvent);
+    }
     if (prev == paused)
         return;
 
     if (!paused)
-        QTimer::singleShot(150, this, &TrayService::refresh);
+        QTimer::singleShot(250, this, &TrayService::refresh);
 #else
     Q_UNUSED(paused);
 #endif
@@ -432,6 +449,11 @@ void TrayService::stop()
         }
     }
 
+    if (m_hActiveEvent) {
+        CloseHandle(m_hActiveEvent);
+        m_hActiveEvent = nullptr;
+    }
+
     if (m_hStopEvent) {
         CloseHandle(m_hStopEvent);
         m_hStopEvent = nullptr;
@@ -452,6 +474,15 @@ void TrayService::beginCapture()
     m_hStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!m_hStopEvent) {
         qWarning("TrayService: failed to create stop event (err=%lu)", GetLastError());
+        return;
+    }
+
+    m_hActiveEvent = CreateEventW(
+        nullptr, TRUE, !m_paused.load(std::memory_order_acquire), nullptr);
+    if (!m_hActiveEvent) {
+        qWarning("TrayService: failed to create active event (err=%lu)", GetLastError());
+        CloseHandle(m_hStopEvent);
+        m_hStopEvent = nullptr;
         return;
     }
 
@@ -527,16 +558,51 @@ void TrayService::pipeThreadMain()
     };
 
     bool missingDllWarned = false;
+    DWORD lastExplorerPid = 0;
     QByteArray chunk(static_cast<int>(SEKAI_TRAY_PIPE_BUFFER_SIZE), Qt::Uninitialized);
     QByteArray packet;
 
     while (!m_stopping.load(std::memory_order_acquire)) {
+        while (m_paused.load(std::memory_order_acquire) &&
+               !m_stopping.load(std::memory_order_acquire)) {
+            if (m_hActiveEvent) {
+                HANDLE waitHandles[2] = { m_hStopEvent, m_hActiveEvent };
+                WaitForMultipleObjects(2, waitHandles, FALSE, INFINITE);
+            } else {
+                waitStop(250);
+            }
+        }
+        if (m_stopping.load(std::memory_order_acquire))
+            break;
+
         HWND trayHwnd = findRealExplorerTrayWnd();
         DWORD explorerPid = 0;
-        const DWORD explorerTid = trayHwnd ? GetWindowThreadProcessId(trayHwnd, &explorerPid) : 0;
+        DWORD explorerTid = trayHwnd ? GetWindowThreadProcessId(trayHwnd, &explorerPid) : 0;
         if (!trayHwnd || explorerPid == 0 || explorerTid == 0) {
             waitStop(1000);
             continue;
+        }
+
+        if (!FindWindowExW(trayHwnd, nullptr, L"TrayNotifyWnd", nullptr)) {
+            waitStop(500);
+            continue;
+        }
+
+        if (lastExplorerPid != 0 && explorerPid != lastExplorerPid) {
+            waitStop(1500);
+            if (m_stopping.load(std::memory_order_acquire))
+                break;
+            if (m_paused.load(std::memory_order_acquire))
+                continue;
+            trayHwnd = findRealExplorerTrayWnd();
+            if (!trayHwnd || !IsWindow(trayHwnd) ||
+                !FindWindowExW(trayHwnd, nullptr, L"TrayNotifyWnd", nullptr)) {
+                continue;
+            }
+            explorerPid = 0;
+            explorerTid = GetWindowThreadProcessId(trayHwnd, &explorerPid);
+            if (explorerPid == 0 || explorerTid == 0)
+                continue;
         }
 
         const auto* dllPathW = reinterpret_cast<const wchar_t*>(m_hookDllPath.utf16());
@@ -559,6 +625,8 @@ void TrayService::pipeThreadMain()
         }
         if (m_stopping.load(std::memory_order_acquire))
             break;
+        if (m_paused.load(std::memory_order_acquire))
+            continue;
 
         if (!alreadyLoaded) {
             HMODULE hDll = LoadLibraryW(dllPathW);
@@ -608,7 +676,7 @@ void TrayService::pipeThreadMain()
             if (err == ERROR_PIPE_CONNECTED) {
                 connected = true;
             } else if (err == ERROR_IO_PENDING) {
-                if (waitForIo(ovConn, 5000)) {
+                if (waitForIo(ovConn, 8000)) {
                     DWORD unused = 0;
                     if (GetOverlappedResult(pipe, &ovConn, &unused, FALSE))
                         connected = true;
@@ -625,6 +693,8 @@ void TrayService::pipeThreadMain()
             waitStop(1000);
             continue;
         }
+
+        lastExplorerPid = explorerPid;
 
         while (!m_stopping.load(std::memory_order_acquire)) {
             packet.clear();
@@ -669,7 +739,8 @@ void TrayService::pipeThreadMain()
             if (pipeBroken || !msgOk)
                 break;
 
-            handlePipePacket(packet);
+            if (!m_paused.load(std::memory_order_acquire))
+                handlePipePacket(packet);
         }
 
         m_hookReady.store(false, std::memory_order_release);
@@ -922,6 +993,9 @@ void TrayService::pruneDeadItems()
 
 void TrayService::scanExplorerToolbars()
 {
+    if (m_paused.load(std::memory_order_acquire))
+        return;
+
     // Legacy Win10 seed pass: Explorer hosts ToolbarWindow32 inside Shell_TrayWnd and
     // NotifyIconOverflowWindow. On Win11 22H2+, these return nullptr cleanly.
     HWND realTray = findRealExplorerTrayWnd();
@@ -933,7 +1007,7 @@ void TrayService::scanExplorerToolbars()
     HWND tb2 = ov ? FindWindowExW(ov, nullptr, L"ToolbarWindow32", nullptr) : nullptr;
 
     auto scanToolbar = [this](HWND tb) {
-        if (!tb || !IsWindow(tb))
+        if (!tb || !IsWindow(tb) || m_paused.load(std::memory_order_acquire))
             return;
         DWORD pid = 0;
         GetWindowThreadProcessId(tb, &pid);
@@ -943,13 +1017,20 @@ void TrayService::scanExplorerToolbars()
         if (!hProc)
             return;
 
-        const int count = static_cast<int>(SendMessageW(tb, TB_BUTTONCOUNT, 0, 0));
+        DWORD_PTR countRes = 0;
+        if (!sendMessageTimeoutSafe(tb, TB_BUTTONCOUNT, 0, 0, &countRes, 250)) {
+            CloseHandle(hProc);
+            return;
+        }
+        const int count = static_cast<int>(countRes);
         void* remoteBtn = VirtualAllocEx(hProc, nullptr, 4096, MEM_COMMIT, PAGE_READWRITE);
         if (remoteBtn && count > 0 && count < 256) {
             for (int i = 0; i < count; ++i) {
                 TbButton64 btn{};
-                if (!SendMessageW(tb, TB_GETBUTTON, static_cast<WPARAM>(i),
-                                  reinterpret_cast<LPARAM>(remoteBtn)))
+                DWORD_PTR btnOk = 0;
+                if (!sendMessageTimeoutSafe(tb, TB_GETBUTTON, static_cast<WPARAM>(i),
+                                            reinterpret_cast<LPARAM>(remoteBtn), &btnOk, 250) ||
+                    btnOk == 0)
                     continue;
                 SIZE_T bytesRead = 0;
                 if (!ReadProcessMemory(hProc, remoteBtn, &btn, sizeof(btn), &bytesRead))
@@ -975,9 +1056,11 @@ void TrayService::scanExplorerToolbars()
                     continue; // Live hook data is fresher than static ToolbarWindow32 seed.
 
                 QString tip;
-                const int textLen = static_cast<int>(
-                    SendMessageW(tb, TB_GETBUTTONTEXTW, static_cast<WPARAM>(btn.idCommand),
-                                 reinterpret_cast<LPARAM>(remoteBtn)));
+                DWORD_PTR textRes = 0;
+                const bool textOk = sendMessageTimeoutSafe(
+                    tb, TB_GETBUTTONTEXTW, static_cast<WPARAM>(btn.idCommand),
+                    reinterpret_cast<LPARAM>(remoteBtn), &textRes, 250);
+                const int textLen = textOk ? static_cast<int>(static_cast<LONG_PTR>(textRes)) : -1;
                 if (textLen > 0 && textLen < 512) {
                     QVector<wchar_t> wbuf(textLen + 1, 0);
                     if (ReadProcessMemory(hProc, remoteBtn, wbuf.data(),

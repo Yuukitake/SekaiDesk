@@ -263,6 +263,7 @@ int main(int argc, char* argv[])
                      &app, [](bool hibernated, const QString&) {
                          PanelWindow::setGlobalHibernated(hibernated);
                          trayService.setPaused(hibernated);
+                         taskbarManager.setPaused(hibernated);
                          windowTracker.setPaused(hibernated);
                          audioService.setPaused(hibernated);
                          lyricsService.setPaused(hibernated);

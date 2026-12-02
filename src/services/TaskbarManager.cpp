@@ -86,6 +86,7 @@ constexpr wchar_t kWatcherClassName[] = L"SekaiDesk_TaskbarWatcher";
 constexpr int kMaxAtomicSecondary = 16;
 
 std::atomic<TaskbarManager*> g_activeInstance{nullptr};
+std::atomic<bool> g_paused{false};
 std::atomic<bool> g_suppressedForCrash{false};
 std::atomic<bool> g_bottomAppBarReserved{false};
 std::atomic<bool> g_isWin11Build22400{false};
@@ -288,7 +289,8 @@ TaskbarManager::TaskbarManager(SettingsStore* settings, QObject* parent)
     m_reapplyDebounceTimer->setSingleShot(true);
     m_reapplyDebounceTimer->setInterval(20);
     connect(m_reapplyDebounceTimer, &QTimer::timeout, this, [this]() {
-        applySuppressionPass(false);
+        if (!m_paused)
+            applySuppressionPass(false);
     });
 
 #ifdef Q_OS_WIN
@@ -452,6 +454,31 @@ void TaskbarManager::restoreNow()
         return;
     }
     setHideMode(QStringLiteral("off"));
+}
+
+void TaskbarManager::setPaused(bool paused)
+{
+    if (m_paused == paused)
+        return;
+    m_paused = paused;
+#ifdef Q_OS_WIN
+    g_paused.store(paused, std::memory_order_release);
+    if (paused) {
+        if (m_watchdogTimer)
+            m_watchdogTimer->stop();
+        if (m_reclaimTimer)
+            m_reclaimTimer->stop();
+        if (m_reapplyDebounceTimer)
+            m_reapplyDebounceTimer->stop();
+    } else if (isActive()) {
+        if (m_watchdogTimer && !m_watchdogTimer->isActive())
+            m_watchdogTimer->start();
+        QTimer::singleShot(350, this, [this]() {
+            if (!m_paused && isActive())
+                applySuppressionPass(true);
+        });
+    }
+#endif
 }
 
 void TaskbarManager::prepareForExit()
@@ -682,7 +709,7 @@ bool TaskbarManager::isStartMenuOrSearchForeground()
 
 void TaskbarManager::applySuppressionPass(bool allowWorkAreaTimer)
 {
-    if (m_hideMode == QStringLiteral("off") || m_temporarilyShown)
+    if (m_paused || m_hideMode == QStringLiteral("off") || m_temporarilyShown)
         return;
 
     HWND hPrimary = findRealExplorerTrayWnd();
@@ -857,7 +884,7 @@ void TaskbarManager::syncAtomicCrashState()
 
 void TaskbarManager::checkAndReclaimWorkArea()
 {
-    if (!isActive())
+    if (m_paused || !isActive())
         return;
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -922,7 +949,7 @@ void TaskbarManager::checkAndReclaimWorkArea()
 
 void TaskbarManager::onWatchdogTick()
 {
-    if (!isActive())
+    if (m_paused || !isActive())
         return;
 
     HWND hPrimary = findRealExplorerTrayWnd();
@@ -985,6 +1012,9 @@ LRESULT CALLBACK TaskbarManager::watcherWndProc(HWND hwnd, UINT msg,
         return DefWindowProcW(hwnd, msg, wParam, lParam);
 
     if (self->m_taskbarCreatedMsg != 0 && msg == self->m_taskbarCreatedMsg) {
+        if (self->m_paused)
+            return 0;
+
         HWND hReal = findRealExplorerTrayWnd();
         DWORD curExplorerPid = 0;
         if (hReal && IsWindow(hReal))
@@ -998,9 +1028,8 @@ LRESULT CALLBACK TaskbarManager::watcherWndProc(HWND hwnd, UINT msg,
         self->m_suppressedSecondaryStyles.clear();
         self->removeWinEventHooks();
         if (self->isActive()) {
-            self->applySuppressionPass(true);
-            QTimer::singleShot(250, self, [self]() {
-                if (self->isActive())
+            QTimer::singleShot(1000, self, [self]() {
+                if (!self->m_paused && self->isActive())
                     self->applySuppressionPass(true);
             });
         }
@@ -1008,7 +1037,8 @@ LRESULT CALLBACK TaskbarManager::watcherWndProc(HWND hwnd, UINT msg,
     }
 
     if (self->m_shellHookMsg != 0 && msg == self->m_shellHookMsg) {
-        if ((wParam == HSHELL_FLASH || wParam == HSHELL_REDRAW) && self->isActive() &&
+        if ((wParam == HSHELL_FLASH || wParam == HSHELL_REDRAW) &&
+            !self->m_paused && self->isActive() &&
             self->m_reapplyDebounceTimer && !self->m_reapplyDebounceTimer->isActive()) {
             self->m_reapplyDebounceTimer->start();
         }
@@ -1017,16 +1047,17 @@ LRESULT CALLBACK TaskbarManager::watcherWndProc(HWND hwnd, UINT msg,
 
     switch (msg) {
     case WM_DISPLAYCHANGE:
-        if (self->isActive()) {
+        if (!self->m_paused && self->isActive()) {
             QTimer::singleShot(150, self, [self]() {
-                if (self->isActive())
+                if (!self->m_paused && self->isActive())
                     self->applySuppressionPass(true);
             });
         }
         return 0;
 
     case WM_SETTINGCHANGE:
-        if (wParam == SPI_SETWORKAREA && !self->m_applyingWorkArea && self->isActive()) {
+        if (wParam == SPI_SETWORKAREA && !self->m_applyingWorkArea &&
+            !self->m_paused && self->isActive()) {
             self->m_reclaimTimer->start();
         }
         return 0;
@@ -1059,7 +1090,7 @@ void CALLBACK TaskbarManager::winEventProc(HWINEVENTHOOK /*hook*/, DWORD /*event
         return;
 
     TaskbarManager* self = g_activeInstance.load(std::memory_order_acquire);
-    if (!self || !self->isActive())
+    if (!self || g_paused.load(std::memory_order_acquire) || !self->isActive())
         return;
 
     wchar_t cls[64]{};

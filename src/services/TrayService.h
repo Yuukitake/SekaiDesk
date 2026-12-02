@@ -97,6 +97,7 @@ private:
     std::mutex m_ioMutex;
     HANDLE m_hWatchdogMutex{nullptr};
     HANDLE m_hStopEvent{nullptr};
+    HANDLE m_hActiveEvent{nullptr};
     HANDLE m_hPipe{INVALID_HANDLE_VALUE};
     HHOOK m_activeHook{nullptr};
     HMODULE m_activeHookDll{nullptr};

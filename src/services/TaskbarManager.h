@@ -46,6 +46,7 @@ public:
 
     // Synchronous restoration used during orderly exit/shutdown without overwriting saved hideMode.
     void prepareForExit();
+    void setPaused(bool paused);
 
     // Standalone recovery helpers (for --restore CLI flag and SEH crash handler).
     static void emergencyRestoreAll(SettingsStore* settings);
@@ -90,6 +91,7 @@ private:
     QString m_hideMode = QStringLiteral("primary");
     bool m_win11StrictHide = true;
     bool m_temporarilyShown = false;
+    bool m_paused = false;
     bool m_isWin11 = false;
     int m_winBuild = 0;
 
