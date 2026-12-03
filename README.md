@@ -69,6 +69,25 @@ Pure Win32 / DXGI / SMBIOS readout displays your <b>CPU</b>, <b>GPU + VRAM</b>, 
 Instant app launcher, live Alt-Tab window switcher, calculator, hex color picker, and quick shell commands inside a crisp Pop-Comic phone modal — works even over fullscreen games.
 </td>
 </tr>
+<tr>
+<td colspan="2" valign="top">
+<img src="assets/shot-m3-desktop.jpg" alt="Material You v2.1 preset with Unified Vertical Dock, bundled Alacritty Terminal shortcut, rotated Mond Clock, and live Wallpaper Engine color sync" width="100%">
+<br><b>Material You v2.1 Preset · Live Wallpaper Sync + Rotatable Desktop Widgets</b><br>
+Switch presets live from the built-in Theme Store: adaptive 4-edge Unified Bar + Dock, auto-extracted color palettes from static wallpapers or <b>Wallpaper Engine / Lively / DWM</b>, bundled portable <b>Alacritty</b> terminal on the bar, and contrast-aware widgets like rotated <b>Mond Clock</b>.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/shot-m3-control-center.jpg" alt="Material You Control Center with edge-aware slide animation, Game Mode, Audio/Brightness sliders, and live notifications" width="100%">
+<br><b>Material You Control Center &amp; Edge-Aware Motion</b><br>
+Slides in cleanly from whichever screen edge hosts your bar, with quick Wi-Fi/Bluetooth/Game Mode/Display tiles, audio &amp; per-monitor brightness sliders, live notifications/calendar/todo/focus tabs, and 2-step Quit confirmation.
+</td>
+<td width="50%" valign="top">
+<img src="assets/shot-m3-widget-style.jpg" alt="Material You Widget Style editor with wallpaper color sync, HSL sliders, -180 to +180 rotation, Lock Position, and Click-Through" width="100%">
+<br><b>Per-Widget Style, Rotation, Lock &amp; Click-Through</b><br>
+Right-click any desktop widget to sync with your wallpaper or pick custom HSL accents, smoothly rotate <code>-180°..+180°</code> with tight polygon hitboxes, and toggle Rainmeter-style <b>Lock Position</b> &amp; <b>Click-Through</b>.
+</td>
+</tr>
 </table>
 
 <img src="assets/divider.svg" alt="" width="100%">
@@ -116,6 +135,16 @@ Checks GitHub Releases silently on startup or on demand from <b>06 · About</b>,
 <td valign="top">
 <b>Stutter-Free RAM Cleaner (RamNuker Engine)</b><br>
 Integrates native NT memory-list primitives from <b>RamNuker</b>: background auto-clean triggers safely at your RAM% threshold using <b>Priority-0 Standby List</b> only (zero game micro-stutter), plus a 1-click <b>CLEAN RAM (DEEP)</b> button in the TopBar telemetry popup &amp; Settings.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<b>Theme Store (<code>Material You v2.1</code>) &amp; Live Wallpaper Sync</b><br>
+Downloadable presets in <b>07 · PRESETS &amp; STORE</b> dynamically tint the entire shell and widgets from <b>Wallpaper Engine</b>, <b>Lively</b>, DWM accents, or static wallpapers — complete with smooth widget rotation (<code>-180°..+180°</code>), tight hitboxes, and Rainmeter-style <b>Lock Position</b> &amp; <b>Click-Through</b>.
+</td>
+<td valign="top">
+<b>Bundled Portable Alacritty + Live Terminal Color Sync</b><br>
+Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Enter</kbd> or click the Terminal button on your bar to launch bundled portable <b>Alacritty</b> (or <b>Windows Terminal</b>). Color palettes live-reload instantly in <code>sekaidesk-colors.toml</code> and sync to Windows Terminal <code>settings.json</code> whenever your wallpaper changes.
 </td>
 </tr>
 </table>
@@ -243,6 +272,7 @@ makensis installer/SekaiDesk.nsi
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>V</kbd> | Open **Clipboard History** popup |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>G</kbd> | Toggle **Game Mode** (instant Hibernate / Zero-Footprint) |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Temporarily **Show / Hide native Windows Taskbar** |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Enter</kbd> | Launch **Sekai Terminal** (bundled portable Alacritty or Windows Terminal) |
 | <kbd>Volume Up</kbd> / <kbd>Down</kbd> / <kbd>Mute</kbd> | Show custom **Sekai Volume OSD** |
 | <kbd>Esc</kbd> | Close / back out of active phone, Settings, or tool popup |
 
@@ -264,6 +294,7 @@ SekaiDesk stands on the shoulders of awesome open-source projects and APIs:
 
 - **[SekaiPop](https://github.com/Blapples/SekaiPop)** — The original Linux / Quickshell desktop shell whose Pop-Comic design system, 2.5D phone metaphors, Edit Desktop workflow, and unit themes inspired and guided this Windows port (distributed upstream under GPL-3.0).
 - **[Flow Launcher](https://github.com/Flow-Launcher/Flow.Launcher)** — Reference and UX inspiration for fast Alt+Space Spotlight application search, calculation, and command filtering on Windows.
+- **[Alacritty](https://github.com/alacritty/alacritty)** & **[end4-pC](https://github.com/pctrade/end4-pC)** — Portable GPU-accelerated terminal (Apache-2.0) bundled for live theme color sync, and Material 3 tonal palette structure for the `Material You` preset (GPL-3.0).
 - **Libraries & Data Services**
   - [Qt 6 Quick](https://www.qt.io/) (D3D11 RHI scene graph & QML UI)
   - Windows Win32 / WinRT APIs (SMTC media control, WASAPI audio capture/peaks, DWM window thumbnails, Shell tray hooks)

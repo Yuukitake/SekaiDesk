@@ -11337,10 +11337,10 @@ PanelWindow {
         clickThrough: false
         color: "transparent"
 
-        width: 440
-        height: 248
+        width: 486
+        height: 344
         x: Math.round((themeHub.screenW - width) * 0.5)
-        y: Math.round((themeHub.screenH - height) * 0.46)
+        y: Math.round((themeHub.screenH - height) * 0.45)
         mask: [{ x: 0, y: 0, width: width, height: height }]
 
         Timer {
@@ -11455,19 +11455,31 @@ PanelWindow {
                     }
 
                     Column {
-                        width: parent.width; spacing: 6
+                        width: parent.width; spacing: 8
                         Text {
                             width: parent.width
-                            text: "New Minimalistic Preset!"
+                            text: "SekaiDesk v0.3.7 is here!"
                             font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black
                             color: themeHub.phoneInk
                         }
-                        Text {
-                            width: parent.width
-                            text: "There is now a new preset for those who like minimalistic."
-                            font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold
-                            color: themeHub.phoneMutedInk
-                            wrapMode: Text.WordWrap
+                        Column {
+                            width: parent.width; spacing: 5
+                            Repeater {
+                                model: [
+                                    "• Bundled Alacritty Terminal + live color sync (Alacritty & WT · Ctrl+Alt+Enter)",
+                                    "• Universal Live Wallpaper Color Sync (Wallpaper Engine, Lively & DWM)",
+                                    "• Material You v2.1: Widget Rotation, tight hitboxes & Lock / Click-Through",
+                                    "• Stability: eliminated Explorer/SekaiTrayHook crash & improved Hibernate"
+                                ]
+                                delegate: Text {
+                                    required property string modelData
+                                    width: parent.width
+                                    text: modelData
+                                    font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
+                                    color: themeHub.phoneMutedInk
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
                         }
                     }
 
@@ -11477,7 +11489,7 @@ PanelWindow {
                         border.width: 2; border.color: themeHub.phoneBorder
                         Text {
                             anchors.centerIn: parent
-                            text: "✦ Material You v2 · Available in Preset Store"
+                            text: "✦ Update Material You in Preset Store for the latest widgets!"
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: themeHub.phoneInk
                         }
