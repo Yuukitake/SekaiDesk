@@ -9,6 +9,7 @@
 #include <QVariantList>
 #include <atomic>
 #include <functional>
+#include <thread>
 
 class SystemControlService : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
@@ -34,6 +35,10 @@ class SystemControlService : public QObject, public QAbstractNativeEventFilter {
     Q_PROPERTY(bool keepAwake READ keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(bool suppressStockOsd READ suppressStockOsd WRITE setSuppressStockOsd NOTIFY suppressStockOsdChanged)
     Q_PROPERTY(bool launchAtStartup READ launchAtStartup WRITE setLaunchAtStartup NOTIFY launchAtStartupChanged)
+    Q_PROPERTY(bool customAltTabEnabled READ customAltTabEnabled WRITE setCustomAltTabEnabled NOTIFY customAltTabEnabledChanged)
+    Q_PROPERTY(bool customDesktopMenuEnabled READ customDesktopMenuEnabled WRITE setCustomDesktopMenuEnabled NOTIFY customDesktopMenuEnabledChanged)
+    Q_PROPERTY(QString gpuControlPanelLabel READ gpuControlPanelLabel CONSTANT)
+    Q_PROPERTY(QString gpuControlPanelVendor READ gpuControlPanelVendor CONSTANT)
 
 public:
     explicit SystemControlService(QObject* parent = nullptr);
@@ -61,6 +66,10 @@ public:
     bool keepAwake() const { return m_keepAwake; }
     bool suppressStockOsd() const { return m_suppressStockOsd; }
     bool launchAtStartup() const { return m_launchAtStartup; }
+    bool customAltTabEnabled() const { return m_customAltTabEnabled; }
+    bool customDesktopMenuEnabled() const { return m_customDesktopMenuEnabled; }
+    QString gpuControlPanelLabel();
+    QString gpuControlPanelVendor();
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshWifi();
@@ -96,6 +105,11 @@ public:
     static bool registerStartupForCurrentExe();
     static bool unregisterStartupForCurrentExe();
     Q_INVOKABLE void quitApp();
+    Q_INVOKABLE void setCustomAltTabEnabled(bool on);
+    Q_INVOKABLE void setCustomDesktopMenuEnabled(bool on);
+    Q_INVOKABLE void notifyAltTabClosed();
+    Q_INVOKABLE void openNativeDesktopMenu(int logicalX = -1, int logicalY = -1);
+    Q_INVOKABLE bool openGpuControlPanel();
     void setBeforeQuitCallback(std::function<void()> cb);
 
     bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
@@ -118,6 +132,14 @@ signals:
     void taskbarToggleRequested();
     void gameModeToggleRequested();
     void terminalLaunchRequested();
+    void customAltTabEnabledChanged();
+    void customDesktopMenuEnabledChanged();
+    void altTabStepRequested(int delta);
+    void altTabCommitRequested();
+    void altTabCancelRequested();
+    void altTabQuickSwitchRequested(int delta);
+    void altTabCloseSelectedRequested();
+    void desktopContextMenuRequested(int logicalX, int logicalY);
 
 private:
     void readBrightness();
@@ -127,8 +149,13 @@ private:
     void refreshBluetoothInternal(bool activeInquiry);
     void sampleNetSpeed();
     void registerHotkeys();
+    void startHookThread();
+    void stopHookThread();
+    void postHookSync();
+    void syncMouseHook();
     void triggerQuickPanelToggle();
     void applyStockOsdSuppression(bool on);
+    void ensureGpuControlPanelDetected();
 
     bool m_brightnessSupported = false;
     int m_brightness = 100;
@@ -163,9 +190,28 @@ private:
     bool m_gameModeHotkeyRegistered = false;
     bool m_terminalHotkeyRegistered = false;
     bool m_paused = false;
-    void* m_kbdHook = nullptr;
     void* m_hotkeyMsgHwnd = nullptr;
+    void* m_hookReadyEvent = nullptr;
+    unsigned long m_hookThreadId = 0;
+    std::thread m_hookThread;
+    std::thread m_startupCheckThread;
+    std::atomic<bool> m_hookThreadStopping{false};
+    std::atomic<bool> m_destroyed{false};
+    qint32 m_lastDesktopPhysX = 0;
+    qint32 m_lastDesktopPhysY = 0;
+    bool m_hasLastDesktopPhys = false;
+    bool m_customAltTabEnabled = true;
+    bool m_customDesktopMenuEnabled = true;
+    bool m_gpuProbeDone = false;
+    QString m_gpuVendor;
+    QString m_gpuLabel;
+    QString m_gpuLaunchApp;
+    QString m_gpuLaunchArgs;
     QTimer m_hotkeyRetryTimer;
+    QTimer m_altTabRevealTimer;
+    bool m_altTabUiPending = false;
+    bool m_altTabUiRevealed = false;
+    int m_altTabPendingDelta = 1;
     QElapsedTimer m_quickPanelToggleTimer;
     QElapsedTimer m_startupTimer;
     bool m_brightnessInitialized = false;

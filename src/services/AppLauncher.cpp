@@ -4,7 +4,7 @@
 #include <QDateTime>
 #include <QDirIterator>
 #include <QFileInfo>
-#include <QRegularExpression>
+#include <QMetaObject>
 #include <QSet>
 #include <QStandardPaths>
 #include <QVariantMap>
@@ -191,7 +191,59 @@ AppLauncher::AppLauncher(SettingsStore* settings, QObject* parent)
     , m_settings(settings)
 {
     reload();
+    // Seed pinned, custom, and quick system entries synchronously (~0ms) and scan
+    // Start Menu / Desktop / shell:AppsFolder off the main startup thread.
+    QVariantList quickOut;
+    QSet<QString> seenNames;
+    auto addQuick = [&](const QString& name, const QString& target,
+                        const QString& category, const QString& args = {}) {
+        const QString clean = name.trimmed();
+        if (clean.isEmpty())
+            return;
+        const QString key = clean.toLower();
+        if (seenNames.contains(key))
+            return;
+        seenNames.insert(key);
+        QVariantMap m;
+        m.insert(QStringLiteral("name"), clean);
+        m.insert(QStringLiteral("target"), target);
+        m.insert(QStringLiteral("args"), args);
+        m.insert(QStringLiteral("category"), category);
+        quickOut.append(m);
+    };
+    for (const QVariant& v : m_pinnedApps) {
+        const QVariantMap pm = v.toMap();
+        if (pm.value(QStringLiteral("kind")).toString() == QStringLiteral("separator"))
+            continue;
+        addQuick(pm.value(QStringLiteral("name")).toString(),
+                 pm.value(QStringLiteral("target")).toString(),
+                 QStringLiteral("Pinned"),
+                 pm.value(QStringLiteral("args")).toString());
+    }
+    for (const QVariant& v : m_customApps) {
+        const QVariantMap cm = v.toMap();
+        addQuick(cm.value(QStringLiteral("name")).toString(),
+                 cm.value(QStringLiteral("target")).toString(),
+                 QStringLiteral("Custom"));
+    }
+#ifdef Q_OS_WIN
+    addQuick(QStringLiteral("Task Manager"), QStringLiteral("taskmgr.exe"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Control Panel"), QStringLiteral("control.exe"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Display Settings"), QStringLiteral("ms-settings:display"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Sound Settings"), QStringLiteral("ms-settings:sound"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Windows Settings"), QStringLiteral("ms-settings:"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Device Manager"), QStringLiteral("devmgmt.msc"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Registry Editor"), QStringLiteral("regedit.exe"), QStringLiteral("System"));
+#endif
+    m_installedApps = std::move(quickOut);
     refreshInstalledApps();
+}
+
+AppLauncher::~AppLauncher()
+{
+    m_destroyed.store(true, std::memory_order_release);
+    if (m_scanThread.joinable())
+        m_scanThread.join();
 }
 
 void AppLauncher::reload()
@@ -1041,7 +1093,8 @@ void AppLauncher::deleteFolder(const QString& folderId)
     }
 }
 
-void AppLauncher::refreshInstalledApps()
+static QVariantList scanInstalledAppsSnapshot(const QVariantList& pinnedApps,
+                                                const QVariantList& customApps)
 {
     QVariantList out;
     QSet<QString> seenNames;
@@ -1063,7 +1116,7 @@ void AppLauncher::refreshInstalledApps()
         out.append(m);
     };
 
-    for (const QVariant& v : m_pinnedApps) {
+    for (const QVariant& v : pinnedApps) {
         const QVariantMap pm = v.toMap();
         if (pm.value(QStringLiteral("kind")).toString() == QStringLiteral("separator"))
             continue;
@@ -1073,7 +1126,7 @@ void AppLauncher::refreshInstalledApps()
                 pm.value(QStringLiteral("args")).toString());
     }
 
-    for (const QVariant& v : m_customApps) {
+    for (const QVariant& v : customApps) {
         const QVariantMap cm = v.toMap();
         addItem(cm.value(QStringLiteral("name")).toString(),
                 cm.value(QStringLiteral("target")).toString(),
@@ -1232,9 +1285,39 @@ void AppLauncher::refreshInstalledApps()
         const QString nb = b.toMap().value(QStringLiteral("name")).toString().toLower();
         return na < nb;
     });
+    return out;
+}
 
-    m_installedApps = std::move(out);
-    emit installedAppsChanged();
+void AppLauncher::refreshInstalledApps()
+{
+    if (m_destroyed.load(std::memory_order_acquire))
+        return;
+    if (m_scanRunning.load(std::memory_order_acquire)) {
+        m_rescanRequested.store(true, std::memory_order_release);
+        return;
+    }
+    if (m_scanThread.joinable())
+        m_scanThread.join();
+
+    const QVariantList pinnedSnap = m_pinnedApps;
+    const QVariantList customSnap = m_customApps;
+    m_scanRunning.store(true, std::memory_order_release);
+    m_rescanRequested.store(false, std::memory_order_release);
+
+    m_scanThread = std::thread([this, pinnedSnap, customSnap]() {
+        QVariantList out = scanInstalledAppsSnapshot(pinnedSnap, customSnap);
+        m_scanRunning.store(false, std::memory_order_release);
+        if (m_destroyed.load(std::memory_order_acquire))
+            return;
+        QMetaObject::invokeMethod(this, [this, out = std::move(out)]() mutable {
+            if (m_destroyed.load(std::memory_order_acquire))
+                return;
+            m_installedApps = std::move(out);
+            emit installedAppsChanged();
+            if (m_rescanRequested.exchange(false, std::memory_order_acq_rel))
+                refreshInstalledApps();
+        }, Qt::QueuedConnection);
+    });
 }
 
 static int fuzzyMatchScore(const QString& nameRaw, const QString& query)
@@ -1247,9 +1330,16 @@ static int fuzzyMatchScore(const QString& nameRaw, const QString& query)
 
     // Word-boundary or CamelCase acronym matching ("vsc" -> "Visual Studio Code")
     QString initials;
-    QStringList words = name.split(QRegularExpression(QStringLiteral("[\\s\\-_\\.]+")), Qt::SkipEmptyParts);
-    for (const QString& w : words)
-        initials.append(w.at(0));
+    bool inWord = false;
+    for (const QChar ch : name) {
+        const bool isSep = ch.isSpace() || ch == QLatin1Char('-') || ch == QLatin1Char('_') || ch == QLatin1Char('.');
+        if (isSep) {
+            inWord = false;
+        } else if (!inWord) {
+            initials.append(ch);
+            inWord = true;
+        }
+    }
     if (initials.startsWith(query))
         return 760;
 

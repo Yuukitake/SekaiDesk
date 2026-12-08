@@ -1,14 +1,17 @@
 #include "WindowTracker.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
-#include <QRegularExpression>
+#include <QMetaObject>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QUrl>
+#include <chrono>
 #include <cmath>
 #include <vector>
 
@@ -30,10 +33,14 @@
 #include <pdh.h>
 #include <psapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <tlhelp32.h>
 #endif
 
 namespace {
+
+WindowTracker* s_windowTrackerInstance = nullptr;
+DWORD s_selfPid = 0;
 
 QString normalizeExeKey(const QString& path)
 {
@@ -42,8 +49,30 @@ QString normalizeExeKey(const QString& path)
     return p.toLower();
 }
 
+static bool isBundledTerminalExe(const QString& exePath)
+{
+    const QString norm = normalizeExeKey(exePath);
+    if (norm.endsWith(QStringLiteral("\\tools\\alacritty\\alacritty.exe")))
+        return true;
+    const QString appDir = normalizeExeKey(QCoreApplication::applicationDirPath());
+    return !appDir.isEmpty() && norm == appDir + QStringLiteral("\\tools\\alacritty\\alacritty.exe");
+}
+
+static QString cleanTerminalWindowTitle(const QString& rawTitle)
+{
+    const QString t = rawTitle.trimmed();
+    const QString low = t.toLower();
+    if (t.isEmpty() || low == QLatin1String("alacritty") || low == QLatin1String("sekaidesk terminal")
+        || low.contains(QStringLiteral("powershell.exe")) || low.contains(QStringLiteral("pwsh.exe"))) {
+        return QStringLiteral("~");
+    }
+    return t;
+}
+
 QString friendlyNameFromExe(const QString& exePath)
 {
+    if (isBundledTerminalExe(exePath))
+        return QStringLiteral("Terminal");
     const QString base = QFileInfo(exePath).completeBaseName();
     if (base.isEmpty())
         return QStringLiteral("App");
@@ -184,12 +213,14 @@ static QString queryCpuSpec()
         L"ProcessorNameString");
     if (raw.isEmpty())
         return QStringLiteral("Unknown CPU");
-    static const QRegularExpression tmRe(QStringLiteral(R"(\((?:R|TM|r|tm)\))"));
-    static const QRegularExpression cpuWordRe(QStringLiteral(R"(\bCPU\b)"));
-    static const QRegularExpression freqRe(QStringLiteral(R"(\s+@.*$)"));
-    raw.remove(tmRe);
-    raw.remove(cpuWordRe);
-    raw.remove(freqRe);
+    raw.replace(QStringLiteral("(R)"), QString(), Qt::CaseInsensitive);
+    raw.replace(QStringLiteral("(TM)"), QString(), Qt::CaseInsensitive);
+    raw.replace(QStringLiteral(" CPU "), QStringLiteral(" "));
+    if (raw.endsWith(QStringLiteral(" CPU")))
+        raw.chop(4);
+    const int atPos = raw.indexOf(QStringLiteral(" @"));
+    if (atPos > 0)
+        raw = raw.left(atPos);
     raw = raw.simplified();
     return raw.isEmpty() ? QStringLiteral("Unknown CPU") : raw;
 }
@@ -337,10 +368,30 @@ static QString queryOsSpec()
 
 } // namespace
 
+#ifdef Q_OS_WIN
+static void CALLBACK fgWinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd,
+                                      LONG idObject, LONG idChild, DWORD, DWORD)
+{
+    if (event != EVENT_SYSTEM_FOREGROUND || idObject != OBJID_WINDOW || idChild != CHILDID_SELF)
+        return;
+    if (!s_windowTrackerInstance || !hwnd || !IsWindow(hwnd))
+        return;
+    if (s_selfPid == 0)
+        s_selfPid = GetCurrentProcessId();
+    if (isAltTabCandidate(hwnd, s_selfPid))
+        s_windowTrackerInstance->recordMruHwnd(reinterpret_cast<quintptr>(hwnd));
+}
+#endif
+
 WindowTracker::WindowTracker(QObject* parent)
     : QObject(parent)
 {
 #ifdef Q_OS_WIN
+    s_windowTrackerInstance = this;
+    s_selfPid = GetCurrentProcessId();
+    m_fgHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                               nullptr, fgWinEventProc, 0, 0,
+                               WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     wchar_t comp[128] = {};
     DWORD compLen = 128;
     if (GetComputerNameW(comp, &compLen))
@@ -365,6 +416,7 @@ WindowTracker::WindowTracker(QObject* parent)
         m_osSpec = QStringLiteral("Windows");
 
     m_pollTimer.setInterval(1000);
+    m_pollTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_pollTimer, &QTimer::timeout, this, &WindowTracker::refresh);
     m_pollTimer.start();
 
@@ -373,9 +425,36 @@ WindowTracker::WindowTracker(QObject* parent)
     if (m_edgePollingNeeded)
         m_edgeTimer.start();
 
-    refresh();
-    if (m_edgePollingNeeded)
-        pollEdgeAndOverlap();
+    m_postSwitchRefreshTimer.setSingleShot(true);
+    m_postSwitchRefreshTimer.setInterval(180);
+    connect(&m_postSwitchRefreshTimer, &QTimer::timeout, this, &WindowTracker::refresh);
+
+    startStatsThread();
+    QTimer::singleShot(100, this, &WindowTracker::refresh);
+}
+
+WindowTracker::~WindowTracker()
+{
+    m_destroyed.store(true, std::memory_order_release);
+    stopStatsThread();
+#ifdef Q_OS_WIN
+    if (m_fgHook) {
+        UnhookWinEvent(static_cast<HWINEVENTHOOK>(m_fgHook));
+        m_fgHook = nullptr;
+    }
+    if (s_windowTrackerInstance == this)
+        s_windowTrackerInstance = nullptr;
+#endif
+}
+
+void WindowTracker::recordMruHwnd(quintptr hwnd)
+{
+    if (hwnd == 0)
+        return;
+    m_mruHwnds.removeAll(hwnd);
+    m_mruHwnds.prepend(hwnd);
+    if (m_mruHwnds.size() > 64)
+        m_mruHwnds.resize(64);
 }
 
 void WindowTracker::checkLowBatteryAlert()
@@ -415,6 +494,13 @@ void WindowTracker::setPaused(bool paused)
     if (m_paused == paused)
         return;
     m_paused = paused;
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_statsPaused = paused;
+        if (!paused)
+            m_statsWake = true;
+    }
+    m_statsCv.notify_all();
 #ifdef Q_OS_WIN
     if (m_paused) {
         m_pollTimer.stop();
@@ -509,6 +595,16 @@ void WindowTracker::refresh()
     }
 #endif
 
+#ifdef Q_OS_WIN
+    if (ctx.foreground && isAltTabCandidate(ctx.foreground, ctx.selfPid))
+        recordMruHwnd(reinterpret_cast<quintptr>(ctx.foreground));
+    for (int i = m_mruHwnds.size() - 1; i >= 0; --i) {
+        HWND h = reinterpret_cast<HWND>(m_mruHwnds.at(i));
+        if (!h || !IsWindow(h))
+            m_mruHwnds.removeAt(i);
+    }
+#endif
+
     m_groups = std::move(nextGroups);
     if (m_runningApps != nextList) {
         m_runningApps = std::move(nextList);
@@ -535,6 +631,8 @@ void WindowTracker::refresh()
                 wchar_t tbuf[256] = {};
                 GetWindowTextW(ctx.foreground, tbuf, 256);
                 nextTitle = QString::fromWCharArray(tbuf).trimmed();
+                if (isBundledTerminalExe(exe))
+                    nextTitle = cleanTerminalWindowTitle(nextTitle);
 
                 const HMONITOR priMon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
                 if (MonitorFromWindow(ctx.foreground, MONITOR_DEFAULTTONEAREST) == priMon) {
@@ -574,373 +672,79 @@ void WindowTracker::refresh()
         m_desktopOccluded = nextOccluded;
         emit desktopOccludedChanged();
     }
-    updateSystemStats();
-    refreshVirtualDesktops();
 #endif
 }
 
 void WindowTracker::updateSystemStats()
 {
-#ifdef Q_OS_WIN
-    int nextCpu = m_cpuUsage;
-    FILETIME idleFt{}, kernelFt{}, userFt{};
-    if (GetSystemTimes(&idleFt, &kernelFt, &userFt)) {
-        const auto toU64 = [](const FILETIME& ft) -> quint64 {
-            return (static_cast<quint64>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-        };
-        const quint64 idle = toU64(idleFt);
-        const quint64 total = toU64(kernelFt) + toU64(userFt);
-        m_cpuSamples.append(CpuSample{ idle, total });
-        if (m_cpuSamples.size() > 7)
-            m_cpuSamples.removeFirst();
+    wakeStatsThread();
+}
 
-        if (m_cpuSamples.size() >= 2) {
-            const CpuSample& oldest = m_cpuSamples.first();
-            const CpuSample& newest = m_cpuSamples.last();
-            if (newest.total > oldest.total && newest.idle >= oldest.idle) {
-                const quint64 totalDiff = newest.total - oldest.total;
-                const quint64 idleDiff = newest.idle - oldest.idle;
-                if (idleDiff <= totalDiff) {
-                    const double rawWindowPct =
-                        (static_cast<double>(totalDiff - idleDiff) * 100.0) / static_cast<double>(totalDiff);
-                    if (m_cpuEma < 0.0) {
-                        m_cpuEma = rawWindowPct;
-                        nextCpu = qBound(0, qRound(m_cpuEma), 100);
-                    } else {
-                        m_cpuEma = 0.25 * rawWindowPct + 0.75 * m_cpuEma;
-                        if ((m_cpuTick % 2) == 0)
-                            nextCpu = qBound(0, qRound(m_cpuEma), 100);
-                    }
-                }
-            }
-        }
-        ++m_cpuTick;
+void WindowTracker::wakeStatsThread()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_statsWake = true;
     }
+    m_statsCv.notify_all();
+}
 
-    int nextRam = m_ramUsage;
-    QString nextRamDetail = m_ramDetailText;
-    MEMORYSTATUSEX ms{};
-    ms.dwLength = sizeof(ms);
-    if (GlobalMemoryStatusEx(&ms)) {
-        nextRam = static_cast<int>(ms.dwMemoryLoad);
-        const double totalGb = static_cast<double>(ms.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
-        const double usedGb = static_cast<double>(ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
-        nextRamDetail = QStringLiteral("%1 / %2 GB")
-            .arg(QString::number(usedGb, 'f', 1))
-            .arg(QString::number(totalGb, 'f', 1));
+void WindowTracker::stopStatsThread()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_statsStop = true;
+        m_statsWake = true;
     }
+    m_statsCv.notify_all();
+    if (m_statsThread.joinable())
+        m_statsThread.join();
+}
 
-    static auto queryCpuTempC = []() -> int {
-        // Priority 1: WinRing0 / R0Temperature kernel driver (exact Intel CPU Package/Core DTS MSR)
-        static bool s_r0Tried = false;
-        static HANDLE s_r0Handle = INVALID_HANDLE_VALUE;
-        if (!s_r0Tried) {
-            s_r0Tried = true;
-            s_r0Handle = CreateFileW(L"\\\\.\\WinRing0_1_2_0",
-                                     GENERIC_READ | GENERIC_WRITE,
-                                     0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        }
-        if (s_r0Handle != INVALID_HANDLE_VALUE) {
-            constexpr DWORD IOCTL_OLS_READ_MSR = 0x9C402084;
-            DWORD msrAddr = 0x1A2; // MSR_TEMPERATURE_TARGET
-            quint64 val = 0;
-            DWORD bytesRet = 0;
-            int tjMax = 100;
-            if (DeviceIoControl(s_r0Handle, IOCTL_OLS_READ_MSR, &msrAddr, sizeof(msrAddr),
-                                &val, sizeof(val), &bytesRet, nullptr)) {
-                const int t = static_cast<int>((val >> 16) & 0xFF);
-                if (t > 50 && t < 130)
-                    tjMax = t;
-            }
-            msrAddr = 0x1B1; // IA32_PACKAGE_THERM_STATUS
-            if (DeviceIoControl(s_r0Handle, IOCTL_OLS_READ_MSR, &msrAddr, sizeof(msrAddr),
-                                &val, sizeof(val), &bytesRet, nullptr) && (val & 0x80000000ULL)) {
-                const int dts = static_cast<int>((val >> 16) & 0x7F);
-                const int temp = tjMax - dts;
-                if (temp >= 0 && temp <= 125)
-                    return temp;
-            }
-            msrAddr = 0x19C; // IA32_THERM_STATUS (Core 0)
-            if (DeviceIoControl(s_r0Handle, IOCTL_OLS_READ_MSR, &msrAddr, sizeof(msrAddr),
-                                &val, sizeof(val), &bytesRet, nullptr) && (val & 0x80000000ULL)) {
-                const int dts = static_cast<int>((val >> 16) & 0x7F);
-                const int temp = tjMax - dts;
-                if (temp >= 0 && temp <= 125)
-                    return temp;
-            }
-        }
-
-        // Priority 2: Windows PDH ACPI Thermal Zone (non-admin fallback)
-        using FnOpenQuery = PDH_STATUS(WINAPI*)(LPCWSTR, DWORD_PTR, PDH_HQUERY*);
-        using FnAddCounter = PDH_STATUS(WINAPI*)(PDH_HQUERY, LPCWSTR, DWORD_PTR, PDH_HCOUNTER*);
-        using FnCollect = PDH_STATUS(WINAPI*)(PDH_HQUERY);
-        using FnGetArray = PDH_STATUS(WINAPI*)(PDH_HCOUNTER, DWORD, LPDWORD, LPDWORD, PPDH_FMT_COUNTERVALUE_ITEM_W);
-
-        static bool s_inited = false;
-        static PDH_HQUERY s_query = nullptr;
-        static PDH_HCOUNTER s_counter = nullptr;
-        static FnCollect s_collect = nullptr;
-        static FnGetArray s_getArray = nullptr;
-
-        if (!s_inited) {
-            s_inited = true;
-            HMODULE mod = LoadLibraryW(L"pdh.dll");
-            if (mod) {
-                auto pOpen = reinterpret_cast<FnOpenQuery>(GetProcAddress(mod, "PdhOpenQueryW"));
-                auto pAdd = reinterpret_cast<FnAddCounter>(GetProcAddress(mod, "PdhAddEnglishCounterW"));
-                s_collect = reinterpret_cast<FnCollect>(GetProcAddress(mod, "PdhCollectQueryData"));
-                s_getArray = reinterpret_cast<FnGetArray>(GetProcAddress(mod, "PdhGetFormattedCounterArrayW"));
-                if (pOpen && pAdd && s_collect && s_getArray) {
-                    if (pOpen(nullptr, 0, &s_query) == ERROR_SUCCESS) {
-                        if (pAdd(s_query, L"\\Thermal Zone Information(*)\\High Precision Temperature", 0, &s_counter) == ERROR_SUCCESS) {
-                            s_collect(s_query);
-                        } else {
-                            s_counter = nullptr;
-                        }
-                    }
-                }
-            }
-        }
-        if (!s_query || !s_counter || !s_collect || !s_getArray)
-            return -1;
-        if (s_collect(s_query) != ERROR_SUCCESS)
-            return -1;
-
-        DWORD bufSize = 0, itemCount = 0;
-        s_getArray(s_counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, nullptr);
-        if (bufSize == 0)
-            return -1;
-        QByteArray buf(static_cast<int>(bufSize), '\0');
-        auto* items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buf.data());
-        if (s_getArray(s_counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) != ERROR_SUCCESS)
-            return -1;
-
-        int maxC = -1;
-        double maxRaw = -1.0;
-        for (DWORD i = 0; i < itemCount; ++i) {
-            if (items[i].FmtValue.CStatus != ERROR_SUCCESS)
-                continue;
-            const double raw = items[i].FmtValue.doubleValue;
-            double celsius = -1.0;
-            if (raw > 2000.0 && raw < 4500.0)
-                celsius = (raw / 10.0) - 273.15;
-            else if (raw > 200.0 && raw < 450.0)
-                celsius = raw - 273.15;
-            if (celsius >= 0.0 && celsius <= 125.0) {
-                const int c = qRound(celsius);
-                if (c > maxC) {
-                    maxC = c;
-                    maxRaw = raw;
-                }
-            }
-        }
-        static double s_lastAcpiRaw = -1.0;
-        static bool s_acpiDynamic = false;
-        if (maxC >= 0) {
-            if (s_lastAcpiRaw >= 0.0 && qAbs(maxRaw - s_lastAcpiRaw) > 0.05)
-                s_acpiDynamic = true;
-            s_lastAcpiRaw = maxRaw;
-            if (!s_acpiDynamic && maxC <= 32)
-                return -1; // Suppress static BIOS ACPI stub (e.g. constant 28-30C TZ00/TZ01)
-        }
-        return maxC;
-    };
-
-    static auto queryGpuTempC = []() -> int {
-        using FnNvmlInit = int(*)();
-        using FnNvmlHandle = int(*)(unsigned int, void**);
-        using FnNvmlTemp = int(*)(void*, unsigned int, unsigned int*);
-        static bool s_inited = false;
-        static void* s_dev = nullptr;
-        static FnNvmlTemp s_getTemp = nullptr;
-
-        if (!s_inited) {
-            s_inited = true;
-            HMODULE mod = LoadLibraryW(L"nvml.dll");
-            if (!mod)
-                mod = LoadLibraryW(L"C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll");
-            if (mod) {
-                auto pInit = reinterpret_cast<FnNvmlInit>(GetProcAddress(mod, "nvmlInit_v2"));
-                if (!pInit)
-                    pInit = reinterpret_cast<FnNvmlInit>(GetProcAddress(mod, "nvmlInit"));
-                auto pHandle = reinterpret_cast<FnNvmlHandle>(GetProcAddress(mod, "nvmlDeviceGetHandleByIndex_v2"));
-                if (!pHandle)
-                    pHandle = reinterpret_cast<FnNvmlHandle>(GetProcAddress(mod, "nvmlDeviceGetHandleByIndex"));
-                s_getTemp = reinterpret_cast<FnNvmlTemp>(GetProcAddress(mod, "nvmlDeviceGetTemperature"));
-                if (pInit && pHandle && s_getTemp && pInit() == 0) {
-                    if (pHandle(0, &s_dev) != 0)
-                        s_dev = nullptr;
-                }
-            }
-        }
-        if (!s_dev || !s_getTemp)
-            return -1;
-        unsigned int temp = 0;
-        if (s_getTemp(s_dev, 0, &temp) == 0)
-            return static_cast<int>(temp);
-        return -1;
-    };
-
-    static int s_tempTick = 0;
-    static double s_cpuEma = -1.0;
-    static double s_gpuEma = -1.0;
-    int nextCpuTemp = m_cpuTemp;
-    int nextGpuTemp = m_gpuTemp;
-
-    if (s_tempTick == 0 || (s_tempTick % 3) == 0) {
-        const int rawCpu = queryCpuTempC();
-        if (rawCpu >= 0) {
-            s_cpuEma = (s_cpuEma < 0.0) ? static_cast<double>(rawCpu) : (0.35 * rawCpu + 0.65 * s_cpuEma);
-            nextCpuTemp = qRound(s_cpuEma);
-        }
-        const int rawGpu = queryGpuTempC();
-        if (rawGpu >= 0) {
-            s_gpuEma = (s_gpuEma < 0.0) ? static_cast<double>(rawGpu) : (0.40 * rawGpu + 0.60 * s_gpuEma);
-            nextGpuTemp = qRound(s_gpuEma);
-        }
-    }
-    ++s_tempTick;
-
-    // System uptime from GetTickCount64()
-    const quint64 totalMins = GetTickCount64() / 60000ULL;
-    const quint64 days = totalMins / (60ULL * 24ULL);
-    const quint64 hrs = (totalMins / 60ULL) % 24ULL;
-    const quint64 mins = totalMins % 60ULL;
-    QString nextUptime;
-    if (days > 0)
-        nextUptime = QStringLiteral("%1d %2h").arg(days).arg(hrs);
-    else if (hrs > 0)
-        nextUptime = QStringLiteral("%1h %2m").arg(hrs).arg(mins);
-    else
-        nextUptime = QStringLiteral("%1m").arg(mins);
-
-    double nextDownBps = m_downloadBps;
-    double nextUpBps = m_uploadBps;
-    const qint64 nowNetMs = QDateTime::currentMSecsSinceEpoch();
-    if (m_prevNetMs == 0 || (nowNetMs - m_prevNetMs) >= 700) {
-        PMIB_IF_TABLE2 table = nullptr;
-        if (GetIfTable2(&table) == NO_ERROR && table) {
-            quint64 rxTotal = 0;
-            quint64 txTotal = 0;
-            for (ULONG i = 0; i < table->NumEntries; ++i) {
-                const MIB_IF_ROW2& row = table->Table[i];
-                if (row.OperStatus != IfOperStatusUp)
-                    continue;
-                if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.Type == IF_TYPE_TUNNEL)
-                    continue;
-                if (row.InterfaceAndOperStatusFlags.HardwareInterface ||
-                    row.Type == IF_TYPE_ETHERNET_CSMACD ||
-                    row.Type == IF_TYPE_IEEE80211) {
-                    rxTotal += row.InOctets;
-                    txTotal += row.OutOctets;
-                }
-            }
-            FreeMibTable(table);
-
-            if (m_prevNetMs > 0 && nowNetMs > m_prevNetMs &&
-                rxTotal >= m_prevRxBytes && txTotal >= m_prevTxBytes) {
-                const double dt = static_cast<double>(nowNetMs - m_prevNetMs) / 1000.0;
-                const double rawDown = static_cast<double>(rxTotal - m_prevRxBytes) / dt;
-                const double rawUp = static_cast<double>(txTotal - m_prevTxBytes) / dt;
-                nextDownBps = (rawDown < 10.0 && m_downloadBps < 50.0)
-                    ? rawDown
-                    : (0.45 * rawDown + 0.55 * m_downloadBps);
-                nextUpBps = (rawUp < 10.0 && m_uploadBps < 50.0)
-                    ? rawUp
-                    : (0.45 * rawUp + 0.55 * m_uploadBps);
-            }
-            m_prevRxBytes = rxTotal;
-            m_prevTxBytes = txTotal;
-            m_prevNetMs = nowNetMs;
-        }
-    }
-
-    bool nextHasBattery = m_hasBattery;
-    int nextBatteryPct = m_batteryPercent;
-    bool nextBatteryCharging = m_batteryCharging;
-    QString nextBatteryTime = m_batteryTimeText;
-    SYSTEM_POWER_STATUS sps{};
-    if (GetSystemPowerStatus(&sps)) {
-        const bool present = ((sps.BatteryFlag & 128) == 0)
-            && (sps.BatteryFlag != 255)
-            && (sps.BatteryLifePercent <= 100);
-        nextHasBattery = present;
-        if (present) {
-            nextBatteryPct = qBound(0, static_cast<int>(sps.BatteryLifePercent), 100);
-            nextBatteryCharging = (sps.ACLineStatus == 1) || ((sps.BatteryFlag & 8) != 0);
-            if (nextBatteryCharging) {
-                nextBatteryTime = (nextBatteryPct >= 99)
-                    ? QStringLiteral("Fully Charged")
-                    : QStringLiteral("Plugged in (Charging)");
-            } else if (sps.BatteryLifeTime != 0xFFFFFFFF && sps.BatteryLifeTime > 0) {
-                const int mins = static_cast<int>(sps.BatteryLifeTime / 60);
-                const int h = mins / 60;
-                const int m = mins % 60;
-                nextBatteryTime = h > 0
-                    ? QStringLiteral("%1h %2m remaining").arg(h).arg(m)
-                    : QStringLiteral("%1m remaining").arg(qMax(1, m));
-            } else {
-                nextBatteryTime = QStringLiteral("On Battery");
-            }
-        } else {
-            nextBatteryPct = 100;
-            nextBatteryCharging = false;
-            nextBatteryTime.clear();
-        }
-    }
-
-    const QString fakeBatt = qEnvironmentVariable("SEKAIDESK_FAKE_BATTERY").trimmed();
-    if (!fakeBatt.isEmpty()) {
-        const QStringList parts = fakeBatt.split(QLatin1Char(','));
-        bool ok = false;
-        const int pct = parts.value(0).trimmed().toInt(&ok);
-        if (ok) {
-            nextHasBattery = true;
-            nextBatteryPct = qBound(0, pct, 100);
-            const QString mode = parts.value(1).trimmed().toLower();
-            nextBatteryCharging = (mode == QStringLiteral("charging") || mode == QStringLiteral("ac") || mode == QStringLiteral("1"));
-            nextBatteryTime = nextBatteryCharging
-                ? QStringLiteral("Plugged in (Simulated)")
-                : QStringLiteral("Simulated Battery");
-        }
-    }
-
-    bool historyUpdated = false;
-    ++m_historyTick;
-    if (m_cpuHistory.isEmpty() || (m_historyTick % 3) == 0) {
-        m_cpuHistory.append(nextCpu);
+void WindowTracker::applyStatsSnapshot(const StatsSnapshot& snap)
+{
+    bool histChanged = false;
+    if (snap.appendHistory) {
+        m_cpuHistory.append(snap.cpuUsage);
         if (m_cpuHistory.size() > 30)
             m_cpuHistory.removeFirst();
-        m_ramHistory.append(nextRam);
+        m_ramHistory.append(snap.ramUsage);
         if (m_ramHistory.size() > 30)
             m_ramHistory.removeFirst();
-        historyUpdated = true;
+        histChanged = true;
     }
 
-    if (historyUpdated
-        || nextCpu != m_cpuUsage || nextRam != m_ramUsage
-        || nextRamDetail != m_ramDetailText
-        || nextCpuTemp != m_cpuTemp || nextGpuTemp != m_gpuTemp
-        || nextUptime != m_uptimeText
-        || nextHasBattery != m_hasBattery
-        || nextBatteryPct != m_batteryPercent
-        || nextBatteryCharging != m_batteryCharging
-        || nextBatteryTime != m_batteryTimeText
-        || qRound(nextDownBps) != qRound(m_downloadBps)
-        || qRound(nextUpBps) != qRound(m_uploadBps)) {
-        m_cpuUsage = nextCpu;
-        m_ramUsage = nextRam;
-        m_ramDetailText = nextRamDetail;
-        m_cpuTemp = nextCpuTemp;
-        m_gpuTemp = nextGpuTemp;
-        m_uptimeText = nextUptime;
-        m_hasBattery = nextHasBattery;
-        m_batteryPercent = nextBatteryPct;
-        m_batteryCharging = nextBatteryCharging;
-        m_batteryTimeText = nextBatteryTime;
-        m_downloadBps = nextDownBps;
-        m_uploadBps = nextUpBps;
+    if (histChanged
+        || snap.cpuUsage != m_cpuUsage || snap.ramUsage != m_ramUsage
+        || snap.ramDetailText != m_ramDetailText
+        || snap.cpuTemp != m_cpuTemp || snap.gpuTemp != m_gpuTemp
+        || snap.uptimeText != m_uptimeText
+        || snap.hasBattery != m_hasBattery
+        || snap.batteryPercent != m_batteryPercent
+        || snap.batteryCharging != m_batteryCharging
+        || snap.batteryTimeText != m_batteryTimeText
+        || qRound(snap.downloadBps) != qRound(m_downloadBps)
+        || qRound(snap.uploadBps) != qRound(m_uploadBps)) {
+        m_cpuUsage = snap.cpuUsage;
+        m_ramUsage = snap.ramUsage;
+        m_ramDetailText = snap.ramDetailText;
+        m_cpuTemp = snap.cpuTemp;
+        m_gpuTemp = snap.gpuTemp;
+        m_uptimeText = snap.uptimeText;
+        m_hasBattery = snap.hasBattery;
+        m_batteryPercent = snap.batteryPercent;
+        m_batteryCharging = snap.batteryCharging;
+        m_batteryTimeText = snap.batteryTimeText;
+        m_downloadBps = snap.downloadBps;
+        m_uploadBps = snap.uploadBps;
         emit statsChanged();
+    }
+
+    if (snap.virtualDesktopCount != m_virtualDesktopCount
+        || snap.currentVirtualDesktop != m_currentVirtualDesktop) {
+        m_virtualDesktopCount = snap.virtualDesktopCount;
+        m_currentVirtualDesktop = snap.currentVirtualDesktop;
+        emit virtualDesktopChanged();
     }
 
     if (m_batteryAlertArmed) {
@@ -954,6 +758,406 @@ void WindowTracker::updateSystemStats()
             emit lowBatteryAlert(m_batteryPercent, false);
         }
     }
+}
+
+void WindowTracker::startStatsThread()
+{
+#ifdef Q_OS_WIN
+    if (m_statsThread.joinable())
+        return;
+    m_statsThread = std::thread([this]() {
+        struct CpuSampleLocal { quint64 idle = 0; quint64 total = 0; };
+        QVector<CpuSampleLocal> cpuSamples;
+        double cpuEma = -1.0;
+        int cpuTick = 0;
+        int tempTick = 0;
+        int historyTick = 0;
+        double cpuTempEma = -1.0;
+        double gpuTempEma = -1.0;
+        int lastCpuTemp = -1;
+        int lastGpuTemp = -1;
+        int lastCpu = 0;
+        quint64 prevRxBytes = 0;
+        quint64 prevTxBytes = 0;
+        qint64 prevNetMs = 0;
+        double lastDownBps = 0.0;
+        double lastUpBps = 0.0;
+
+        auto queryCpuTempC = []() -> int {
+            static bool s_r0Tried = false;
+            static HANDLE s_r0Handle = INVALID_HANDLE_VALUE;
+            if (!s_r0Tried) {
+                s_r0Tried = true;
+                s_r0Handle = CreateFileW(L"\\\\.\\WinRing0_1_2_0",
+                                         GENERIC_READ | GENERIC_WRITE,
+                                         0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            }
+            if (s_r0Handle != INVALID_HANDLE_VALUE) {
+                constexpr DWORD IOCTL_OLS_READ_MSR = 0x9C402084;
+                DWORD msrAddr = 0x1A2;
+                quint64 val = 0;
+                DWORD bytesRet = 0;
+                int tjMax = 100;
+                if (DeviceIoControl(s_r0Handle, IOCTL_OLS_READ_MSR, &msrAddr, sizeof(msrAddr),
+                                    &val, sizeof(val), &bytesRet, nullptr)) {
+                    const int t = static_cast<int>((val >> 16) & 0xFF);
+                    if (t > 50 && t < 130)
+                        tjMax = t;
+                }
+                msrAddr = 0x1B1;
+                if (DeviceIoControl(s_r0Handle, IOCTL_OLS_READ_MSR, &msrAddr, sizeof(msrAddr),
+                                    &val, sizeof(val), &bytesRet, nullptr) && (val & 0x80000000ULL)) {
+                    const int dts = static_cast<int>((val >> 16) & 0x7F);
+                    const int temp = tjMax - dts;
+                    if (temp >= 0 && temp <= 125)
+                        return temp;
+                }
+                msrAddr = 0x19C;
+                if (DeviceIoControl(s_r0Handle, IOCTL_OLS_READ_MSR, &msrAddr, sizeof(msrAddr),
+                                    &val, sizeof(val), &bytesRet, nullptr) && (val & 0x80000000ULL)) {
+                    const int dts = static_cast<int>((val >> 16) & 0x7F);
+                    const int temp = tjMax - dts;
+                    if (temp >= 0 && temp <= 125)
+                        return temp;
+                }
+            }
+
+            using FnOpenQuery = PDH_STATUS(WINAPI*)(LPCWSTR, DWORD_PTR, PDH_HQUERY*);
+            using FnAddCounter = PDH_STATUS(WINAPI*)(PDH_HQUERY, LPCWSTR, DWORD_PTR, PDH_HCOUNTER*);
+            using FnCollect = PDH_STATUS(WINAPI*)(PDH_HQUERY);
+            using FnGetArray = PDH_STATUS(WINAPI*)(PDH_HCOUNTER, DWORD, LPDWORD, LPDWORD, PPDH_FMT_COUNTERVALUE_ITEM_W);
+
+            static bool s_inited = false;
+            static PDH_HQUERY s_query = nullptr;
+            static PDH_HCOUNTER s_counter = nullptr;
+            static FnCollect s_collect = nullptr;
+            static FnGetArray s_getArray = nullptr;
+
+            if (!s_inited) {
+                s_inited = true;
+                HMODULE mod = LoadLibraryW(L"pdh.dll");
+                if (mod) {
+                    auto pOpen = reinterpret_cast<FnOpenQuery>(GetProcAddress(mod, "PdhOpenQueryW"));
+                    auto pAdd = reinterpret_cast<FnAddCounter>(GetProcAddress(mod, "PdhAddEnglishCounterW"));
+                    s_collect = reinterpret_cast<FnCollect>(GetProcAddress(mod, "PdhCollectQueryData"));
+                    s_getArray = reinterpret_cast<FnGetArray>(GetProcAddress(mod, "PdhGetFormattedCounterArrayW"));
+                    if (pOpen && pAdd && s_collect && s_getArray) {
+                        if (pOpen(nullptr, 0, &s_query) == ERROR_SUCCESS) {
+                            if (pAdd(s_query, L"\\Thermal Zone Information(*)\\High Precision Temperature", 0, &s_counter) == ERROR_SUCCESS)
+                                s_collect(s_query);
+                            else
+                                s_counter = nullptr;
+                        }
+                    }
+                }
+            }
+            if (!s_query || !s_counter || !s_collect || !s_getArray)
+                return -1;
+            if (s_collect(s_query) != ERROR_SUCCESS)
+                return -1;
+
+            DWORD bufSize = 0, itemCount = 0;
+            s_getArray(s_counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, nullptr);
+            if (bufSize == 0)
+                return -1;
+            QByteArray buf(static_cast<int>(bufSize), '\0');
+            auto* items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buf.data());
+            if (s_getArray(s_counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) != ERROR_SUCCESS)
+                return -1;
+
+            int maxC = -1;
+            double maxRaw = -1.0;
+            for (DWORD i = 0; i < itemCount; ++i) {
+                if (items[i].FmtValue.CStatus != ERROR_SUCCESS)
+                    continue;
+                const double raw = items[i].FmtValue.doubleValue;
+                double celsius = -1.0;
+                if (raw > 2000.0 && raw < 4500.0)
+                    celsius = (raw / 10.0) - 273.15;
+                else if (raw > 200.0 && raw < 450.0)
+                    celsius = raw - 273.15;
+                if (celsius >= 0.0 && celsius <= 125.0) {
+                    const int c = qRound(celsius);
+                    if (c > maxC) {
+                        maxC = c;
+                        maxRaw = raw;
+                    }
+                }
+            }
+            static double s_lastAcpiRaw = -1.0;
+            static bool s_acpiDynamic = false;
+            if (maxC >= 0) {
+                if (s_lastAcpiRaw >= 0.0 && qAbs(maxRaw - s_lastAcpiRaw) > 0.05)
+                    s_acpiDynamic = true;
+                s_lastAcpiRaw = maxRaw;
+                if (!s_acpiDynamic && maxC <= 32)
+                    return -1;
+            }
+            return maxC;
+        };
+
+        auto queryGpuTempC = []() -> int {
+            using FnNvmlInit = int(*)();
+            using FnNvmlHandle = int(*)(unsigned int, void**);
+            using FnNvmlTemp = int(*)(void*, unsigned int, unsigned int*);
+            static bool s_inited = false;
+            static void* s_dev = nullptr;
+            static FnNvmlTemp s_getTemp = nullptr;
+
+            if (!s_inited) {
+                s_inited = true;
+                HMODULE mod = LoadLibraryW(L"nvml.dll");
+                if (!mod)
+                    mod = LoadLibraryW(L"C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll");
+                if (mod) {
+                    auto pInit = reinterpret_cast<FnNvmlInit>(GetProcAddress(mod, "nvmlInit_v2"));
+                    if (!pInit)
+                        pInit = reinterpret_cast<FnNvmlInit>(GetProcAddress(mod, "nvmlInit"));
+                    auto pHandle = reinterpret_cast<FnNvmlHandle>(GetProcAddress(mod, "nvmlDeviceGetHandleByIndex_v2"));
+                    if (!pHandle)
+                        pHandle = reinterpret_cast<FnNvmlHandle>(GetProcAddress(mod, "nvmlDeviceGetHandleByIndex"));
+                    s_getTemp = reinterpret_cast<FnNvmlTemp>(GetProcAddress(mod, "nvmlDeviceGetTemperature"));
+                    if (pInit && pHandle && s_getTemp && pInit() == 0) {
+                        if (pHandle(0, &s_dev) != 0)
+                            s_dev = nullptr;
+                    }
+                }
+            }
+            if (!s_dev || !s_getTemp)
+                return -1;
+            unsigned int temp = 0;
+            if (s_getTemp(s_dev, 0, &temp) == 0)
+                return static_cast<int>(temp);
+            return -1;
+        };
+
+        auto readHkcuBin = [](const wchar_t* subKey, const wchar_t* valueName) -> QByteArray {
+            HKEY hKey = nullptr;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+                return {};
+            DWORD type = 0;
+            DWORD size = 0;
+            QByteArray buf;
+            if (RegQueryValueExW(hKey, valueName, nullptr, &type, nullptr, &size) == ERROR_SUCCESS
+                && type == REG_BINARY && size > 0 && size <= 4096) {
+                buf.resize(static_cast<int>(size));
+                if (RegQueryValueExW(hKey, valueName, nullptr, &type,
+                                     reinterpret_cast<LPBYTE>(buf.data()), &size) != ERROR_SUCCESS) {
+                    buf.clear();
+                }
+            }
+            RegCloseKey(hKey);
+            return buf;
+        };
+
+        while (true) {
+            {
+                std::unique_lock<std::mutex> lock(m_statsMutex);
+                while (m_statsPaused && !m_statsStop)
+                    m_statsCv.wait(lock);
+                if (m_statsStop)
+                    break;
+                m_statsWake = false;
+            }
+
+            StatsSnapshot snap;
+            FILETIME idleFt{}, kernelFt{}, userFt{};
+            if (GetSystemTimes(&idleFt, &kernelFt, &userFt)) {
+                const auto toU64 = [](const FILETIME& ft) -> quint64 {
+                    return (static_cast<quint64>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+                };
+                const quint64 idle = toU64(idleFt);
+                const quint64 total = toU64(kernelFt) + toU64(userFt);
+                cpuSamples.append(CpuSampleLocal{ idle, total });
+                if (cpuSamples.size() > 7)
+                    cpuSamples.removeFirst();
+
+                if (cpuSamples.size() >= 2) {
+                    const auto& oldest = cpuSamples.first();
+                    const auto& newest = cpuSamples.last();
+                    if (newest.total > oldest.total && newest.idle >= oldest.idle) {
+                        const quint64 totalDiff = newest.total - oldest.total;
+                        const quint64 idleDiff = newest.idle - oldest.idle;
+                        if (idleDiff <= totalDiff) {
+                            const double rawWindowPct =
+                                (static_cast<double>(totalDiff - idleDiff) * 100.0) / static_cast<double>(totalDiff);
+                            if (cpuEma < 0.0) {
+                                cpuEma = rawWindowPct;
+                                lastCpu = qBound(0, qRound(cpuEma), 100);
+                            } else {
+                                cpuEma = 0.25 * rawWindowPct + 0.75 * cpuEma;
+                                if ((cpuTick % 2) == 0)
+                                    lastCpu = qBound(0, qRound(cpuEma), 100);
+                            }
+                        }
+                    }
+                }
+                ++cpuTick;
+            }
+            snap.cpuUsage = lastCpu;
+
+            MEMORYSTATUSEX ms{};
+            ms.dwLength = sizeof(ms);
+            if (GlobalMemoryStatusEx(&ms)) {
+                snap.ramUsage = static_cast<int>(ms.dwMemoryLoad);
+                const double totalGb = static_cast<double>(ms.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
+                const double usedGb = static_cast<double>(ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
+                snap.ramDetailText = QStringLiteral("%1 / %2 GB")
+                    .arg(QString::number(usedGb, 'f', 1))
+                    .arg(QString::number(totalGb, 'f', 1));
+            }
+
+            if (tempTick == 0 || (tempTick % 3) == 0) {
+                const int rawCpu = queryCpuTempC();
+                if (rawCpu >= 0) {
+                    cpuTempEma = (cpuTempEma < 0.0) ? static_cast<double>(rawCpu) : (0.35 * rawCpu + 0.65 * cpuTempEma);
+                    lastCpuTemp = qRound(cpuTempEma);
+                }
+                const int rawGpu = queryGpuTempC();
+                if (rawGpu >= 0) {
+                    gpuTempEma = (gpuTempEma < 0.0) ? static_cast<double>(rawGpu) : (0.40 * rawGpu + 0.60 * gpuTempEma);
+                    lastGpuTemp = qRound(gpuTempEma);
+                }
+            }
+            ++tempTick;
+            snap.cpuTemp = lastCpuTemp;
+            snap.gpuTemp = lastGpuTemp;
+
+            const quint64 totalMins = GetTickCount64() / 60000ULL;
+            const quint64 days = totalMins / (60ULL * 24ULL);
+            const quint64 hrs = (totalMins / 60ULL) % 24ULL;
+            const quint64 mins = totalMins % 60ULL;
+            if (days > 0)
+                snap.uptimeText = QStringLiteral("%1d %2h").arg(days).arg(hrs);
+            else if (hrs > 0)
+                snap.uptimeText = QStringLiteral("%1h %2m").arg(hrs).arg(mins);
+            else
+                snap.uptimeText = QStringLiteral("%1m").arg(mins);
+
+            const qint64 nowNetMs = QDateTime::currentMSecsSinceEpoch();
+            if (prevNetMs == 0 || (nowNetMs - prevNetMs) >= 700) {
+                PMIB_IF_TABLE2 table = nullptr;
+                if (GetIfTable2(&table) == NO_ERROR && table) {
+                    quint64 rxTotal = 0;
+                    quint64 txTotal = 0;
+                    for (ULONG i = 0; i < table->NumEntries; ++i) {
+                        const MIB_IF_ROW2& row = table->Table[i];
+                        if (row.OperStatus != IfOperStatusUp)
+                            continue;
+                        if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.Type == IF_TYPE_TUNNEL)
+                            continue;
+                        if (row.InterfaceAndOperStatusFlags.HardwareInterface ||
+                            row.Type == IF_TYPE_ETHERNET_CSMACD ||
+                            row.Type == IF_TYPE_IEEE80211) {
+                            rxTotal += row.InOctets;
+                            txTotal += row.OutOctets;
+                        }
+                    }
+                    FreeMibTable(table);
+
+                    if (prevNetMs > 0 && nowNetMs > prevNetMs &&
+                        rxTotal >= prevRxBytes && txTotal >= prevTxBytes) {
+                        const double dt = static_cast<double>(nowNetMs - prevNetMs) / 1000.0;
+                        const double rawDown = static_cast<double>(rxTotal - prevRxBytes) / dt;
+                        const double rawUp = static_cast<double>(txTotal - prevTxBytes) / dt;
+                        lastDownBps = (rawDown < 10.0 && lastDownBps < 50.0)
+                            ? rawDown : (0.45 * rawDown + 0.55 * lastDownBps);
+                        lastUpBps = (rawUp < 10.0 && lastUpBps < 50.0)
+                            ? rawUp : (0.45 * rawUp + 0.55 * lastUpBps);
+                    }
+                    prevRxBytes = rxTotal;
+                    prevTxBytes = txTotal;
+                    prevNetMs = nowNetMs;
+                }
+            }
+            snap.downloadBps = lastDownBps;
+            snap.uploadBps = lastUpBps;
+
+            SYSTEM_POWER_STATUS sps{};
+            if (GetSystemPowerStatus(&sps)) {
+                const bool present = ((sps.BatteryFlag & 128) == 0)
+                    && (sps.BatteryFlag != 255)
+                    && (sps.BatteryLifePercent <= 100);
+                snap.hasBattery = present;
+                if (present) {
+                    snap.batteryPercent = qBound(0, static_cast<int>(sps.BatteryLifePercent), 100);
+                    snap.batteryCharging = (sps.ACLineStatus == 1) || ((sps.BatteryFlag & 8) != 0);
+                    if (snap.batteryCharging) {
+                        snap.batteryTimeText = (snap.batteryPercent >= 99)
+                            ? QStringLiteral("Fully Charged")
+                            : QStringLiteral("Plugged in (Charging)");
+                    } else if (sps.BatteryLifeTime != 0xFFFFFFFF && sps.BatteryLifeTime > 0) {
+                        const int bm = static_cast<int>(sps.BatteryLifeTime / 60);
+                        const int bh = bm / 60;
+                        const int brem = bm % 60;
+                        snap.batteryTimeText = bh > 0
+                            ? QStringLiteral("%1h %2m remaining").arg(bh).arg(brem)
+                            : QStringLiteral("%1m remaining").arg(qMax(1, brem));
+                    } else {
+                        snap.batteryTimeText = QStringLiteral("On Battery");
+                    }
+                }
+            }
+
+            const QString fakeBatt = qEnvironmentVariable("SEKAIDESK_FAKE_BATTERY").trimmed();
+            if (!fakeBatt.isEmpty()) {
+                const QStringList parts = fakeBatt.split(QLatin1Char(','));
+                bool ok = false;
+                const int pct = parts.value(0).trimmed().toInt(&ok);
+                if (ok) {
+                    snap.hasBattery = true;
+                    snap.batteryPercent = qBound(0, pct, 100);
+                    const QString mode = parts.value(1).trimmed().toLower();
+                    snap.batteryCharging = (mode == QStringLiteral("charging") || mode == QStringLiteral("ac") || mode == QStringLiteral("1"));
+                    snap.batteryTimeText = snap.batteryCharging
+                        ? QStringLiteral("Plugged in (Simulated)")
+                        : QStringLiteral("Simulated Battery");
+                }
+            }
+
+            const wchar_t* vdKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
+            const QByteArray ids = readHkcuBin(vdKey, L"VirtualDesktopIDs");
+            int vdCount = (ids.size() >= 16) ? qBound(1, ids.size() / 16, 10) : 1;
+            QByteArray vdCurBytes = readHkcuBin(vdKey, L"CurrentVirtualDesktop");
+            if (vdCurBytes.size() != 16) {
+                DWORD sid = 0;
+                if (ProcessIdToSessionId(GetCurrentProcessId(), &sid)) {
+                    const std::wstring sessKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo\\"
+                        + std::to_wstring(sid) + L"\\VirtualDesktops";
+                    vdCurBytes = readHkcuBin(sessKey.c_str(), L"CurrentVirtualDesktop");
+                }
+            }
+            int vdIdx = 0;
+            if (vdCurBytes.size() == 16 && ids.size() >= 16) {
+                for (int i = 0; i < vdCount; ++i) {
+                    if (memcmp(ids.constData() + i * 16, vdCurBytes.constData(), 16) == 0) {
+                        vdIdx = i;
+                        break;
+                    }
+                }
+            }
+            snap.virtualDesktopCount = vdCount;
+            snap.currentVirtualDesktop = qBound(0, vdIdx, vdCount - 1);
+
+            if (historyTick == 0 || (historyTick % 3) == 0)
+                snap.appendHistory = true;
+            ++historyTick;
+
+            if (!m_destroyed.load(std::memory_order_acquire)) {
+                QMetaObject::invokeMethod(this, [this, snap]() {
+                    if (!m_destroyed.load(std::memory_order_acquire))
+                        applyStatsSnapshot(snap);
+                }, Qt::QueuedConnection);
+            }
+
+            std::unique_lock<std::mutex> lock(m_statsMutex);
+            m_statsCv.wait_for(lock, std::chrono::milliseconds(1000), [this]() {
+                return m_statsStop || m_statsWake;
+            });
+            if (m_statsStop)
+                break;
+        }
+    });
 #endif
 }
 
@@ -1034,8 +1238,8 @@ void WindowTracker::pollEdgeAndOverlap()
         emit rightEdgeHoveredChanged();
     }
 
-    // Throttle expensive EnumWindows + DwmGetWindowAttribute overlap scan to ~320ms
-    const bool runOverlapNow = ((m_overlapSubTick++ % 4) == 0);
+    // Throttle expensive EnumWindows + DwmGetWindowAttribute overlap scan to ~480ms
+    const bool runOverlapNow = ((m_overlapSubTick++ % 6) == 0);
     if (!runOverlapNow)
         return;
 
@@ -1222,19 +1426,148 @@ QVariantList WindowTracker::windowsForTarget(const QString& target) const
     return out;
 }
 
+static bool isQuickSwitchValid(HWND hwnd, DWORD selfPid)
+{
+    if (!hwnd || !IsWindow(hwnd) || !isAltTabCandidate(hwnd, selfPid))
+        return false;
+    if (IsHungAppWindow(hwnd))
+        return false;
+    wchar_t titleBuf[64] = {};
+    if (GetWindowTextW(hwnd, titleBuf, 64) <= 0)
+        return false;
+    bool hasNonSpace = false;
+    for (int i = 0; titleBuf[i] != 0; ++i) {
+        if (titleBuf[i] > L' ') {
+            hasNonSpace = true;
+            break;
+        }
+    }
+    return hasNonSpace && !queryProcessExe(hwnd).isEmpty();
+}
+
 bool WindowTracker::activateHwnd(qulonglong hwnd)
 {
+    return activateHwndInternal(hwnd, false);
+}
+
+bool WindowTracker::activateHwndInternal(qulonglong hwnd, bool immediateRefresh)
+{
 #ifdef Q_OS_WIN
+    QElapsedTimer tSwitch;
+    tSwitch.start();
     HWND h = reinterpret_cast<HWND>(static_cast<quintptr>(hwnd));
-    if (!h || !IsWindow(h))
+    if (!h || !IsWindow(h) || IsHungAppWindow(h))
         return false;
-    if (IsIconic(h))
-        ShowWindow(h, SW_RESTORE);
-    SetForegroundWindow(h);
-    refresh();
+    const DWORD selfPid = GetCurrentProcessId();
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    HWND curFg = GetForegroundWindow();
+    quintptr prevActive = 0;
+    if (m_pendingFgHwnd != 0 && (nowMs - m_pendingFgMs) < 350) {
+        HWND pend = reinterpret_cast<HWND>(static_cast<quintptr>(m_pendingFgHwnd));
+        if (pend && IsWindow(pend) && isAltTabCandidate(pend, selfPid))
+            prevActive = static_cast<quintptr>(m_pendingFgHwnd);
+    }
+    if (prevActive == 0 && curFg && isAltTabCandidate(curFg, selfPid))
+        prevActive = reinterpret_cast<quintptr>(curFg);
+
+    const bool wasIconic = (IsIconic(h) != FALSE);
+    if (wasIconic)
+        ShowWindowAsync(h, SW_RESTORE);
+
+    AllowSetForegroundWindow(ASFW_ANY);
+    const DWORD selfTid = GetCurrentThreadId();
+    const DWORD fgTid = curFg ? GetWindowThreadProcessId(curFg, nullptr) : 0;
+    bool attachedFg = false;
+    if (fgTid != 0 && fgTid != selfTid)
+        attachedFg = (AttachThreadInput(fgTid, selfTid, TRUE) != FALSE);
+
+    BringWindowToTop(h);
+    const BOOL fgOk = SetForegroundWindow(h);
+    if (attachedFg)
+        AttachThreadInput(fgTid, selfTid, FALSE);
+
+    if (!fgOk) {
+        ShowWindowAsync(h, wasIconic ? SW_RESTORE : SW_SHOWNA);
+        SetWindowPos(h, HWND_TOP, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        SwitchToThisWindow(h, FALSE);
+    }
+
+    const quintptr targetKey = static_cast<quintptr>(hwnd);
+    if (prevActive != 0 && prevActive != targetKey)
+        recordMruHwnd(prevActive);
+    recordMruHwnd(targetKey);
+    m_pendingFgHwnd = hwnd;
+    m_pendingFgMs = QDateTime::currentMSecsSinceEpoch();
+
+    if (immediateRefresh)
+        refresh();
+    else
+        m_postSwitchRefreshTimer.start();
+
+    const qint64 ms = tSwitch.elapsed();
+    if (ms > 25) {
+        qInfo("WindowTracker: switch hwnd=0x%llx took %lld ms (fgOk=%d, iconic=%d)",
+              hwnd, ms, fgOk ? 1 : 0, wasIconic ? 1 : 0);
+    }
     return true;
 #else
     Q_UNUSED(hwnd);
+    Q_UNUSED(immediateRefresh);
+    return false;
+#endif
+}
+
+bool WindowTracker::quickSwitchPrevious()
+{
+#ifdef Q_OS_WIN
+    const DWORD selfPid = GetCurrentProcessId();
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    HWND curFg = GetForegroundWindow();
+    quintptr activeKey = 0;
+    if (m_pendingFgHwnd != 0 && (nowMs - m_pendingFgMs) < 350) {
+        HWND pend = reinterpret_cast<HWND>(static_cast<quintptr>(m_pendingFgHwnd));
+        if (pend && IsWindow(pend) && isAltTabCandidate(pend, selfPid))
+            activeKey = static_cast<quintptr>(m_pendingFgHwnd);
+    }
+    if (activeKey == 0 && curFg && isAltTabCandidate(curFg, selfPid))
+        activeKey = reinterpret_cast<quintptr>(curFg);
+
+    if (activeKey != 0)
+        recordMruHwnd(activeKey);
+
+    quintptr targetKey = 0;
+    for (quintptr k : std::as_const(m_mruHwnds)) {
+        if (k == 0 || k == activeKey)
+            continue;
+        HWND cand = reinterpret_cast<HWND>(k);
+        if (isQuickSwitchValid(cand, selfPid)) {
+            targetKey = k;
+            break;
+        }
+    }
+    if (targetKey == 0) {
+        struct QuickCtx {
+            DWORD selfPid;
+            quintptr skipKey;
+            quintptr foundKey;
+        } qctx{ selfPid, activeKey, 0 };
+        EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<QuickCtx*>(lp);
+            if (!isQuickSwitchValid(h, c->selfPid))
+                return TRUE;
+            const quintptr k = reinterpret_cast<quintptr>(h);
+            if (k == c->skipKey)
+                return TRUE;
+            c->foundKey = k;
+            return FALSE;
+        }, reinterpret_cast<LPARAM>(&qctx));
+        targetKey = qctx.foundKey;
+    }
+    if (targetKey == 0)
+        return false;
+    return activateHwndInternal(static_cast<qulonglong>(targetKey), false);
+#else
     return false;
 #endif
 }
@@ -1260,6 +1593,11 @@ bool WindowTracker::closeHwnd(qulonglong hwnd)
     HWND h = reinterpret_cast<HWND>(static_cast<quintptr>(hwnd));
     if (!h || !IsWindow(h))
         return false;
+    m_mruHwnds.removeAll(static_cast<quintptr>(hwnd));
+    if (m_pendingFgHwnd == hwnd) {
+        m_pendingFgHwnd = 0;
+        m_pendingFgMs = 0;
+    }
     PostMessageW(h, WM_CLOSE, 0, 0);
     QTimer::singleShot(150, this, &WindowTracker::refresh);
     return true;
@@ -1267,6 +1605,275 @@ bool WindowTracker::closeHwnd(qulonglong hwnd)
     Q_UNUSED(hwnd);
     return false;
 #endif
+}
+
+QVariantList WindowTracker::altTabWindows(int maxCount)
+{
+    QVariantList out;
+#ifdef Q_OS_WIN
+    struct AltTabEntry {
+        HWND hwnd = nullptr;
+        quintptr key = 0;
+        QString title;
+        QString exePath;
+        QString appName;
+        bool active = false;
+        bool minimized = false;
+        int zIndex = 0;
+        int mruRank = 999999;
+    };
+    struct AltTabCtx {
+        DWORD selfPid = 0;
+        HWND foreground = nullptr;
+        QVector<AltTabEntry> entries;
+    };
+
+    AltTabCtx ctx;
+    ctx.selfPid = GetCurrentProcessId();
+    ctx.foreground = GetForegroundWindow();
+
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* c = reinterpret_cast<AltTabCtx*>(lp);
+        if (!isAltTabCandidate(h, c->selfPid))
+            return TRUE;
+
+        const QString exe = queryProcessExe(h);
+        if (exe.isEmpty())
+            return TRUE;
+
+        wchar_t tbuf[256] = {};
+        GetWindowTextW(h, tbuf, 256);
+        QString title = QString::fromWCharArray(tbuf).trimmed();
+        if (title.isEmpty())
+            return TRUE;
+        if (isBundledTerminalExe(exe))
+            title = cleanTerminalWindowTitle(title);
+
+        QString appName = friendlyNameFromExe(exe);
+        if (appName.compare(QStringLiteral("ApplicationFrameHost"), Qt::CaseInsensitive) == 0) {
+            const int dash = title.lastIndexOf(QStringLiteral(" - "));
+            appName = (dash >= 0) ? title.mid(dash + 3).trimmed() : title;
+            if (appName.isEmpty())
+                appName = QStringLiteral("App");
+        }
+
+        AltTabEntry e;
+        e.hwnd = h;
+        e.key = reinterpret_cast<quintptr>(h);
+        e.title = title;
+        e.exePath = exe;
+        e.appName = appName;
+        e.active = (h == c->foreground);
+        e.minimized = (IsIconic(h) != FALSE);
+        e.zIndex = c->entries.size();
+        c->entries.append(e);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&ctx));
+
+    HWND effectiveFg = ctx.foreground;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_pendingFgHwnd != 0 && (nowMs - m_pendingFgMs) < 350) {
+        HWND pend = reinterpret_cast<HWND>(static_cast<quintptr>(m_pendingFgHwnd));
+        if (pend && IsWindow(pend) && isAltTabCandidate(pend, ctx.selfPid))
+            effectiveFg = pend;
+    }
+    if (effectiveFg && isAltTabCandidate(effectiveFg, ctx.selfPid))
+        recordMruHwnd(reinterpret_cast<quintptr>(effectiveFg));
+
+    for (auto& e : ctx.entries) {
+        if (e.hwnd == effectiveFg || (effectiveFg == ctx.foreground && e.active)) {
+            e.active = true;
+            e.mruRank = -1;
+        } else {
+            e.active = false;
+            const int idx = m_mruHwnds.indexOf(e.key);
+            if (idx >= 0)
+                e.mruRank = idx;
+        }
+    }
+
+    std::sort(ctx.entries.begin(), ctx.entries.end(), [](const AltTabEntry& a, const AltTabEntry& b) {
+        if (a.mruRank != b.mruRank)
+            return a.mruRank < b.mruRank;
+        if (a.minimized != b.minimized)
+            return !a.minimized;
+        return a.zIndex < b.zIndex;
+    });
+
+    const int cap = qBound(1, maxCount, 24);
+    for (int i = 0; i < ctx.entries.size() && i < cap; ++i) {
+        const AltTabEntry& e = ctx.entries.at(i);
+        QVariantMap m;
+        m.insert(QStringLiteral("hwnd"), static_cast<qulonglong>(e.key));
+        m.insert(QStringLiteral("title"), e.title);
+        m.insert(QStringLiteral("appName"), e.appName);
+        m.insert(QStringLiteral("exePath"), e.exePath);
+        m.insert(QStringLiteral("active"), e.active);
+        m.insert(QStringLiteral("minimized"), e.minimized);
+        out.append(m);
+    }
+#else
+    Q_UNUSED(maxCount);
+#endif
+    return out;
+}
+
+QString WindowTracker::desktopPath() const
+{
+    QString p = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+    if (p.isEmpty())
+        p = QDir::homePath() + QStringLiteral("/Desktop");
+    return QDir::cleanPath(p);
+}
+
+bool WindowTracker::openDesktopFolder() const
+{
+    return openPath(desktopPath());
+}
+
+#ifdef Q_OS_WIN
+static HWND findDesktopDefView()
+{
+    HWND defView = nullptr;
+    if (HWND progman = FindWindowW(L"Progman", nullptr))
+        defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
+    if (!defView) {
+        HWND worker = nullptr;
+        while ((worker = FindWindowExW(nullptr, worker, L"WorkerW", nullptr)) != nullptr) {
+            defView = FindWindowExW(worker, nullptr, L"SHELLDLL_DefView", nullptr);
+            if (defView)
+                break;
+        }
+    }
+    return defView;
+}
+#endif
+
+bool WindowTracker::desktopIconsVisible() const
+{
+#ifdef Q_OS_WIN
+    if (HWND defView = findDesktopDefView()) {
+        if (HWND lv = FindWindowExW(defView, nullptr, L"SysListView32", nullptr))
+            return IsWindowVisible(lv) != FALSE;
+    }
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                      0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        DWORD val = 0;
+        DWORD sz = sizeof(val);
+        const LONG rc = RegQueryValueExW(hKey, L"HideIcons", nullptr, nullptr,
+                                         reinterpret_cast<LPBYTE>(&val), &sz);
+        RegCloseKey(hKey);
+        if (rc == ERROR_SUCCESS)
+            return val == 0;
+    }
+    return true;
+#else
+    return true;
+#endif
+}
+
+bool WindowTracker::toggleDesktopIcons()
+{
+#ifdef Q_OS_WIN
+    HWND defView = findDesktopDefView();
+    if (!defView)
+        return desktopIconsVisible();
+    // 0x7402 is Explorer SHELLDLL_DefView's canonical "Show desktop icons" command.
+    SendMessageW(defView, WM_COMMAND, 0x7402, 0);
+    emit desktopIconsChanged();
+    return desktopIconsVisible();
+#else
+    return true;
+#endif
+}
+
+bool WindowTracker::refreshDesktop() const
+{
+#ifdef Q_OS_WIN
+    const QString deskNative = QDir::toNativeSeparators(desktopPath());
+    SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                   reinterpret_cast<const wchar_t*>(deskNative.utf16()), nullptr);
+
+    if (HWND defView = findDesktopDefView())
+        PostMessageW(defView, WM_COMMAND, 0x7103, 0);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool WindowTracker::createDesktopShortcut() const
+{
+#ifdef Q_OS_WIN
+    const QString baseDir = desktopPath();
+    if (baseDir.isEmpty() || !QDir(baseDir).exists())
+        return false;
+    const QString nativeDesk = QDir::toNativeSeparators(baseDir);
+    const std::wstring args = L"appwiz.cpl,NewLinkHere " + nativeDesk.toStdWString();
+    const HINSTANCE rc = ShellExecuteW(nullptr, L"open", L"rundll32.exe",
+                                       args.c_str(), nativeDesk.toStdWString().c_str(), SW_SHOWNORMAL);
+    return reinterpret_cast<qintptr>(rc) > 32;
+#else
+    return false;
+#endif
+}
+
+QString WindowTracker::createDesktopFolder() const
+{
+    const QString baseDir = desktopPath();
+    if (baseDir.isEmpty())
+        return {};
+    QDir d(baseDir);
+    if (!d.exists())
+        return {};
+
+    QString name = QStringLiteral("New folder");
+    int idx = 2;
+    while (QFileInfo::exists(d.absoluteFilePath(name)) && idx < 999) {
+        name = QStringLiteral("New folder (%1)").arg(idx++);
+    }
+    const QString fullPath = d.absoluteFilePath(name);
+    if (!d.mkdir(name))
+        return {};
+
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(fullPath);
+    SHChangeNotify(SHCNE_MKDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                   reinterpret_cast<const wchar_t*>(native.utf16()), nullptr);
+#endif
+    refreshDesktop();
+    return QDir::cleanPath(fullPath);
+}
+
+QString WindowTracker::createDesktopTextFile() const
+{
+    const QString baseDir = desktopPath();
+    if (baseDir.isEmpty())
+        return {};
+    QDir d(baseDir);
+    if (!d.exists())
+        return {};
+
+    QString name = QStringLiteral("New Text Document.txt");
+    int idx = 2;
+    while (QFileInfo::exists(d.absoluteFilePath(name)) && idx < 999) {
+        name = QStringLiteral("New Text Document (%1).txt").arg(idx++);
+    }
+    const QString fullPath = d.absoluteFilePath(name);
+    QFile f(fullPath);
+    if (!f.open(QIODevice::WriteOnly))
+        return {};
+    f.close();
+
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(fullPath);
+    SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                   reinterpret_cast<const wchar_t*>(native.utf16()), nullptr);
+#endif
+    refreshDesktop();
+    return QDir::cleanPath(fullPath);
 }
 
 bool WindowTracker::openSpecialFolder(const QString& kind)

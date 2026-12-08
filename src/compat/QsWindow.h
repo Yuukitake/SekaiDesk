@@ -148,6 +148,7 @@ class PanelWindow : public QQuickWindow {
     Q_PROPERTY(QColor blurTint READ blurTint WRITE setBlurTint NOTIFY blurChanged)
     Q_PROPERTY(bool desktopLayer READ desktopLayer WRITE setDesktopLayer NOTIFY desktopLayerChanged)
     Q_PROPERTY(bool desktopAllowFocus READ desktopAllowFocus WRITE setDesktopAllowFocus NOTIFY desktopAllowFocusChanged)
+    Q_PROPERTY(bool noActivate READ noActivate WRITE setNoActivate NOTIFY noActivateChanged)
     Q_PROPERTY(bool acceptFileDrops READ acceptFileDrops WRITE setAcceptFileDrops NOTIFY acceptFileDropsChanged)
 
 public:
@@ -160,10 +161,13 @@ public:
     void setDesktopLayer(bool on);
     bool desktopAllowFocus() const { return m_desktopAllowFocus; }
     void setDesktopAllowFocus(bool on);
+    bool noActivate() const { return m_noActivate; }
+    void setNoActivate(bool on);
     bool acceptFileDrops() const { return m_acceptFileDrops; }
     void setAcceptFileDrops(bool on);
     Q_INVOKABLE void raiseOnDesktop();
     Q_INVOKABLE void focusActivate();
+    Q_INVOKABLE void showTopmostNoActivate();
     Q_INVOKABLE void beginNativeDrag(int minLogicalX, int minLogicalY, int maxLogicalX, int maxLogicalY);
     Q_INVOKABLE void stepNativeDrag();
     Q_INVOKABLE void endNativeDrag();
@@ -227,6 +231,7 @@ signals:
     void blurChanged();
     void desktopLayerChanged();
     void desktopAllowFocusChanged();
+    void noActivateChanged();
     void acceptFileDropsChanged();
     void filesDropped(const QStringList& paths);
 
@@ -278,6 +283,7 @@ private:
     QColor m_blurTint = QColor(20, 26, 42, 165);
     bool m_desktopLayer = false;
     bool m_desktopAllowFocus = false;
+    bool m_noActivate = false;
     bool m_acceptFileDrops = false;
     bool m_inNativeDrag = false;
     int m_dragStartCursorPxX = 0;

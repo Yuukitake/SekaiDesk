@@ -76,11 +76,12 @@ AudioService::AudioService(QObject* parent)
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     readMasterState(false);
     readMicState(false);
-    refreshOutputDevices();
     m_initialized = true;
     m_pollTimer.setInterval(500);
+    m_pollTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_pollTimer, &QTimer::timeout, this, &AudioService::pollMaster);
     m_pollTimer.start();
+    QTimer::singleShot(140, this, &AudioService::refreshOutputDevices);
 #endif
 }
 
@@ -172,13 +173,8 @@ void AudioService::setPaused(bool paused)
 
 void AudioService::pollMaster()
 {
-#ifdef Q_OS_WIN
-    // Re-resolve default endpoints every ~15s (30 ticks) to catch external device switches cleanly.
-    if (++m_endpointRefreshTick >= 30) {
-        m_endpointRefreshTick = 0;
-        releaseCachedEndpoints(false);
-    }
-#endif
+    // Cached IAudioEndpointVolume pointers already auto-reacquire in withCachedEndpointVolume
+    // if an endpoint disconnects; skip blind 15s teardown/CoCreateInstance thrash on GUI thread.
     readMasterState(true);
     readMicState(true);
 }

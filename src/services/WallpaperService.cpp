@@ -273,13 +273,16 @@ WallpaperService::WallpaperService(SettingsStore* settings, QObject* parent)
         updateDirectory(defaultPicturesFolder(), false, false);
     }
 
-    syncSystemWallpaper();
-    m_sysWallTimer.setInterval(3000);
+    m_sysWallTimer.setInterval(5000);
+    m_sysWallTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_sysWallTimer, &QTimer::timeout, this, &WallpaperService::syncSystemWallpaper);
     m_sysWallTimer.start();
 
-    refresh();
     syncSlideshowTimer();
+    QTimer::singleShot(180, this, [this]() {
+        syncSystemWallpaper();
+        refresh();
+    });
 }
 
 WallpaperService::~WallpaperService() = default;
@@ -418,7 +421,7 @@ QString WallpaperService::syncSystemWallpaper()
 
     if (m_liveWallpaperSync) {
         ++m_livePollTick;
-        if (m_livePollTick == 1 || (m_livePollTick % 4) == 0) {
+        if (m_livePollTick == 1 || (m_livePollTick % 3) == 0) {
             QVariantMap livePal;
             QString src;
             QString key;

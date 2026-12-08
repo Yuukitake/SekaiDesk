@@ -11,7 +11,6 @@
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -62,15 +61,27 @@ bool isVersionNewer(const QString& latestRaw, const QString& currentRaw)
     return QVersionNumber::compare(latest, current) > 0;
 }
 
+static bool isHex64(const QString& s)
+{
+    if (s.size() != 64)
+        return false;
+    for (const QChar ch : s) {
+        const ushort u = ch.unicode();
+        const bool ok = (u >= '0' && u <= '9') || (u >= 'a' && u <= 'f') || (u >= 'A' && u <= 'F');
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
 QString parseSha256ForAsset(const QByteArray& sumsBytes, const QString& assetName)
 {
     const QString text = QString::fromUtf8(sumsBytes);
-    const QStringList lines = text.split(QRegularExpression(QStringLiteral("[\r\n]+")), Qt::SkipEmptyParts);
-    const QRegularExpression hexRe(QStringLiteral("^[0-9a-fA-F]{64}$"));
+    const QStringList lines = text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString& line : lines) {
         const QString trimmed = line.trimmed();
-        const QStringList parts = trimmed.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-        if (parts.size() >= 2 && hexRe.match(parts.at(0)).hasMatch()) {
+        const QStringList parts = trimmed.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2 && isHex64(parts.at(0))) {
             QString fname = parts.at(1);
             if (fname.startsWith(QLatin1Char('*')))
                 fname = fname.mid(1);

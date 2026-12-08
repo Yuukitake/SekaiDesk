@@ -56,6 +56,7 @@ public:
 signals:
     void configChanged();
     void stateChanged();
+    void deepCleanCompleted(int freedMb, const QString& summary);
 
 private slots:
     void onAutoTimer();

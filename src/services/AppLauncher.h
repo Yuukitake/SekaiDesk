@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
+#include <atomic>
+#include <thread>
 
 class SettingsStore;
 
@@ -17,6 +19,7 @@ class AppLauncher : public QObject {
 
 public:
     explicit AppLauncher(SettingsStore* settings, QObject* parent = nullptr);
+    ~AppLauncher() override;
 
     QVariantList pinnedApps() const { return m_pinnedApps; }
     QVariantList installedApps() const { return m_installedApps; }
@@ -83,4 +86,8 @@ private:
     QVariantList m_drawerFolders;
     QVariantMap m_usageCounts;
     QVariantMap m_hiddenApps;
+    std::atomic<bool> m_destroyed{false};
+    std::atomic<bool> m_scanRunning{false};
+    std::atomic<bool> m_rescanRequested{false};
+    std::thread m_scanThread;
 };

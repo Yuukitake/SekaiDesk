@@ -1,4 +1,5 @@
 #include "WinIconProvider.h"
+#include "TerminalService.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -523,6 +524,16 @@ QImage WinIconProvider::requestImage(const QString& id, QSize* size,
 
 #ifdef Q_OS_WIN
     const QString cleanPath = stripWinIconPrefix(decoded);
+    const QString lowNorm = QDir::fromNativeSeparators(cleanPath).toLower();
+    if (lowNorm.endsWith(QStringLiteral("/tools/alacritty/alacritty.exe"))) {
+        const int dim = (requestedSize.isValid() && requestedSize.width() > 0)
+            ? qMax(32, qMax(requestedSize.width(), requestedSize.height()))
+            : 96;
+        img = TerminalService::renderTerminalIcon(dim);
+        if (size)
+            *size = img.size();
+        return img;
+    }
     const HRESULT hrCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const bool didCoInit = SUCCEEDED(hrCom);
     img = normalizeIconImage(extractBestIconImage(cleanPath));

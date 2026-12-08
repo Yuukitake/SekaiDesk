@@ -290,7 +290,7 @@ void RamCleanerService::startCleanWorker(bool deepMode, bool isAuto)
         if (m_destroyed.load())
             return;
 
-        QMetaObject::invokeMethod(this, [self, diffMb, summary, timeStr]() {
+        QMetaObject::invokeMethod(this, [self, diffMb, summary, timeStr, deepMode]() {
             if (!self || self->m_destroyed.load())
                 return;
             self->m_lastFreedMb = static_cast<int>(diffMb);
@@ -298,6 +298,8 @@ void RamCleanerService::startCleanWorker(bool deepMode, bool isAuto)
             self->m_lastCleanTime = timeStr;
             self->m_cleaning = false;
             emit self->stateChanged();
+            if (deepMode)
+                emit self->deepCleanCompleted(static_cast<int>(diffMb), summary);
         }, Qt::QueuedConnection);
     });
 #else

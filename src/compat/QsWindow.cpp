@@ -1752,17 +1752,31 @@ bool PanelWindow::event(QEvent* e)
         if (handle())
             s_overlayTopmostHwnds.remove(reinterpret_cast<HWND>(winId()));
         unregisterDesktopWindow();
-        if (m_desktopLayer && isVisible())
+        if (m_desktopLayer && isVisible()) {
             applyDesktopLayer();
-        else if (!m_desktopLayer && isVisible() && handle())
+        } else if (!m_desktopLayer && isVisible() && handle()) {
             s_overlayTopmostHwnds.insert(reinterpret_cast<HWND>(winId()));
+            HWND hwnd = reinterpret_cast<HWND>(winId());
+            if (hwnd && IsWindow(hwnd)) {
+                LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                if (m_noActivate) exStyle |= WS_EX_NOACTIVATE; else exStyle &= ~WS_EX_NOACTIVATE;
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+            }
+        }
         if (m_acceptFileDrops && isVisible())
             applyFileDrops();
     } else if (e->type() == QEvent::Show) {
-        if (m_desktopLayer)
+        if (m_desktopLayer) {
             applyDesktopLayer();
-        else if (handle())
+        } else if (handle()) {
             s_overlayTopmostHwnds.insert(reinterpret_cast<HWND>(winId()));
+            HWND hwnd = reinterpret_cast<HWND>(winId());
+            if (hwnd && IsWindow(hwnd)) {
+                LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                if (m_noActivate) exStyle |= WS_EX_NOACTIVATE; else exStyle &= ~WS_EX_NOACTIVATE;
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+            }
+        }
         if (m_acceptFileDrops)
             applyFileDrops();
     } else if (e->type() == QEvent::Hide) {
@@ -1779,6 +1793,11 @@ bool PanelWindow::nativeEvent(const QByteArray& eventType, void* message, qintpt
 #ifdef Q_OS_WIN
     if (eventType == "windows_generic_MSG" || eventType == "windows_dispatcher_MSG") {
         const MSG* msg = static_cast<const MSG*>(message);
+        if (msg && !m_desktopLayer && m_noActivate && msg->message == WM_MOUSEACTIVATE) {
+            if (result)
+                *result = MA_NOACTIVATE;
+            return true;
+        }
         if (msg && !m_desktopLayer && msg->message == WM_ACTIVATE && LOWORD(msg->wParam) == WA_INACTIVE) {
             emit windowDeactivated();
         }
@@ -1903,7 +1922,10 @@ void PanelWindow::setDesktopLayer(bool on)
             if (hwnd && IsWindow(hwnd)) {
                 s_overlayTopmostHwnds.insert(hwnd);
                 LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                exStyle &= ~WS_EX_NOACTIVATE;
+                if (m_noActivate)
+                    exStyle |= WS_EX_NOACTIVATE;
+                else
+                    exStyle &= ~WS_EX_NOACTIVATE;
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
                 BOOL excl = FALSE;
                 DwmSetWindowAttribute(hwnd, 12 /*DWMWA_EXCLUDED_FROM_PEEK*/, &excl, sizeof(excl));
@@ -2048,8 +2070,43 @@ void PanelWindow::applyFileDrops()
 #endif
 }
 
+void PanelWindow::setNoActivate(bool on)
+{
+    if (m_noActivate == on)
+        return;
+    m_noActivate = on;
+    setFlag(Qt::WindowDoesNotAcceptFocus, on);
+#ifdef Q_OS_WIN
+    if (!m_desktopLayer && handle()) {
+        HWND hwnd = reinterpret_cast<HWND>(winId());
+        if (hwnd && IsWindow(hwnd)) {
+            LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if (on)
+                exStyle |= WS_EX_NOACTIVATE;
+            else
+                exStyle &= ~WS_EX_NOACTIVATE;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+        }
+    }
+#endif
+    emit noActivateChanged();
+}
+
+void PanelWindow::showTopmostNoActivate()
+{
+#ifdef Q_OS_WIN
+    HWND hwnd = handle() ? reinterpret_cast<HWND>(winId()) : nullptr;
+    if (hwnd && IsWindow(hwnd)) {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+#endif
+}
+
 void PanelWindow::focusActivate()
 {
+    if (m_noActivate)
+        return;
 #ifdef Q_OS_WIN
     HWND hwnd = handle() ? reinterpret_cast<HWND>(winId()) : nullptr;
     if (hwnd && IsWindow(hwnd)) {

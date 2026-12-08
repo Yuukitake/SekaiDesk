@@ -71,7 +71,8 @@ NotificationService::NotificationService(QObject* parent)
     connect(&m_ageTimer, &QTimer::timeout, this, &NotificationService::refreshTimeTexts);
     m_ageTimer.start();
 
-    QTimer::singleShot(550, this, &NotificationService::startWorker);
+    // Defer PowerShell / C# WinRT notification watcher startup until shell boot settles.
+    QTimer::singleShot(5000, this, &NotificationService::startWorker);
 #endif
 }
 
@@ -307,7 +308,7 @@ void NotificationService::startWorker()
         "    Start-Sleep -Milliseconds 1500\n"
         "    continue\n"
         "  }\n"
-        "  if ($tick % 6 -eq 0) {\n"
+        "  if ($tick % 4 -eq 0) {\n"
         "    $granted = $false\n"
         "    $items = [System.Collections.Generic.List[object]]::new()\n"
         "    if ($listener) {\n"
@@ -386,7 +387,7 @@ void NotificationService::startWorker()
         "    if ($line -ne $last) { $last = $line; [Console]::Out.WriteLine($line); [Console]::Out.Flush() }\n"
         "  }\n"
         "  $tick++\n"
-        "  Start-Sleep -Milliseconds 250\n"
+        "  Start-Sleep -Milliseconds 500\n"
         "}\n"
     ).arg(escapedCmdPath, escapedIconDir).arg(QCoreApplication::applicationPid());
 

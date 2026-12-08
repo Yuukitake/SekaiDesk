@@ -34,9 +34,11 @@ PanelWindow {
         NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
     }
 
-    readonly property bool showsMuted: muted && kind !== "brightness" && kind !== "darkmode"
-    readonly property bool isOver100: !showsMuted && kind !== "darkmode" && value > 100
+    readonly property bool showsMuted: muted && kind !== "brightness" && kind !== "darkmode" && kind !== "ram"
+    readonly property bool showsRamTrim: (kind === "ram" && value <= 0)
+    readonly property bool isOver100: !showsMuted && kind !== "darkmode" && kind !== "ram" && value > 100
     readonly property string labelText: {
+        if (kind === "ram") return "REDUCE MEMORY"
         if (kind === "mic") return "MICROPHONE"
         if (kind === "brightness") return "BRIGHTNESS"
         if (kind === "darkmode") return "APPEARANCE"
@@ -208,6 +210,12 @@ PanelWindow {
             osdWin.showOsd("darkmode", darkMode ? 100 : 0, false)
         }
     }
+    Connections {
+        target: RamCleanerService
+        function onDeepCleanCompleted(freedMb, summary) {
+            osdWin.showOsd("ram", freedMb > 0 ? freedMb : 0, freedMb <= 0)
+        }
+    }
 
     visible: revealed > 0.01
     color: "transparent"
@@ -318,6 +326,8 @@ PanelWindow {
                                 height: 22
                                 visible: osdWin.kind !== "mic"
                                 source: {
+                                    if (osdWin.kind === "ram")
+                                        return "qrc:/qml/icons/rocket-dark.svg"
                                     if (osdWin.kind === "brightness")
                                         return "qrc:/qml/icons/sun-dark.svg"
                                     if (osdWin.kind === "darkmode")
@@ -394,7 +404,7 @@ PanelWindow {
                     // Numeric Readout (when not MUTE and not darkmode stamp)
                     Row {
                         id: readout
-                        visible: !osdWin.showsMuted && osdWin.kind !== "darkmode"
+                        visible: !osdWin.showsMuted && !osdWin.showsRamTrim && osdWin.kind !== "darkmode"
                         anchors.right: parent.right
                         anchors.rightMargin: 14
                         y: 11
@@ -411,16 +421,16 @@ PanelWindow {
                         Text {
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 4
-                            text: "%"
+                            text: osdWin.kind === "ram" ? "MB" : "%"
                             color: osdWin.labelInk
                             font.pixelSize: 14
                             font.weight: Font.ExtraBold
                         }
                     }
 
-                    // Tilted Stamp Pill (MUTE / DARK / LIGHT)
+                    // Tilted Stamp Pill (MUTE / DARK / LIGHT / TRIM)
                     Item {
-                        visible: osdWin.showsMuted || osdWin.kind === "darkmode"
+                        visible: osdWin.showsMuted || osdWin.showsRamTrim || osdWin.kind === "darkmode"
                         anchors.right: parent.right
                         anchors.rightMargin: 12
                         y: 12
@@ -448,7 +458,7 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 text: osdWin.showsMuted
                                     ? "MUTE"
-                                    : (osdWin.darkModeState ? "DARK" : "LIGHT")
+                                    : (osdWin.showsRamTrim ? "TRIM" : (osdWin.darkModeState ? "DARK" : "LIGHT"))
                                 font.pixelSize: 13
                                 font.weight: Font.Black
                                 font.letterSpacing: 1
@@ -477,8 +487,10 @@ PanelWindow {
                             const segW = 21 + lean
                             const pitch = (width - segW) / (n - 1)
                             const pct = osdWin.kind === "darkmode"
-                                ? (osdWin.darkModeState ? 100 : 100)
-                                : osdWin.smoothShown
+                                ? 100
+                                : (osdWin.kind === "ram"
+                                    ? (osdWin.value > 0 ? Math.min(100, Math.max(15, osdWin.value / 12)) : 100)
+                                    : osdWin.smoothShown)
                             const frontIdx = Math.max(0, Math.min(n - 1, Math.ceil((pct / 100) * n) - 1))
 
                             function drawParallelogram(px, py, pw, ph, plean) {

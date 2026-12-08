@@ -11,9 +11,10 @@
 #include <QNetworkInterface>
 #include <QPointer>
 #include <QProcess>
-#include <QRegularExpression>
+#include <QScreen>
 #include <QSet>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -33,7 +34,9 @@
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include <commdlg.h>
+#include <dxgi.h>
 #include <shellapi.h>
+#include <atomic>
 #include <thread>
 
 #ifndef MOD_NOREPEAT
@@ -56,16 +59,32 @@ constexpr UINT kLlQuickPanelMsg = WM_APP + 0x52;
 constexpr UINT kLlVolMuteMsg = WM_APP + 0x53;
 constexpr UINT kLlVolDownMsg = WM_APP + 0x54;
 constexpr UINT kLlVolUpMsg = WM_APP + 0x56;
+constexpr UINT kLlAltTabStepMsg = WM_APP + 0x57;
+constexpr UINT kLlAltTabCommitMsg = WM_APP + 0x58;
+constexpr UINT kLlAltTabCancelMsg = WM_APP + 0x59;
+constexpr UINT kLlDesktopRmbMsg = WM_APP + 0x5A;
+constexpr UINT kHookSyncMsg = WM_APP + 0x5B;
+constexpr UINT kLlAltTabCloseMsg = WM_APP + 0x5C;
 
-HWND s_hotkeyMsgHwnd = nullptr;
+std::atomic<HWND> s_hotkeyMsgHwnd{nullptr};
+std::atomic<bool> s_customAltTabEnabled{true};
+std::atomic<bool> s_altTabActive{false};
+std::atomic<bool> s_altTabDown{false};
+std::atomic<bool> s_customDesktopMenuEnabled{true};
+std::atomic<bool> s_desktopRmbDown{false};
+std::atomic<bool> s_kbdHookInstalled{false};
+HWINEVENTHOOK s_osdWinEventHook = nullptr;
+HWINEVENTHOOK s_osdUncloakHook = nullptr;
+std::atomic<bool> s_suppressStockOsd{false};
+
+// Owned exclusively by the dedicated Win32 low-level hook thread.
 bool s_altSpaceDown = false;
 bool s_ctrlAltADown = false;
 bool s_volMuteDown = false;
 bool s_volDownDown = false;
 bool s_volUpDown = false;
-HWINEVENTHOOK s_osdWinEventHook = nullptr;
-HWINEVENTHOOK s_osdUncloakHook = nullptr;
-bool s_suppressStockOsd = false;
+HHOOK s_hookThreadKbd = nullptr;
+HHOOK s_hookThreadMouse = nullptr;
 
 bool isWin10StockOsdWindow(HWND hwnd)
 {
@@ -127,7 +146,7 @@ BOOL CALLBACK hideExistingStockOsdProc(HWND hwnd, LPARAM)
 void CALLBACK osdWinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject,
                               LONG idChild, DWORD, DWORD)
 {
-    if (!s_suppressStockOsd
+    if (!s_suppressStockOsd.load(std::memory_order_relaxed)
         || (event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_UNCLOAKED)) {
         return;
     }
@@ -150,8 +169,17 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
     if (nCode == HC_ACTION && lParam) {
         const auto* kb = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
         const DWORD vk = kb->vkCode;
+        const bool isTabOrAlt = (vk == VK_TAB || vk == VK_LMENU || vk == VK_RMENU || vk == VK_MENU
+                                 || vk == VK_ESCAPE || vk == VK_LEFT || vk == VK_RIGHT
+                                 || vk == VK_UP || vk == VK_DOWN || vk == VK_RETURN || vk == VK_DELETE);
         if (vk != VK_SPACE && vk != 'A' && vk != VK_VOLUME_UP
-            && vk != VK_VOLUME_DOWN && vk != VK_VOLUME_MUTE) {
+            && vk != VK_VOLUME_DOWN && vk != VK_VOLUME_MUTE && !isTabOrAlt) {
+            return CallNextHookEx(nullptr, nCode, wParam, lParam);
+        }
+        if (!s_altTabActive.load(std::memory_order_relaxed)
+            && (vk == VK_LMENU || vk == VK_RMENU || vk == VK_MENU
+                || vk == VK_ESCAPE || vk == VK_LEFT || vk == VK_RIGHT
+                || vk == VK_UP || vk == VK_DOWN || vk == VK_RETURN || vk == VK_DELETE)) {
             return CallNextHookEx(nullptr, nCode, wParam, lParam);
         }
         if ((kb->flags & LLKHF_INJECTED) == 0) {
@@ -163,6 +191,76 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
             const bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const bool winDown = ((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0)
                                 || ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0);
+            HWND msgHwnd = s_hotkeyMsgHwnd.load(std::memory_order_acquire);
+
+            if (vk == VK_TAB) {
+                if (isUp && s_altTabDown.load(std::memory_order_relaxed)) {
+                    s_altTabDown.store(false, std::memory_order_relaxed);
+                    return 1;
+                }
+                if (isDown && s_customAltTabEnabled.load(std::memory_order_relaxed)
+                    && altDown && !ctrlDown && !winDown) {
+                    if (!s_altTabActive.load(std::memory_order_relaxed)) {
+                        s_altTabActive.store(true, std::memory_order_relaxed);
+                        INPUT in{};
+                        in.type = INPUT_KEYBOARD;
+                        in.ki.wVk = 0xFF;
+                        in.ki.dwFlags = KEYEVENTF_KEYUP;
+                        SendInput(1, &in, sizeof(INPUT));
+                    }
+                    s_altTabDown.store(true, std::memory_order_relaxed);
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabStepMsg,
+                                     shiftDown ? static_cast<WPARAM>(-1) : static_cast<WPARAM>(1), 0);
+                    return 1;
+                }
+            } else if ((vk == VK_LMENU || vk == VK_RMENU || vk == VK_MENU)
+                       && isUp && s_altTabActive.load(std::memory_order_relaxed)) {
+                bool otherHeld = false;
+                if (vk == VK_LMENU)
+                    otherHeld = (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
+                else if (vk == VK_RMENU)
+                    otherHeld = (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0;
+                if (!otherHeld) {
+                    s_altTabActive.store(false, std::memory_order_relaxed);
+                    s_altTabDown.store(false, std::memory_order_relaxed);
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabCommitMsg, 0, 0);
+                }
+                return CallNextHookEx(nullptr, nCode, wParam, lParam);
+            } else if (s_altTabActive.load(std::memory_order_relaxed) && isDown) {
+                if (vk == VK_ESCAPE) {
+                    s_altTabActive.store(false, std::memory_order_relaxed);
+                    s_altTabDown.store(false, std::memory_order_relaxed);
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabCancelMsg, 0, 0);
+                    return 1;
+                }
+                if (vk == VK_LEFT || vk == VK_UP) {
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabStepMsg, static_cast<WPARAM>(-1), 0);
+                    return 1;
+                }
+                if (vk == VK_RIGHT || vk == VK_DOWN) {
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabStepMsg, static_cast<WPARAM>(1), 0);
+                    return 1;
+                }
+                if (vk == VK_RETURN) {
+                    s_altTabActive.store(false, std::memory_order_relaxed);
+                    s_altTabDown.store(false, std::memory_order_relaxed);
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabCommitMsg, 0, 0);
+                    return 1;
+                }
+                if (vk == VK_DELETE) {
+                    if (msgHwnd)
+                        PostMessageW(msgHwnd, kLlAltTabCloseMsg, 0, 0);
+                    return 1;
+                }
+            } else if (isTabOrAlt) {
+                return CallNextHookEx(nullptr, nCode, wParam, lParam);
+            }
 
             if (kb->vkCode == VK_SPACE) {
                 if (isUp && s_altSpaceDown) {
@@ -178,8 +276,8 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                         in.ki.wVk = 0xFF;
                         in.ki.dwFlags = KEYEVENTF_KEYUP;
                         SendInput(1, &in, sizeof(INPUT));
-                        if (s_hotkeyMsgHwnd)
-                            PostMessageW(s_hotkeyMsgHwnd, kLlAltSpaceMsg, 0, 0);
+                        if (msgHwnd)
+                            PostMessageW(msgHwnd, kLlAltSpaceMsg, 0, 0);
                     }
                     return 1;
                 }
@@ -191,8 +289,8 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                 if (isDown && ctrlDown && altDown && !shiftDown && !winDown) {
                     if (!s_ctrlAltADown) {
                         s_ctrlAltADown = true;
-                        if (s_hotkeyMsgHwnd)
-                            PostMessageW(s_hotkeyMsgHwnd, kLlQuickPanelMsg, 0, 0);
+                        if (msgHwnd)
+                            PostMessageW(msgHwnd, kLlQuickPanelMsg, 0, 0);
                     }
                     return 1;
                 }
@@ -201,9 +299,9 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                     s_volUpDown = false;
                     return 1;
                 }
-                if (isDown && s_suppressStockOsd && s_hotkeyMsgHwnd) {
+                if (isDown && s_suppressStockOsd.load(std::memory_order_relaxed) && msgHwnd) {
                     s_volUpDown = true;
-                    PostMessageW(s_hotkeyMsgHwnd, kLlVolUpMsg, 0, 0);
+                    PostMessageW(msgHwnd, kLlVolUpMsg, 0, 0);
                     return 1;
                 }
             } else if (kb->vkCode == VK_VOLUME_DOWN) {
@@ -211,9 +309,9 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                     s_volDownDown = false;
                     return 1;
                 }
-                if (isDown && s_suppressStockOsd && s_hotkeyMsgHwnd) {
+                if (isDown && s_suppressStockOsd.load(std::memory_order_relaxed) && msgHwnd) {
                     s_volDownDown = true;
-                    PostMessageW(s_hotkeyMsgHwnd, kLlVolDownMsg, 0, 0);
+                    PostMessageW(msgHwnd, kLlVolDownMsg, 0, 0);
                     return 1;
                 }
             } else if (kb->vkCode == VK_VOLUME_MUTE) {
@@ -221,10 +319,10 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                     s_volMuteDown = false;
                     return 1;
                 }
-                if (isDown && s_suppressStockOsd && s_hotkeyMsgHwnd) {
+                if (isDown && s_suppressStockOsd.load(std::memory_order_relaxed) && msgHwnd) {
                     if (!s_volMuteDown) {
                         s_volMuteDown = true;
-                        PostMessageW(s_hotkeyMsgHwnd, kLlVolMuteMsg, 0, 0);
+                        PostMessageW(msgHwnd, kLlVolMuteMsg, 0, 0);
                     }
                     return 1;
                 }
@@ -232,6 +330,203 @@ LRESULT CALLBACK lowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         }
     }
     return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+struct RemoteLvHitTestInfo {
+    POINT pt;
+    UINT flags;
+    int iItem;
+    int iSubItem;
+    int iGroup;
+};
+
+constexpr UINT kLvmHitTest = 0x1012;
+
+bool isProcessExplorer(DWORD pid)
+{
+    if (pid == 0 || pid == GetCurrentProcessId())
+        return false;
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc)
+        return false;
+    wchar_t exePath[MAX_PATH]{};
+    DWORD sz = MAX_PATH;
+    bool isExp = false;
+    if (QueryFullProcessImageNameW(hProc, 0, exePath, &sz)) {
+        const wchar_t* base = wcsrchr(exePath, L'\\');
+        const wchar_t* name = base ? (base + 1) : exePath;
+        isExp = (_wcsicmp(name, L"explorer.exe") == 0);
+    }
+    CloseHandle(hProc);
+    return isExp;
+}
+
+bool isEmptyDesktopAtPoint(POINT pt)
+{
+    HWND hit = WindowFromPoint(pt);
+    if (!hit || !IsWindow(hit))
+        return false;
+
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hit, &pid);
+    if (pid == 0 || pid == GetCurrentProcessId())
+        return false;
+
+    wchar_t cls[64]{};
+    if (GetClassNameW(hit, cls, 64) == 0)
+        return false;
+
+    if (wcscmp(cls, L"SysListView32") == 0) {
+        HWND par = GetParent(hit);
+        wchar_t pcls[64]{};
+        if (!par || GetClassNameW(par, pcls, 64) == 0 || wcscmp(pcls, L"SHELLDLL_DefView") != 0)
+            return false;
+
+        HWND anc = GetAncestor(hit, GA_ROOT);
+        wchar_t acls[64]{};
+        if (!anc || GetClassNameW(anc, acls, 64) == 0
+            || (wcscmp(acls, L"Progman") != 0 && wcscmp(acls, L"WorkerW") != 0)) {
+            return false;
+        }
+
+        // Fast-path when desktop list view is empty (0 icons -> no OpenProcess/IPC needed).
+        DWORD_PTR itemCount = 0;
+        if (SendMessageTimeoutW(hit, 0x1004 /* LVM_GETITEMCOUNT */, 0, 0,
+                                SMTO_ABORTIFHUNG, 25, &itemCount) != 0 && itemCount == 0) {
+            return true;
+        }
+
+        POINT clientPt = pt;
+        if (!ScreenToClient(hit, &clientPt))
+            return false;
+
+        HANDLE hProc = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ, FALSE, pid);
+        if (!hProc)
+            return false;
+
+        void* remote = VirtualAllocEx(hProc, nullptr, sizeof(RemoteLvHitTestInfo),
+                                      MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!remote) {
+            CloseHandle(hProc);
+            return false;
+        }
+
+        RemoteLvHitTestInfo ht{};
+        ht.pt = clientPt;
+        ht.iItem = -1;
+        SIZE_T written = 0;
+        bool isEmptySpot = false;
+        if (WriteProcessMemory(hProc, remote, &ht, sizeof(ht), &written)
+            && written == sizeof(ht)) {
+            DWORD_PTR hitRes = 0;
+            if (SendMessageTimeoutW(hit, kLvmHitTest, 0, reinterpret_cast<LPARAM>(remote),
+                                    SMTO_ABORTIFHUNG, 40, &hitRes) != 0) {
+                const int itemIdx = static_cast<int>(static_cast<qintptr>(hitRes));
+                isEmptySpot = (itemIdx < 0);
+            }
+        }
+        VirtualFreeEx(hProc, remote, 0, MEM_RELEASE);
+        CloseHandle(hProc);
+        return isEmptySpot;
+    }
+
+    if (wcscmp(cls, L"SHELLDLL_DefView") == 0) {
+        HWND anc = GetAncestor(hit, GA_ROOT);
+        wchar_t acls[64]{};
+        return anc && GetClassNameW(anc, acls, 64) > 0
+            && (wcscmp(acls, L"Progman") == 0 || wcscmp(acls, L"WorkerW") == 0);
+    }
+
+    HWND anc = GetAncestor(hit, GA_ROOT);
+    if (!anc)
+        return false;
+    wchar_t acls[64]{};
+    if (GetClassNameW(anc, acls, 64) == 0)
+        return false;
+
+    if (wcscmp(acls, L"Progman") == 0)
+        return true;
+
+    if (wcscmp(acls, L"WorkerW") == 0) {
+        if (FindWindowExW(anc, nullptr, L"SHELLDLL_DefView", nullptr) != nullptr)
+            return true;
+        DWORD ancPid = 0;
+        GetWindowThreadProcessId(anc, &ancPid);
+        if (isProcessExplorer(ancPid) && GetWindowTextLengthW(anc) == 0) {
+            const LONG_PTR style = GetWindowLongPtrW(anc, GWL_STYLE);
+            const LONG_PTR exStyle = GetWindowLongPtrW(anc, GWL_EXSTYLE);
+            RECT rc{};
+            if ((style & WS_CAPTION) == 0 && (exStyle & WS_EX_TOPMOST) == 0
+                && GetWindowRect(anc, &rc)
+                && (rc.right - rc.left) >= 640 && (rc.bottom - rc.top) >= 480) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+LRESULT CALLBACK lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    if (nCode != HC_ACTION || !lParam || !s_customDesktopMenuEnabled.load(std::memory_order_relaxed))
+        return CallNextHookEx(nullptr, nCode, wParam, lParam);
+
+    // Fast-path WM_MOUSEMOVE & all non-RMB messages in nanoseconds.
+    if (wParam != WM_RBUTTONDOWN && wParam != WM_RBUTTONUP)
+        return CallNextHookEx(nullptr, nCode, wParam, lParam);
+
+    const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
+    if ((ms->flags & LLMHF_INJECTED) == 0) {
+        if (wParam == WM_RBUTTONDOWN) {
+            s_desktopRmbDown.store(false, std::memory_order_relaxed);
+            const bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (!shiftDown && isEmptyDesktopAtPoint(ms->pt)) {
+                s_desktopRmbDown.store(true, std::memory_order_relaxed);
+                return 1;
+            }
+        } else if (wParam == WM_RBUTTONUP && s_desktopRmbDown.exchange(false, std::memory_order_relaxed)) {
+            if (HWND msgHwnd = s_hotkeyMsgHwnd.load(std::memory_order_acquire)) {
+                PostMessageW(msgHwnd, kLlDesktopRmbMsg,
+                             static_cast<WPARAM>(static_cast<qintptr>(ms->pt.x)),
+                             static_cast<LPARAM>(ms->pt.y));
+            }
+            return 1;
+        }
+    }
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+void applyHooksOnDedicatedThread(bool wantKbd, bool wantMouse)
+{
+    if (wantKbd && !s_hookThreadKbd) {
+        s_hookThreadKbd = SetWindowsHookExW(WH_KEYBOARD_LL, lowLevelKeyboardProc,
+                                            GetModuleHandleW(nullptr), 0);
+        s_kbdHookInstalled.store(s_hookThreadKbd != nullptr, std::memory_order_release);
+        qInfo("SystemControlService: WH_KEYBOARD_LL hook (Alt+Space, Alt+Tab, Ctrl+Alt+A) %s [hook-thread]",
+              s_hookThreadKbd ? "installed" : "failed");
+    } else if (!wantKbd && s_hookThreadKbd) {
+        UnhookWindowsHookEx(s_hookThreadKbd);
+        s_hookThreadKbd = nullptr;
+        s_kbdHookInstalled.store(false, std::memory_order_release);
+        s_altSpaceDown = false;
+        s_ctrlAltADown = false;
+        s_volUpDown = false;
+        s_volDownDown = false;
+        s_volMuteDown = false;
+        s_altTabActive.store(false, std::memory_order_relaxed);
+        s_altTabDown.store(false, std::memory_order_relaxed);
+    }
+
+    if (wantMouse && !s_hookThreadMouse) {
+        s_hookThreadMouse = SetWindowsHookExW(WH_MOUSE_LL, lowLevelMouseProc,
+                                              GetModuleHandleW(nullptr), 0);
+        qInfo("SystemControlService: WH_MOUSE_LL desktop hook %s [hook-thread]",
+              s_hookThreadMouse ? "installed" : "failed");
+    } else if (!wantMouse && s_hookThreadMouse) {
+        UnhookWindowsHookEx(s_hookThreadMouse);
+        s_hookThreadMouse = nullptr;
+        s_desktopRmbDown.store(false, std::memory_order_relaxed);
+    }
 }
 
 bool enableShutdownPrivilege()
@@ -299,6 +594,8 @@ struct Dxva2Api {
         return getNum && getPhys && destroyPhys && getBright && setBright;
     }
 };
+
+bool queryAndMigrateStartupTask(const QString& curExe);
 } // namespace
 #endif
 
@@ -314,28 +611,60 @@ SystemControlService::SystemControlService(QObject* parent)
                                    0, 0, 0, 0, HWND_MESSAGE, nullptr,
                                    GetModuleHandleW(nullptr), nullptr);
     m_hotkeyMsgHwnd = msgHwnd;
-    s_hotkeyMsgHwnd = msgHwnd;
+    s_hotkeyMsgHwnd.store(msgHwnd, std::memory_order_release);
 
-    HHOOK kbdHook = SetWindowsHookExW(WH_KEYBOARD_LL, lowLevelKeyboardProc,
-                                      GetModuleHandleW(nullptr), 0);
-    m_kbdHook = kbdHook;
-    qInfo("SystemControlService: WH_KEYBOARD_LL hook (Alt+Space, Ctrl+Alt+A) %s",
-          kbdHook ? "installed" : "failed");
+    startHookThread();
 
     m_hotkeyRetryTimer.setInterval(5000);
     connect(&m_hotkeyRetryTimer, &QTimer::timeout, this, &SystemControlService::registerHotkeys);
     registerHotkeys();
 
+    m_altTabRevealTimer.setSingleShot(true);
+    m_altTabRevealTimer.setInterval(155);
+    connect(&m_altTabRevealTimer, &QTimer::timeout, this, [this]() {
+        if (m_destroyed.load(std::memory_order_acquire) || !m_altTabUiPending || m_altTabUiRevealed)
+            return;
+        m_altTabUiPending = false;
+        m_altTabUiRevealed = true;
+        emit altTabStepRequested(m_altTabPendingDelta);
+    });
+
     m_netSpeedTimer.setInterval(1000);
     connect(&m_netSpeedTimer, &QTimer::timeout, this, &SystemControlService::sampleNetSpeed);
 
-    refresh();
+    // Keep synchronous boot instant: only read registry/network synchronously;
+    // defer DDC/CI monitor queries and schtasks startup verification cleanly.
+    readDarkMode();
+    readNetwork();
+    QTimer::singleShot(180, this, [this]() {
+        if (m_destroyed.load(std::memory_order_acquire))
+            return;
+        readBrightness();
+        emit stateChanged();
+    });
+    const QString curExe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    m_startupCheckThread = std::thread([this, curExe]() {
+        // Offload synchronous schtasks.exe /Query check off main GUI startup thread.
+        const bool enabled = queryAndMigrateStartupTask(curExe);
+        if (m_destroyed.load(std::memory_order_acquire))
+            return;
+        QMetaObject::invokeMethod(this, [this, enabled]() {
+            if (m_destroyed.load(std::memory_order_acquire))
+                return;
+            m_startupChecked = true;
+            if (m_launchAtStartup != enabled) {
+                m_launchAtStartup = enabled;
+                emit launchAtStartupChanged();
+            }
+        }, Qt::QueuedConnection);
+    });
 #endif
 }
 
 SystemControlService::~SystemControlService()
 {
 #ifdef Q_OS_WIN
+    m_destroyed.store(true, std::memory_order_release);
     applyStockOsdSuppression(false);
     m_suppressStockOsd = false;
     m_netSpeedTimer.stop();
@@ -344,16 +673,16 @@ SystemControlService::~SystemControlService()
         m_keepAwake = false;
     }
     m_hotkeyRetryTimer.stop();
-    if (m_kbdHook) {
-        UnhookWindowsHookEx(static_cast<HHOOK>(m_kbdHook));
-        m_kbdHook = nullptr;
-    }
-    s_hotkeyMsgHwnd = nullptr;
-    s_altSpaceDown = false;
-    s_ctrlAltADown = false;
-    s_volMuteDown = false;
-    s_volDownDown = false;
-    s_volUpDown = false;
+    m_altTabRevealTimer.stop();
+    m_altTabUiPending = false;
+    m_altTabUiRevealed = false;
+    stopHookThread();
+    if (m_startupCheckThread.joinable())
+        m_startupCheckThread.join();
+    s_hotkeyMsgHwnd.store(nullptr, std::memory_order_release);
+    s_altTabActive.store(false, std::memory_order_relaxed);
+    s_altTabDown.store(false, std::memory_order_relaxed);
+    s_desktopRmbDown.store(false, std::memory_order_relaxed);
     HWND msgHwnd = static_cast<HWND>(m_hotkeyMsgHwnd);
     if (m_hotkeyRegistered)
         UnregisterHotKey(msgHwnd, kQuickPanelHotkeyId);
@@ -410,7 +739,8 @@ void SystemControlService::registerHotkeys()
         qInfo("SystemControlService: RegisterHotKey Ctrl+Alt+Enter %s",
               m_terminalHotkeyRegistered ? "ok" : "pending");
     }
-    if (!m_kbdHook && !m_spotlightHotkeyRegistered) {
+    const bool kbdActive = s_kbdHookInstalled.load(std::memory_order_acquire);
+    if (!kbdActive && !m_spotlightHotkeyRegistered) {
         m_spotlightHotkeyRegistered = (RegisterHotKey(msgHwnd, kSpotlightHotkeyId,
                                                       MOD_ALT | MOD_NOREPEAT, VK_SPACE) != FALSE);
     }
@@ -418,11 +748,82 @@ void SystemControlService::registerHotkeys()
     const bool needRetry = !m_hotkeyRegistered || !m_clipboardHotkeyRegistered
                            || !m_taskbarHotkeyRegistered || !m_gameModeHotkeyRegistered
                            || !m_terminalHotkeyRegistered
-                           || (!m_kbdHook && !m_spotlightHotkeyRegistered);
+                           || (!kbdActive && !m_spotlightHotkeyRegistered);
     if (needRetry && !m_paused && !m_hotkeyRetryTimer.isActive())
         m_hotkeyRetryTimer.start();
     else if (!needRetry && m_hotkeyRetryTimer.isActive())
         m_hotkeyRetryTimer.stop();
+    m_altTabRevealTimer.stop();
+    m_altTabUiPending = false;
+    m_altTabUiRevealed = false;
+#endif
+}
+
+void SystemControlService::startHookThread()
+{
+#ifdef Q_OS_WIN
+    if (m_hookThread.joinable())
+        return;
+    m_hookThreadStopping.store(false, std::memory_order_release);
+    HANDLE readyEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    m_hookReadyEvent = readyEvt;
+    const bool initMouse = m_customDesktopMenuEnabled && !m_paused;
+
+    m_hookThread = std::thread([this, readyEvt, initMouse]() {
+        // Dedicated highest-priority Win32 message thread isolates WH_MOUSE_LL /
+        // WH_KEYBOARD_LL from QML layout, D3D11 rendering, and polling timers.
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        MSG msg{};
+        PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+        m_hookThreadId = GetCurrentThreadId();
+        applyHooksOnDedicatedThread(!m_hookThreadStopping.load(std::memory_order_acquire), initMouse);
+        if (readyEvt)
+            SetEvent(readyEvt);
+
+        BOOL ret = 0;
+        while ((ret = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+            if (msg.message == kHookSyncMsg && msg.hwnd == nullptr) {
+                const bool wantKbd = (msg.wParam != 0);
+                const bool wantMouse = (msg.lParam != 0);
+                applyHooksOnDedicatedThread(wantKbd, wantMouse);
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        applyHooksOnDedicatedThread(false, false);
+    });
+
+    if (readyEvt) {
+        WaitForSingleObject(readyEvt, 500);
+        CloseHandle(readyEvt);
+        m_hookReadyEvent = nullptr;
+    }
+#endif
+}
+
+void SystemControlService::stopHookThread()
+{
+#ifdef Q_OS_WIN
+    m_hookThreadStopping.store(true, std::memory_order_release);
+    if (m_hookThreadId != 0)
+        PostThreadMessageW(m_hookThreadId, WM_QUIT, 0, 0);
+    if (m_hookThread.joinable())
+        m_hookThread.join();
+    m_hookThreadId = 0;
+#endif
+}
+
+void SystemControlService::postHookSync()
+{
+#ifdef Q_OS_WIN
+    if (m_hookThreadId == 0)
+        return;
+    const bool wantKbd = !m_paused;
+    const bool wantMouse = m_customDesktopMenuEnabled && !m_paused;
+    PostThreadMessageW(m_hookThreadId, kHookSyncMsg,
+                       wantKbd ? 1 : 0, wantMouse ? 1 : 0);
 #endif
 }
 
@@ -434,15 +835,15 @@ void SystemControlService::setPaused(bool paused)
     if (paused) {
         m_netSpeedTimer.stop();
         m_hotkeyRetryTimer.stop();
-        if (m_kbdHook) {
-            UnhookWindowsHookEx(static_cast<HHOOK>(m_kbdHook));
-            m_kbdHook = nullptr;
+    m_altTabRevealTimer.stop();
+    m_altTabUiPending = false;
+    m_altTabUiRevealed = false;
+        postHookSync();
+        if (s_altTabActive.exchange(false, std::memory_order_relaxed)) {
+            s_altTabDown.store(false, std::memory_order_relaxed);
+            emit altTabCancelRequested();
         }
-        s_altSpaceDown = false;
-        s_ctrlAltADown = false;
-        s_volUpDown = false;
-        s_volDownDown = false;
-        s_volMuteDown = false;
+        s_desktopRmbDown.store(false, std::memory_order_relaxed);
         applyStockOsdSuppression(false);
         if (msgHwnd && !m_spotlightHotkeyRegistered) {
             m_spotlightHotkeyRegistered = (RegisterHotKey(msgHwnd, kSpotlightHotkeyId,
@@ -456,16 +857,320 @@ void SystemControlService::setPaused(bool paused)
             m_netSpeedTimer.start();
         }
         applyStockOsdSuppression(m_suppressStockOsd);
-        if (!m_kbdHook) {
-            m_kbdHook = SetWindowsHookExW(WH_KEYBOARD_LL, lowLevelKeyboardProc,
-                                          GetModuleHandleW(nullptr), 0);
-            if (m_kbdHook && m_spotlightHotkeyRegistered && msgHwnd) {
-                UnregisterHotKey(msgHwnd, kSpotlightHotkeyId);
-                m_spotlightHotkeyRegistered = false;
-            }
+        if (m_spotlightHotkeyRegistered && msgHwnd) {
+            UnregisterHotKey(msgHwnd, kSpotlightHotkeyId);
+            m_spotlightHotkeyRegistered = false;
         }
+        postHookSync();
         registerHotkeys();
     }
+#endif
+}
+
+void SystemControlService::syncMouseHook()
+{
+#ifdef Q_OS_WIN
+    if (!m_customDesktopMenuEnabled || m_paused)
+        s_desktopRmbDown.store(false, std::memory_order_relaxed);
+    postHookSync();
+#endif
+}
+
+void SystemControlService::setCustomAltTabEnabled(bool on)
+{
+    if (m_customAltTabEnabled == on)
+        return;
+    m_customAltTabEnabled = on;
+#ifdef Q_OS_WIN
+    s_customAltTabEnabled.store(on, std::memory_order_relaxed);
+    if (!on && s_altTabActive.exchange(false, std::memory_order_relaxed)) {
+        s_altTabDown.store(false, std::memory_order_relaxed);
+        m_altTabRevealTimer.stop();
+        m_altTabUiPending = false;
+        m_altTabUiRevealed = false;
+        emit altTabCancelRequested();
+    }
+#endif
+    emit customAltTabEnabledChanged();
+}
+
+void SystemControlService::setCustomDesktopMenuEnabled(bool on)
+{
+    if (m_customDesktopMenuEnabled == on)
+        return;
+    m_customDesktopMenuEnabled = on;
+#ifdef Q_OS_WIN
+    s_customDesktopMenuEnabled.store(on, std::memory_order_relaxed);
+    syncMouseHook();
+#endif
+    emit customDesktopMenuEnabledChanged();
+}
+
+void SystemControlService::notifyAltTabClosed()
+{
+#ifdef Q_OS_WIN
+    s_altTabActive.store(false, std::memory_order_relaxed);
+    s_altTabDown.store(false, std::memory_order_relaxed);
+    m_altTabRevealTimer.stop();
+    m_altTabUiPending = false;
+    m_altTabUiRevealed = false;
+#endif
+}
+
+void SystemControlService::openNativeDesktopMenu(int logicalX, int logicalY)
+{
+#ifdef Q_OS_WIN
+    int physX = m_lastDesktopPhysX;
+    int physY = m_lastDesktopPhysY;
+    if (!m_hasLastDesktopPhys || logicalX >= 0) {
+        const HMONITOR priMon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(priMon, &mi)) {
+            QScreen* pri = QGuiApplication::primaryScreen();
+            const qreal dpr = (pri && pri->devicePixelRatio() > 0.0) ? pri->devicePixelRatio() : 1.0;
+            if (logicalX >= 0 || !m_hasLastDesktopPhys) {
+                physX = mi.rcMonitor.left + qRound(logicalX * dpr);
+                physY = mi.rcMonitor.top + qRound(logicalY * dpr);
+            }
+        }
+    }
+    QTimer::singleShot(120, this, [physX, physY]() {
+        AllowSetForegroundWindow(ASFW_ANY);
+        HWND defView = nullptr;
+        if (HWND progman = FindWindowW(L"Progman", nullptr))
+            defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
+        if (!defView) {
+            HWND worker = nullptr;
+            while ((worker = FindWindowExW(nullptr, worker, L"WorkerW", nullptr)) != nullptr) {
+                defView = FindWindowExW(worker, nullptr, L"SHELLDLL_DefView", nullptr);
+                if (defView)
+                    break;
+            }
+        }
+        if (defView) {
+            SetForegroundWindow(defView);
+            if (HWND lv = FindWindowExW(defView, nullptr, L"SysListView32", nullptr)) {
+                if (IsWindowVisible(lv))
+                    SetFocus(lv);
+            }
+        }
+        SetCursorPos(physX, physY);
+        INPUT inputs[2]{};
+        inputs[0].type = INPUT_MOUSE;
+        inputs[0].mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
+        inputs[1].type = INPUT_MOUSE;
+        inputs[1].mi.dwFlags = MOUSEEVENTF_RIGHTUP;
+        SendInput(2, inputs, sizeof(INPUT));
+    });
+#else
+    Q_UNUSED(logicalX);
+    Q_UNUSED(logicalY);
+#endif
+}
+
+namespace {
+#ifdef Q_OS_WIN
+QString findInstalledAppxFamily(const QString& prefix)
+{
+    const QString localAppData = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (!localAppData.isEmpty()) {
+        QDir pkgDir(localAppData + QStringLiteral("/Packages"));
+        const QStringList entries = pkgDir.entryList({ prefix + QStringLiteral("*") }, QDir::Dirs | QDir::NoDotAndDotDot);
+        if (!entries.isEmpty())
+            return entries.first();
+    }
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages",
+                      0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        wchar_t nameBuf[512]{};
+        for (DWORD idx = 0; ; ++idx) {
+            DWORD nameLen = 512;
+            const LONG rc = RegEnumKeyExW(hKey, idx, nameBuf, &nameLen, nullptr, nullptr, nullptr, nullptr);
+            if (rc != ERROR_SUCCESS)
+                break;
+            const QString pkgFull = QString::fromWCharArray(nameBuf, static_cast<int>(nameLen));
+            if (pkgFull.startsWith(prefix, Qt::CaseInsensitive)) {
+                // Convert PackageFullName (<Name>_<Ver>_<Arch>_<Res>_<PublisherId>) -> <Name>_<PublisherId>
+                const int firstUs = pkgFull.indexOf(QLatin1Char('_'));
+                const int lastUs = pkgFull.lastIndexOf(QLatin1Char('_'));
+                if (firstUs > 0 && lastUs > firstUs) {
+                    RegCloseKey(hKey);
+                    return pkgFull.left(firstUs) + QLatin1Char('_') + pkgFull.mid(lastUs + 1);
+                }
+            }
+        }
+        RegCloseKey(hKey);
+    }
+    return {};
+}
+
+QString readClsidInProcDir(const wchar_t* clsidPath)
+{
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, clsidPath, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return {};
+    wchar_t buf[1024]{};
+    DWORD sz = sizeof(buf);
+    const LONG rc = RegQueryValueExW(hKey, nullptr, nullptr, nullptr, reinterpret_cast<LPBYTE>(buf), &sz);
+    RegCloseKey(hKey);
+    if (rc != ERROR_SUCCESS)
+        return {};
+    wchar_t expanded[1024]{};
+    ExpandEnvironmentStringsW(buf, expanded, 1024);
+    return QFileInfo(QString::fromWCharArray(expanded)).absolutePath();
+}
+#endif
+} // namespace
+
+void SystemControlService::ensureGpuControlPanelDetected()
+{
+    if (m_gpuProbeDone)
+        return;
+    m_gpuProbeDone = true;
+#ifdef Q_OS_WIN
+    bool hasNvidia = false;
+    bool hasAmd = false;
+    bool hasIntel = false;
+
+    if (HMODULE dxgiMod = LoadLibraryW(L"dxgi.dll")) {
+        using PfnCreateDXGIFactory1 = HRESULT(WINAPI*)(REFIID, void**);
+        const auto pCreate = reinterpret_cast<PfnCreateDXGIFactory1>(GetProcAddress(dxgiMod, "CreateDXGIFactory1"));
+        if (pCreate) {
+            static const GUID kIidDXGIFactory1 = {
+                0x770aae78, 0xf26f, 0x4dba, { 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87 }
+            };
+            IDXGIFactory1* factory = nullptr;
+            if (SUCCEEDED(pCreate(kIidDXGIFactory1, reinterpret_cast<void**>(&factory))) && factory) {
+                for (UINT i = 0; ; ++i) {
+                    IDXGIAdapter1* adp = nullptr;
+                    if (factory->EnumAdapters1(i, &adp) == DXGI_ERROR_NOT_FOUND)
+                        break;
+                    if (adp) {
+                        DXGI_ADAPTER_DESC1 desc{};
+                        if (SUCCEEDED(adp->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+                            if (desc.VendorId == 0x10DE) hasNvidia = true;
+                            else if (desc.VendorId == 0x1002) hasAmd = true;
+                            else if (desc.VendorId == 0x8086) hasIntel = true;
+                        }
+                        adp->Release();
+                    }
+                }
+                factory->Release();
+            }
+        }
+        FreeLibrary(dxgiMod);
+    }
+
+    // Priority 1: NVIDIA Control Panel (preferred over Intel iGPU when both present)
+    bool hasNvExt = false;
+    {
+        HKEY nvKey = nullptr;
+        if (RegOpenKeyExW(HKEY_CLASSES_ROOT, L"Directory\\Background\\shellex\\ContextMenuHandlers\\NvCplDesktopContext", 0, KEY_READ, &nvKey) == ERROR_SUCCESS) {
+            hasNvExt = true;
+            RegCloseKey(nvKey);
+        }
+    }
+    if (hasNvidia || hasNvExt) {
+        const QString nvPkg = findInstalledAppxFamily(QStringLiteral("NVIDIACorp.NVIDIAControlPanel_"));
+        if (!nvPkg.isEmpty()) {
+            m_gpuVendor = QStringLiteral("nvidia");
+            m_gpuLabel = QStringLiteral("NVIDIA Control Panel");
+            m_gpuLaunchApp = QStringLiteral("explorer.exe");
+            m_gpuLaunchArgs = QStringLiteral("shell:AppsFolder\\") + nvPkg + QStringLiteral("!NVIDIACorp.NVIDIAControlPanel");
+            return;
+        }
+        const QString classicNv = QStringLiteral("C:/Program Files/NVIDIA Corporation/Control Panel Client/nvcplui.exe");
+        if (QFileInfo::exists(classicNv)) {
+            m_gpuVendor = QStringLiteral("nvidia");
+            m_gpuLabel = QStringLiteral("NVIDIA Control Panel");
+            m_gpuLaunchApp = QDir::toNativeSeparators(classicNv);
+            return;
+        }
+        const QString drvDir = readClsidInProcDir(L"CLSID\\{3D1975AF-48C6-4f8e-A182-BE0E08FA86A9}\\InProcServer32");
+        if (!drvDir.isEmpty() && QFileInfo::exists(drvDir + QStringLiteral("/nvcplui.exe"))) {
+            m_gpuVendor = QStringLiteral("nvidia");
+            m_gpuLabel = QStringLiteral("NVIDIA Control Panel");
+            m_gpuLaunchApp = QDir::toNativeSeparators(drvDir + QStringLiteral("/nvcplui.exe"));
+            return;
+        }
+    }
+
+    // Priority 2: AMD Software (Adrenalin)
+    if (hasAmd) {
+        const QString amdClassic = QStringLiteral("C:/Program Files/AMD/CNext/CNext/RadeonSoftware.exe");
+        if (QFileInfo::exists(amdClassic)) {
+            m_gpuVendor = QStringLiteral("amd");
+            m_gpuLabel = QStringLiteral("AMD Software");
+            m_gpuLaunchApp = QDir::toNativeSeparators(amdClassic);
+            return;
+        }
+        const QString amdPkg = findInstalledAppxFamily(QStringLiteral("AdvancedMicroDevicesInc-2.AMDRadeonSoftware_"));
+        if (!amdPkg.isEmpty()) {
+            m_gpuVendor = QStringLiteral("amd");
+            m_gpuLabel = QStringLiteral("AMD Software");
+            m_gpuLaunchApp = QStringLiteral("explorer.exe");
+            m_gpuLaunchArgs = QStringLiteral("shell:AppsFolder\\") + amdPkg + QStringLiteral("!App");
+            return;
+        }
+    }
+
+    // Priority 3: Intel Graphics (fallback when no discrete NVIDIA/AMD driver panel is present)
+    if (hasIntel) {
+        const QString igccPkg = findInstalledAppxFamily(QStringLiteral("AppUp.IntelGraphicsExperience_"));
+        if (!igccPkg.isEmpty()) {
+            m_gpuVendor = QStringLiteral("intel");
+            m_gpuLabel = QStringLiteral("Intel Graphics");
+            m_gpuLaunchApp = QStringLiteral("explorer.exe");
+            m_gpuLaunchArgs = QStringLiteral("shell:AppsFolder\\") + igccPkg + QStringLiteral("!App");
+            return;
+        }
+        const QString arcPkg = findInstalledAppxFamily(QStringLiteral("AppUp.IntelArcControl_"));
+        if (!arcPkg.isEmpty()) {
+            m_gpuVendor = QStringLiteral("intel");
+            m_gpuLabel = QStringLiteral("Intel Arc Control");
+            m_gpuLaunchApp = QStringLiteral("explorer.exe");
+            m_gpuLaunchArgs = QStringLiteral("shell:AppsFolder\\") + arcPkg + QStringLiteral("!App");
+            return;
+        }
+        const QString gfxUi = QStringLiteral("C:/Windows/System32/GfxUIEx.exe");
+        if (QFileInfo::exists(gfxUi)) {
+            m_gpuVendor = QStringLiteral("intel");
+            m_gpuLabel = QStringLiteral("Intel Graphics");
+            m_gpuLaunchApp = QDir::toNativeSeparators(gfxUi);
+            return;
+        }
+    }
+#endif
+}
+
+QString SystemControlService::gpuControlPanelLabel()
+{
+    ensureGpuControlPanelDetected();
+    return m_gpuLabel;
+}
+
+QString SystemControlService::gpuControlPanelVendor()
+{
+    ensureGpuControlPanelDetected();
+    return m_gpuVendor;
+}
+
+bool SystemControlService::openGpuControlPanel()
+{
+#ifdef Q_OS_WIN
+    ensureGpuControlPanelDetected();
+    if (m_gpuLaunchApp.isEmpty())
+        return false;
+    const std::wstring wApp = m_gpuLaunchApp.toStdWString();
+    const std::wstring wArgs = m_gpuLaunchArgs.toStdWString();
+    const HINSTANCE rc = ShellExecuteW(nullptr, L"open", wApp.c_str(),
+                                       wArgs.empty() ? nullptr : wArgs.c_str(),
+                                       nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<qintptr>(rc) > 32;
+#else
+    return false;
 #endif
 }
 
@@ -514,6 +1219,76 @@ bool SystemControlService::nativeEventFilter(const QByteArray& eventType, void* 
             }
             if (msg->message == kLlVolMuteMsg) {
                 emit volumeMuteToggleRequested();
+                return true;
+            }
+            if (msg->message == kLlAltTabStepMsg) {
+                const int delta = (static_cast<qintptr>(msg->wParam) < 0) ? -1 : 1;
+                if (!m_altTabUiRevealed) {
+                    if (!m_altTabUiPending) {
+                        m_altTabUiPending = true;
+                        m_altTabPendingDelta = delta;
+                        m_altTabRevealTimer.start();
+                    } else {
+                        m_altTabRevealTimer.stop();
+                        m_altTabUiPending = false;
+                        m_altTabUiRevealed = true;
+                        emit altTabStepRequested(m_altTabPendingDelta);
+                        emit altTabStepRequested(delta);
+                    }
+                } else {
+                    emit altTabStepRequested(delta);
+                }
+                return true;
+            }
+            if (msg->message == kLlAltTabCommitMsg) {
+                if (m_altTabUiPending && !m_altTabUiRevealed) {
+                    m_altTabRevealTimer.stop();
+                    m_altTabUiPending = false;
+                    emit altTabQuickSwitchRequested(m_altTabPendingDelta);
+                } else {
+                    m_altTabRevealTimer.stop();
+                    m_altTabUiPending = false;
+                    m_altTabUiRevealed = false;
+                    emit altTabCommitRequested();
+                }
+                return true;
+            }
+            if (msg->message == kLlAltTabCancelMsg) {
+                m_altTabRevealTimer.stop();
+                m_altTabUiPending = false;
+                m_altTabUiRevealed = false;
+                emit altTabCancelRequested();
+                return true;
+            }
+            if (msg->message == kLlAltTabCloseMsg) {
+                if (m_altTabUiPending && !m_altTabUiRevealed) {
+                    m_altTabRevealTimer.stop();
+                    m_altTabUiPending = false;
+                    m_altTabUiRevealed = true;
+                    emit altTabStepRequested(m_altTabPendingDelta);
+                }
+                if (m_altTabUiRevealed)
+                    emit altTabCloseSelectedRequested();
+                return true;
+            }
+            if (msg->message == kLlDesktopRmbMsg) {
+                const qint32 physX = static_cast<qint32>(static_cast<qintptr>(msg->wParam));
+                const qint32 physY = static_cast<qint32>(msg->lParam);
+                m_lastDesktopPhysX = physX;
+                m_lastDesktopPhysY = physY;
+                m_hasLastDesktopPhys = true;
+                const HMONITOR priMon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                int logicalX = physX;
+                int logicalY = physY;
+                if (GetMonitorInfoW(priMon, &mi)) {
+                    QScreen* pri = QGuiApplication::primaryScreen();
+                    const qreal dpr = (pri && pri->devicePixelRatio() > 0.0) ? pri->devicePixelRatio() : 1.0;
+                    logicalX = qRound(static_cast<double>(physX - mi.rcMonitor.left) / dpr);
+                    logicalY = qRound(static_cast<double>(physY - mi.rcMonitor.top) / dpr);
+                }
+                emit desktopContextMenuRequested(logicalX, logicalY);
                 return true;
             }
         }
@@ -1981,7 +2756,7 @@ void SystemControlService::toggleKeepAwake()
 void SystemControlService::applyStockOsdSuppression(bool on)
 {
 #ifdef Q_OS_WIN
-    s_suppressStockOsd = on;
+    s_suppressStockOsd.store(on, std::memory_order_release);
     if (on) {
         if (!s_osdWinEventHook) {
             s_osdWinEventHook = SetWinEventHook(
@@ -2311,19 +3086,8 @@ void writeLegacyRunEntry(const QString& exeNative)
         RegCloseKey(hKey);
     }
 }
-} // namespace
-#endif
-
-void SystemControlService::readLaunchAtStartup()
+bool queryAndMigrateStartupTask(const QString& curExe)
 {
-#ifdef Q_OS_WIN
-    if (m_startupChecked)
-        return;
-    m_startupChecked = true;
-
-    const QString curExe = QDir::toNativeSeparators(
-        QCoreApplication::applicationFilePath());
-
     QByteArray xmlRaw;
     const int taskRc = runSchtasksHidden({
         QStringLiteral("/Query"),
@@ -2336,11 +3100,12 @@ void SystemControlService::readLaunchAtStartup()
     bool enabled = false;
     if (taskExists) {
         const QString xmlText = decodeSchtasksXml(xmlRaw);
-        const QRegularExpression re(QStringLiteral("<Command>([^<]+)</Command>"),
-                                    QRegularExpression::CaseInsensitiveOption);
-        const QRegularExpressionMatch m = re.match(xmlText);
-        if (m.hasMatch()) {
-            QString cmd = unescapeXmlText(m.captured(1)).trimmed();
+        const int cmdStart = xmlText.indexOf(QStringLiteral("<Command>"), 0, Qt::CaseInsensitive);
+        const int cmdEnd = (cmdStart >= 0)
+            ? xmlText.indexOf(QStringLiteral("</Command>"), cmdStart + 9, Qt::CaseInsensitive)
+            : -1;
+        if (cmdStart >= 0 && cmdEnd > cmdStart + 9) {
+            QString cmd = unescapeXmlText(xmlText.mid(cmdStart + 9, cmdEnd - (cmdStart + 9))).trimmed();
             if (cmd.size() >= 2 && cmd.startsWith(QLatin1Char('"')) && cmd.endsWith(QLatin1Char('"')))
                 cmd = cmd.mid(1, cmd.size() - 2).trimmed();
             if (!cmd.isEmpty() && QDir::toNativeSeparators(cmd).compare(curExe, Qt::CaseInsensitive) != 0)
@@ -2357,6 +3122,21 @@ void SystemControlService::readLaunchAtStartup()
             writeLegacyRunEntry(curExe);
         enabled = true;
     }
+    return enabled;
+}
+} // namespace
+#endif
+
+void SystemControlService::readLaunchAtStartup()
+{
+#ifdef Q_OS_WIN
+    if (m_startupChecked)
+        return;
+    m_startupChecked = true;
+
+    const QString curExe = QDir::toNativeSeparators(
+        QCoreApplication::applicationFilePath());
+    const bool enabled = queryAndMigrateStartupTask(curExe);
 
     if (m_launchAtStartup != enabled) {
         m_launchAtStartup = enabled;

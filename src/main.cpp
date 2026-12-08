@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
@@ -47,6 +48,7 @@
 #include "services/TrayService.h"
 #include "services/TrashService.h"
 #include "services/WinIconProvider.h"
+#include "services/WinPreviewProvider.h"
 #include "services/WindowTracker.h"
 #include "services/ClipboardService.h"
 #include "services/DeskExtrasService.h"
@@ -179,8 +181,12 @@ int main(int argc, char* argv[])
     }
 #endif
 
-    // SekaiDesk is a decorative shell: enable software fallback-friendly
-    // defaults, keep the default RHI (D3D11 on Windows).
+    // Use Qt Quick's basic render loop by default on Windows so all PanelWindows
+    // share one hardware D3D11 RHI device instead of spawning ~20 NVIDIA driver
+    // threads per window; still overridable via QSG_RENDER_LOOP env var.
+    if (qEnvironmentVariableIsEmpty("QSG_RENDER_LOOP"))
+        qputenv("QSG_RENDER_LOOP", "basic");
+
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("SekaiDesk"));
     app.setApplicationName(QStringLiteral("SekaiDesk"));
@@ -201,9 +207,13 @@ int main(int argc, char* argv[])
         if (logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
             g_logFile = &logFile;
             qInstallMessageHandler(sekaiMessageHandler);
-            qInfo("SekaiDesk booting...");
+            qInfo("SekaiDesk booting (QSG_RENDER_LOOP=%s)...",
+                  qgetenv("QSG_RENDER_LOOP").constData());
         }
     }
+
+    QElapsedTimer bootTimer;
+    bootTimer.start();
 
     static SettingsStore settings;
     settings.ensureLoaded();
@@ -216,6 +226,24 @@ int main(int argc, char* argv[])
     static SystemControlService systemControl;
     systemControl.setSuppressStockOsd(
         settings.boolValue(QStringLiteral("ui.osdEnabled"), true));
+    systemControl.setCustomAltTabEnabled(
+        settings.boolValue(QStringLiteral("ui.customAltTab"), true));
+    systemControl.setCustomDesktopMenuEnabled(
+        settings.boolValue(QStringLiteral("ui.customDesktopMenu"), true));
+    QObject::connect(&systemControl, &SystemControlService::customAltTabEnabledChanged,
+                     &settings, [&settings, &systemControl]() {
+                         settings.set(QStringLiteral("ui.customAltTab"),
+                                      systemControl.customAltTabEnabled());
+                     });
+    QObject::connect(&systemControl, &SystemControlService::customDesktopMenuEnabledChanged,
+                     &settings, [&settings, &systemControl]() {
+                         settings.set(QStringLiteral("ui.customDesktopMenu"),
+                                      systemControl.customDesktopMenuEnabled());
+                     });
+    QObject::connect(&systemControl, &SystemControlService::altTabQuickSwitchRequested,
+                     &windowTracker, [&windowTracker](int) {
+                         windowTracker.quickSwitchPrevious();
+                     });
     QObject::connect(&systemControl, &SystemControlService::volumeStepRequested,
                      &audioService, [&audioService](int delta) {
                          audioService.setMasterVolume(audioService.masterVolume() + delta);
@@ -241,6 +269,7 @@ int main(int argc, char* argv[])
     static RamCleanerService ramCleanerService(&settings);
     static ThemeStoreService themeStore(&settings);
     static TerminalService terminalService(&settings);
+    qInfo("SekaiDesk: core services initialized in %lld ms", bootTimer.elapsed());
 #ifdef Q_OS_WIN
     if (!instanceTag.empty())
         gameModeService.setInstanceTag(QString::fromStdWString(instanceTag));
@@ -359,6 +388,7 @@ int main(int argc, char* argv[])
     // --- Engine + import paths ----------------------------------------------
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("winicon"), new WinIconProvider());
+    engine.addImageProvider(QStringLiteral("winpreview"), new WinPreviewProvider());
 
     // <exe>/qml: qml module dirs deployed by windeployqt + the `qs` junction
     // created by CMake (build/qml/qs -> SekaiPop/sekaipop).
@@ -390,7 +420,8 @@ int main(int argc, char* argv[])
 #endif
         return 1;
     }
-    qInfo("SekaiDesk: Shell.qml loaded (%lld root objects)", static_cast<long long>(engine.rootObjects().size()));
+    qInfo("SekaiDesk: Shell.qml loaded in %lld ms (%lld root objects)",
+          bootTimer.elapsed(), static_cast<long long>(engine.rootObjects().size()));
 
     const int exitCode = app.exec();
 #ifdef Q_OS_WIN

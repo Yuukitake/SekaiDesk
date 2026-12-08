@@ -295,6 +295,8 @@ SekaiDesk stands on the shoulders of awesome open-source projects and APIs:
 - **[SekaiPop](https://github.com/Blapples/SekaiPop)** — The original Linux / Quickshell desktop shell whose Pop-Comic design system, 2.5D phone metaphors, Edit Desktop workflow, and unit themes inspired and guided this Windows port (distributed upstream under GPL-3.0).
 - **[Flow Launcher](https://github.com/Flow-Launcher/Flow.Launcher)** — Reference and UX inspiration for fast Alt+Space Spotlight application search, calculation, and command filtering on Windows.
 - **[Alacritty](https://github.com/alacritty/alacritty)** & **[end4-pC](https://github.com/pctrade/end4-pC)** — Portable GPU-accelerated terminal (Apache-2.0) bundled for live theme color sync, and Material 3 tonal palette structure for the `Material You` preset (GPL-3.0).
+- **Pixel Art & Assets**
+  - [`pixel hatsune miku 8 bit`](https://www.picmix.com/stamp/pixel-hatsune-miku-8-bit-2816914) by **love_iota** (PicMix) — Terminal `fetch` pixel art.
 - **Libraries & Data Services**
   - [Qt 6 Quick](https://www.qt.io/) (D3D11 RHI scene graph & QML UI)
   - Windows Win32 / WinRT APIs (SMTC media control, WASAPI audio capture/peaks, DWM window thumbnails, Shell tray hooks)

@@ -20,6 +20,8 @@ PanelWindow {
     readonly property bool presetHandlesLauncher: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesLauncher
     readonly property bool presetHandlesOsd: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesOsd
     readonly property bool presetHandlesNotifications: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesNotifications
+    readonly property bool presetHandlesAltTab: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesAltTab
+    readonly property bool presetHandlesDesktopMenu: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesDesktopMenu
     visible: !GameModeService.active && !externalPresetActive
     acceptFileDrops: true
     property bool dropFlash: false
@@ -6845,7 +6847,7 @@ PanelWindow {
                                             Row {
                                                 anchors.left: parent.left; anchors.leftMargin: 18
                                                 anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                                                Text { anchors.verticalCenter: parent.verticalCenter; text: AudioService.micMuted ? "🔇" : "🎙"; font.pixelSize: 22; color: micSlider.active ? "#1A1B2E" : themeHub.phoneInk }
+                                                Text { anchors.verticalCenter: parent.verticalCenter; text: AudioService.micMuted ? "🔇" : "🎙"; font.family: "Segoe UI Emoji"; font.pixelSize: 22; color: micSlider.active ? "#1A1B2E" : themeHub.phoneInk }
                                                 Column {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     Text { text: "Microphone"; font.pixelSize: 19; font.weight: Font.Black; color: micSlider.active ? "#1A1B2E" : themeHub.phoneInk }
@@ -8491,7 +8493,7 @@ PanelWindow {
                                                     border.width: themeHub.useCustomPalette ? 3.5 : 2.5; border.color: themeHub.useCustomPalette ? themeHub.accentA : themeHub.phoneBorder
                                                     Row {
                                                         anchors.centerIn: parent; spacing: 10
-                                                        Text { text: "🎨"; font.pixelSize: 22 }
+                                                        Text { text: "🎨"; font.family: "Segoe UI Emoji"; font.pixelSize: 22 }
                                                         Text {
                                                             text: themeHub.useCustomPalette ? "WALLPAPER MATCH ACTIVE (RE-EXTRACT)" : "MATCH PALETTE TO CURRENT WALLPAPER"
                                                             font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
@@ -9857,6 +9859,74 @@ PanelWindow {
                                                         }
                                                     }
                                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.toggleLaunchAtStartup() }
+                                                }
+                                                Rectangle {
+                                                    width: parent.width; height: 54; radius: 16
+                                                    color: SystemControl.customAltTabEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
+                                                    border.width: 2.5; border.color: themeHub.phoneBorder
+                                                    Row {
+                                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 10
+                                                        Column {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: parent.width - 82
+                                                            spacing: 1
+                                                            Text {
+                                                                text: "SLANTED ALT+TAB (//////)"
+                                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            }
+                                                            Text {
+                                                                text: "Diagonal blade switcher · Auto-pauses in Game Mode"
+                                                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneMutedInk
+                                                                elide: Text.ElideRight; width: parent.width
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 72; height: 32; radius: 16
+                                                            color: SystemControl.customAltTabEnabled ? themeHub.accentB : "#E2E8F0"
+                                                            border.width: 2; border.color: "#1A1B2E"
+                                                            Text {
+                                                                anchors.centerIn: parent
+                                                                text: SystemControl.customAltTabEnabled ? "ON" : "OFF"
+                                                                font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
+                                                            }
+                                                        }
+                                                    }
+                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.setCustomAltTabEnabled(!SystemControl.customAltTabEnabled) }
+                                                }
+                                                Rectangle {
+                                                    width: parent.width; height: 54; radius: 16
+                                                    color: SystemControl.customDesktopMenuEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
+                                                    border.width: 2.5; border.color: themeHub.phoneBorder
+                                                    Row {
+                                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 10
+                                                        Column {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: parent.width - 82
+                                                            spacing: 1
+                                                            Text {
+                                                                text: "DESKTOP RIGHT-CLICK MENU"
+                                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            }
+                                                            Text {
+                                                                text: "Themed menu on empty desktop · Shift+RMB for Windows"
+                                                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneMutedInk
+                                                                elide: Text.ElideRight; width: parent.width
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 72; height: 32; radius: 16
+                                                            color: SystemControl.customDesktopMenuEnabled ? themeHub.accentB : "#E2E8F0"
+                                                            border.width: 2; border.color: "#1A1B2E"
+                                                            Text {
+                                                                anchors.centerIn: parent
+                                                                text: SystemControl.customDesktopMenuEnabled ? "ON" : "OFF"
+                                                                font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
+                                                            }
+                                                        }
+                                                    }
+                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.setCustomDesktopMenuEnabled(!SystemControl.customDesktopMenuEnabled) }
                                                 }
                                                 Rectangle {
                                                     width: parent.width; height: 50; radius: 16; color: "#E0F2FE"; border.width: 2.5; border.color: "#1A1B2E"
@@ -13180,11 +13250,26 @@ PanelWindow {
     }
 
     // =========================================================================
-    // Round 5 Modules (@qml-mods-5): SekaiOsd, VisualizerOverlay, WallpaperSelector
+    // Round 5 Modules (@qml-mods-5): lazy-loaded via shared helper so external presets skip PJSK overhead
     // =========================================================================
-    VisualizerOverlay {
-        themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen
+    function syncLazyLoader(ldr, wantActive, qmlName, initProps) {
+        if (wantActive && ldr.status === Loader.Null)
+            ldr.setSource(Qt.resolvedUrl(qmlName), initProps)
+        else if (!wantActive && ldr.status !== Loader.Null)
+            ldr.source = ""
+    }
+
+    Loader {
+        id: visualizerOverlayLoader
+        readonly property bool wantActive: VisualizerService.enabled
+        function sync() { dockWindow.syncLazyLoader(this, wantActive, "VisualizerOverlay.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen }) }
+        onWantActiveChanged: sync()
+        Component.onCompleted: sync()
+        onLoaded: {
+            if (!item) return
+            item.themeHub = Qt.binding(() => themeHub)
+            item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen)
+        }
     }
 
     Binding {
@@ -13200,11 +13285,19 @@ PanelWindow {
         fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.presetHandlesOsd
     }
 
-    ScreenRound {
-        themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen
-        scrW: themeHub.screenW
-        scrH: themeHub.screenH
+    Loader {
+        id: screenRoundLoader
+        readonly property bool wantActive: !dockWindow.externalPresetActive && themeHub.screenRoundEnabled && !topBarWindow.effectiveFullscreen
+        function sync() { dockWindow.syncLazyLoader(this, wantActive, "ScreenRound.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive, scrW: themeHub.screenW, scrH: themeHub.screenH }) }
+        onWantActiveChanged: sync()
+        Component.onCompleted: sync()
+        onLoaded: {
+            if (!item) return
+            item.themeHub = Qt.binding(() => themeHub)
+            item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive)
+            item.scrW = Qt.binding(() => themeHub.screenW)
+            item.scrH = Qt.binding(() => themeHub.screenH)
+        }
     }
 
     PowerTools {
@@ -13223,9 +13316,17 @@ PanelWindow {
         themeHub: themeHub
     }
 
-    DesktopImageWidgets {
-        themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
+    Loader {
+        id: desktopImageWidgetsLoader
+        readonly property bool wantActive: !dockWindow.externalPresetActive
+        function sync() { dockWindow.syncLazyLoader(this, wantActive, "DesktopImageWidgets.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive }) }
+        onWantActiveChanged: sync()
+        Component.onCompleted: sync()
+        onLoaded: {
+            if (!item) return
+            item.themeHub = Qt.binding(() => themeHub)
+            item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive)
+        }
     }
 
     BarExtraPopups {
@@ -13242,9 +13343,44 @@ PanelWindow {
         fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
     }
 
-    DesktopWidgets {
-        themeHub: themeHub
-        fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
+    Loader {
+        id: desktopWidgetsLoader
+        readonly property bool wantActive: !dockWindow.externalPresetActive
+        function sync() { dockWindow.syncLazyLoader(this, wantActive, "DesktopWidgets.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive }) }
+        onWantActiveChanged: sync()
+        Component.onCompleted: sync()
+        onLoaded: {
+            if (!item) return
+            item.themeHub = Qt.binding(() => themeHub)
+            item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive)
+        }
+    }
+
+    Loader {
+        id: slantedAltTabLoader
+        readonly property bool wantActive: !dockWindow.externalPresetActive || (!!externalPresetLoader.item && !dockWindow.presetHandlesAltTab)
+        function sync() { dockWindow.syncLazyLoader(this, wantActive, "SlantedAltTab.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen, suppressedByPreset: dockWindow.presetHandlesAltTab }) }
+        onWantActiveChanged: sync()
+        Component.onCompleted: sync()
+        onLoaded: {
+            if (!item) return
+            item.themeHub = Qt.binding(() => themeHub)
+            item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen)
+            item.suppressedByPreset = Qt.binding(() => dockWindow.presetHandlesAltTab)
+        }
+    }
+
+    Loader {
+        id: desktopContextMenuLoader
+        readonly property bool wantActive: !dockWindow.externalPresetActive || (!!externalPresetLoader.item && !dockWindow.presetHandlesDesktopMenu)
+        function sync() { dockWindow.syncLazyLoader(this, wantActive, "DesktopContextMenu.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen || dockWindow.presetHandlesDesktopMenu }) }
+        onWantActiveChanged: sync()
+        Component.onCompleted: sync()
+        onLoaded: {
+            if (!item) return
+            item.themeHub = Qt.binding(() => themeHub)
+            item.fullscreenActive = Qt.binding(() => topBarWindow.effectiveFullscreen || dockWindow.presetHandlesDesktopMenu)
+        }
     }
 
     Loader {

@@ -47,7 +47,7 @@ MediaService::MediaService(QObject* parent)
     m_cmdFile = QDir::tempPath() + QStringLiteral("/sekaidesk_media_cmd_%1.txt").arg(pid);
     m_artDir = QDir::tempPath() + QStringLiteral("/sekaidesk_art_%1").arg(pid);
     QDir().mkpath(m_artDir);
-    QTimer::singleShot(400, this, &MediaService::startWorker);
+    QTimer::singleShot(1800, this, &MediaService::startWorker);
 #endif
 }
 

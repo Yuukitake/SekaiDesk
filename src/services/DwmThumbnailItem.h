@@ -16,6 +16,7 @@ class DwmThumbnailItem : public QQuickItem {
     Q_PROPERTY(qulonglong sourceHwnd READ sourceHwnd WRITE setSourceHwnd NOTIFY sourceHwndChanged)
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(QSize sourceSize READ sourceSize NOTIFY sourceSizeChanged)
+    Q_PROPERTY(bool thumbUnavailable READ thumbUnavailable NOTIFY thumbUnavailableChanged)
 
 public:
     explicit DwmThumbnailItem(QQuickItem* parent = nullptr);
@@ -28,11 +29,13 @@ public:
     void setActive(bool active);
 
     QSize sourceSize() const { return m_sourceSize; }
+    bool thumbUnavailable() const { return m_thumbUnavailable; }
 
 signals:
     void sourceHwndChanged();
     void activeChanged();
     void sourceSizeChanged();
+    void thumbUnavailableChanged();
 
 protected:
     void itemChange(ItemChange change, const ItemChangeData& value) override;
@@ -49,10 +52,15 @@ private:
     qulonglong m_sourceHwnd = 0;
     bool m_active = true;
     QSize m_sourceSize;
+    bool m_thumbUnavailable = false;
 
 #ifdef Q_OS_WIN
     HTHUMBNAIL m_thumbId = nullptr;
     HWND m_registeredDest = nullptr;
     HWND m_registeredSrc = nullptr;
+    HTHUMBNAIL m_lastUpdatedThumb = nullptr;
+    RECT m_lastDestRect{};
+    BOOL m_lastVisible = FALSE;
+    bool m_hasLastProps = false;
 #endif
 };

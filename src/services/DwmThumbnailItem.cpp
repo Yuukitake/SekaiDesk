@@ -84,6 +84,7 @@ void DwmThumbnailItem::registerThumb()
 
     unregisterThumb();
 
+    bool unavailable = true;
     HTHUMBNAIL thumb = nullptr;
     if (SUCCEEDED(DwmRegisterThumbnail(dest, src, &thumb)) && thumb) {
         m_thumbId = thumb;
@@ -97,8 +98,14 @@ void DwmThumbnailItem::registerThumb()
                 m_sourceSize = nextSz;
                 emit sourceSizeChanged();
             }
+            if (nextSz.width() > 4 && nextSz.height() > 4)
+                unavailable = false;
         }
         updateProperties();
+    }
+    if (m_thumbUnavailable != unavailable) {
+        m_thumbUnavailable = unavailable;
+        emit thumbUnavailableChanged();
     }
 #endif
 }
@@ -111,6 +118,16 @@ void DwmThumbnailItem::unregisterThumb()
         m_thumbId = nullptr;
         m_registeredDest = nullptr;
         m_registeredSrc = nullptr;
+    }
+    m_lastUpdatedThumb = nullptr;
+    m_hasLastProps = false;
+    if (m_sourceSize.isValid()) {
+        m_sourceSize = QSize();
+        emit sourceSizeChanged();
+    }
+    if (m_thumbUnavailable) {
+        m_thumbUnavailable = false;
+        emit thumbUnavailableChanged();
     }
 #endif
 }
@@ -147,13 +164,25 @@ void DwmThumbnailItem::updateProperties()
         destRect.bottom = destRect.top + fitH;
     }
 
+    const BOOL vis = (m_active && isVisible()) ? TRUE : FALSE;
+    if (m_hasLastProps && m_lastUpdatedThumb == m_thumbId && m_lastVisible == vis
+        && m_lastDestRect.left == destRect.left && m_lastDestRect.top == destRect.top
+        && m_lastDestRect.right == destRect.right && m_lastDestRect.bottom == destRect.bottom) {
+        return;
+    }
+
     DWM_THUMBNAIL_PROPERTIES props = {};
     props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY;
     props.rcDestination = destRect;
-    props.fVisible = (m_active && isVisible()) ? TRUE : FALSE;
+    props.fVisible = vis;
     props.opacity = 255;
     props.fSourceClientAreaOnly = FALSE;
 
-    DwmUpdateThumbnailProperties(m_thumbId, &props);
+    if (SUCCEEDED(DwmUpdateThumbnailProperties(m_thumbId, &props))) {
+        m_lastUpdatedThumb = m_thumbId;
+        m_lastDestRect = destRect;
+        m_lastVisible = vis;
+        m_hasLastProps = true;
+    }
 #endif
 }

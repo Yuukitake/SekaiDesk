@@ -8,6 +8,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 class WindowTracker : public QObject {
     Q_OBJECT
@@ -43,15 +47,18 @@ class WindowTracker : public QObject {
     Q_PROPERTY(QString gpuSpec READ gpuSpec CONSTANT)
     Q_PROPERTY(QString osSpec READ osSpec CONSTANT)
     Q_PROPERTY(bool desktopOccluded READ desktopOccluded NOTIFY desktopOccludedChanged)
+    Q_PROPERTY(bool desktopIconsVisible READ desktopIconsVisible NOTIFY desktopIconsChanged)
     Q_PROPERTY(int virtualDesktopCount READ virtualDesktopCount NOTIFY virtualDesktopChanged)
     Q_PROPERTY(int currentVirtualDesktop READ currentVirtualDesktop NOTIFY virtualDesktopChanged)
 
 public:
     explicit WindowTracker(QObject* parent = nullptr);
+    ~WindowTracker() override;
 
     QVariantList runningApps() const { return m_runningApps; }
     bool dockOverlap() const { return m_dockOverlap; }
     bool desktopOccluded() const { return m_desktopOccluded; }
+    bool desktopIconsVisible() const;
     bool bottomEdgeHovered() const { return m_bottomEdgeHovered; }
     bool topOverlap() const { return m_topOverlap; }
     bool topEdgeHovered() const { return m_topEdgeHovered; }
@@ -87,8 +94,17 @@ public:
     Q_INVOKABLE bool activateOrToggle(const QString& target);
     Q_INVOKABLE QVariantList windowsForTarget(const QString& target) const;
     Q_INVOKABLE bool activateHwnd(qulonglong hwnd);
+    Q_INVOKABLE bool quickSwitchPrevious();
     Q_INVOKABLE bool minimizeHwnd(qulonglong hwnd);
     Q_INVOKABLE bool closeHwnd(qulonglong hwnd);
+    Q_INVOKABLE QVariantList altTabWindows(int maxCount = 14);
+    Q_INVOKABLE QString desktopPath() const;
+    Q_INVOKABLE bool openDesktopFolder() const;
+    Q_INVOKABLE bool refreshDesktop() const;
+    Q_INVOKABLE bool toggleDesktopIcons();
+    Q_INVOKABLE QString createDesktopFolder() const;
+    Q_INVOKABLE QString createDesktopTextFile() const;
+    Q_INVOKABLE bool createDesktopShortcut() const;
     Q_INVOKABLE bool openSpecialFolder(const QString& kind);
     Q_INVOKABLE QString resolveFolderPath(const QString& kindOrPath) const;
     Q_INVOKABLE QVariantList listFolderFiles(const QString& kindOrPath, int maxItems = 48) const;
@@ -106,6 +122,7 @@ public:
     int currentVirtualDesktop() const { return m_currentVirtualDesktop; }
     Q_INVOKABLE void switchVirtualDesktop(int index);
     Q_INVOKABLE void openTaskView();
+    void recordMruHwnd(quintptr hwnd);
 
 signals:
     void runningAppsChanged();
@@ -121,12 +138,36 @@ signals:
     void statsChanged();
     void lowBatteryAlert(int percent, bool critical);
     void desktopOccludedChanged();
+    void desktopIconsChanged();
     void virtualDesktopChanged();
 
 private:
+    struct StatsSnapshot {
+        int cpuUsage = 0;
+        int ramUsage = 0;
+        int cpuTemp = -1;
+        int gpuTemp = -1;
+        QString uptimeText;
+        double downloadBps = 0.0;
+        double uploadBps = 0.0;
+        bool hasBattery = false;
+        int batteryPercent = 100;
+        bool batteryCharging = false;
+        QString batteryTimeText;
+        QString ramDetailText;
+        bool appendHistory = false;
+        int virtualDesktopCount = 1;
+        int currentVirtualDesktop = 0;
+    };
+
     void pollEdgeAndOverlap();
     void updateSystemStats();
+    void startStatsThread();
+    void stopStatsThread();
+    void wakeStatsThread();
+    void applyStatsSnapshot(const StatsSnapshot& snap);
     void refreshVirtualDesktops();
+    bool activateHwndInternal(qulonglong hwnd, bool immediateRefresh);
     struct AppGroup {
         QString exePath;
         QString exeKey;
@@ -160,9 +201,6 @@ private:
     QString m_uptimeText = QStringLiteral("0m");
     double m_downloadBps = 0.0;
     double m_uploadBps = 0.0;
-    quint64 m_prevRxBytes = 0;
-    quint64 m_prevTxBytes = 0;
-    qint64 m_prevNetMs = 0;
     bool m_hasBattery = false;
     int m_batteryPercent = 100;
     bool m_batteryCharging = false;
@@ -172,22 +210,26 @@ private:
     QString m_ramDetailText;
     QVariantList m_cpuHistory;
     QVariantList m_ramHistory;
-    int m_historyTick = 0;
     QString m_machineName;
     QString m_userName;
     QString m_cpuSpec;
     QString m_ramSpec;
     QString m_gpuSpec;
     QString m_osSpec;
-    struct CpuSample {
-        quint64 idle = 0;
-        quint64 total = 0;
-    };
-    QVector<CpuSample> m_cpuSamples;
-    double m_cpuEma = -1.0;
-    int m_cpuTick = 0;
     QVariantList m_runningApps;
     QHash<QString, AppGroup> m_groups;
+    QList<quintptr> m_mruHwnds;
+    qulonglong m_pendingFgHwnd = 0;
+    qint64 m_pendingFgMs = 0;
+    QTimer m_postSwitchRefreshTimer;
+    void* m_fgHook = nullptr;
     int m_virtualDesktopCount = 1;
     int m_currentVirtualDesktop = 0;
+    std::thread m_statsThread;
+    std::mutex m_statsMutex;
+    std::condition_variable m_statsCv;
+    bool m_statsStop = false;
+    bool m_statsPaused = false;
+    bool m_statsWake = false;
+    std::atomic<bool> m_destroyed{false};
 };

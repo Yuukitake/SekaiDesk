@@ -19,6 +19,7 @@ qt_add_executable(SekaiDesk WIN32
     src/compat/QsIo.h          src/compat/QsIo.cpp
     src/core/SettingsStore.h   src/core/SettingsStore.cpp
     src/services/WinIconProvider.h src/services/WinIconProvider.cpp
+    src/services/WinPreviewProvider.h src/services/WinPreviewProvider.cpp
     src/services/AppLauncher.h     src/services/AppLauncher.cpp
     src/services/WindowTracker.h   src/services/WindowTracker.cpp
     src/services/DwmThumbnailItem.h src/services/DwmThumbnailItem.cpp
@@ -73,6 +74,8 @@ qt_add_resources(SekaiDesk "qml"
         qml/SekaiDotField.qml
         qml/SekaiSlant.qml
         qml/SekaiHubTile.qml
+        qml/SlantedAltTab.qml
+        qml/DesktopContextMenu.qml
         qml/ShelfMath.js
         qml/shaders/visualizer/aurora.frag.qsb
         qml/shaders/visualizer/dots.frag.qsb
@@ -181,22 +184,32 @@ qt_add_resources(SekaiDesk "qml"
         qml/icons/calculator-dark.svg
         qml/icons/camera-dark.svg
         qml/icons/check-read-dark.svg
+        qml/icons/checklist-light.svg
         qml/icons/clapperboard-play-dark.svg
         qml/icons/clipboard-add-dark.svg
         qml/icons/code-file-dark.svg
+        qml/icons/command-dark.svg
+        qml/icons/command-light.svg
+        qml/icons/copy-light.svg
         qml/icons/document-text-dark.svg
+        qml/icons/document-text-light.svg
         qml/icons/folder-2-dark.svg
+        qml/icons/folder-2-light.svg
         qml/icons/folder-open-dark.svg
         qml/icons/gallery-dark.svg
+        qml/icons/gallery-light.svg
         qml/icons/global-dark.svg
+        qml/icons/global-light.svg
         qml/icons/lock-dark.svg
         qml/icons/logout-dark.svg
         qml/icons/monitor-dark.svg
+        qml/icons/monitor-light.svg
         qml/icons/moon-sleep-dark.svg
         qml/icons/power-dark.svg
-        qml/icons/command-dark.svg
         qml/icons/restart-dark.svg
+        qml/icons/restart-light.svg
         qml/icons/rocket-dark.svg
+        qml/icons/rocket-light.svg
         qml/icons/smartphone-dark.svg
         qml/icons/snowflake-dark.svg
 )
