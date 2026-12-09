@@ -265,6 +265,7 @@ PanelWindow {
                     readonly property string pid: modelData.id || ""
                     readonly property bool isActive: ThemeStore.activePreset === pid
                     readonly property bool isInst: !!modelData.installed
+                    readonly property bool hasUpdate: !!modelData.updateAvailable
                     readonly property bool isBusy: ThemeStore.busyPresetId === pid
                     readonly property color colA: modelData.previewColorA || m3Root.colPrimaryContainer
                     readonly property color colB: modelData.previewColorB || m3Root.colPrimary
@@ -419,42 +420,49 @@ PanelWindow {
                                         width: (isInst && pid !== "pjsk") ? (parent.width - 46) : parent.width
                                         height: 38
                                         radius: 19
-                                        color: isActive
-                                               ? m3Root.colPrimaryContainer
-                                               : (actBtnMa.containsMouse ? m3Root.colPrimary : (isInst ? m3Root.colLayer0 : m3Root.colPrimary))
-                                        border.width: isActive ? 1 : 0
+                                        color: hasUpdate
+                                               ? (actBtnMa.containsMouse ? m3Root.colPrimary : m3Root.colPrimaryContainer)
+                                               : (isActive
+                                                   ? m3Root.colPrimaryContainer
+                                                   : (actBtnMa.containsMouse ? m3Root.colPrimary : (isInst ? m3Root.colLayer0 : m3Root.colPrimary)))
+                                        border.width: (isActive && !hasUpdate) ? 1 : 0
                                         border.color: m3Root.colPrimary
                                         scale: actBtnMa.pressed ? 0.96 : 1.0
                                         Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
                                         Text {
                                             anchors.centerIn: parent
-                                            text: isActive
-                                                  ? "✓ Currently Active"
-                                                  : (isInst ? "Apply Preset" : "Download Preset")
+                                            text: hasUpdate
+                                                  ? ("Update → v" + (modelData.version || ""))
+                                                  : (isActive
+                                                      ? "✓ Currently Active"
+                                                      : (isInst ? "Apply Preset" : "Download Preset"))
                                             font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
-                                            color: isActive
-                                                   ? m3Root.colPrimary
-                                                   : (actBtnMa.containsMouse || !isInst ? m3Root.colOnPrimary : m3Root.colOnLayer0)
+                                            color: hasUpdate
+                                                   ? (actBtnMa.containsMouse ? m3Root.colOnPrimary : m3Root.colPrimary)
+                                                   : (isActive
+                                                       ? m3Root.colPrimary
+                                                       : (actBtnMa.containsMouse || !isInst ? m3Root.colOnPrimary : m3Root.colOnLayer0))
                                         }
 
                                         MouseArea {
                                             id: actBtnMa
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: isActive ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                            cursorShape: (isActive && !hasUpdate) ? Qt.ArrowCursor : Qt.PointingHandCursor
                                             onClicked: {
-                                                if (isActive) return
+                                                if (isActive && !hasUpdate) return
                                                 const idToRun = pid
                                                 const installed = isInst
+                                                const doUpdate = hasUpdate
                                                 Qt.callLater(() => {
-                                                    if (installed) {
+                                                    if (!installed || doUpdate) {
+                                                        ThemeStore.installPreset(idToRun)
+                                                    } else {
                                                         m3Root.presetStoreClosedAt = Date.now()
                                                         m3Root.presetStoreOpen = false
                                                         if (m3Root.themeHub)
                                                             m3Root.themeHub.requestPresetSwitch(idToRun)
-                                                    } else {
-                                                        ThemeStore.installPreset(idToRun)
                                                     }
                                                 })
                                             }

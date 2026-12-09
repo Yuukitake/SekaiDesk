@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import SekaiDesk
 
@@ -8,8 +9,11 @@ PanelWindow {
 
     visible: m3Root.colorModalOpen
     readonly property bool showRotation: editScope === "widget" && m3Root.colorEditKey !== ""
+    readonly property bool showUserProfile: editScope === "widget" && m3Root.colorEditKey === "userCard"
     readonly property int targetW: 410
-    readonly property int targetH: showRotation ? 644 : 520
+    readonly property int idealH: (showRotation ? 644 : 520) + (showUserProfile ? 138 : 0)
+    readonly property int targetH: Math.min(idealH, Math.max(400, m3Root.sh - 64))
+    property bool pickingFile: false
     property bool draggingNow: false
     property double lastDragMs: 0
     property int savedX: -9999
@@ -77,6 +81,8 @@ PanelWindow {
         loadHslFromHex(curHex)
         if (!hexInput.activeFocus)
             hexInput.text = curHex
+        if (!nameInput.activeFocus)
+            nameInput.text = m3Root.userDisplayName
         curRot = showRotation ? m3Root.widgetRotation(m3Root.colorEditKey) : 0
         curLocked = showRotation ? m3Root.widgetLocked(m3Root.colorEditKey) : false
         curClickThrough = showRotation ? m3Root.widgetClickThrough(m3Root.colorEditKey) : false
@@ -131,7 +137,7 @@ PanelWindow {
         interval: 120
         repeat: false
         onTriggered: {
-            if (m3Root.colorModalOpen && !colorModalCard.activeFocus && !hexInput.activeFocus) {
+            if (m3Root.colorModalOpen && !colorModalCard.activeFocus && !hexInput.activeFocus && !nameInput.activeFocus) {
                 m3ColorWin.focusActivate()
                 colorModalCard.forceActiveFocus()
             }
@@ -161,7 +167,7 @@ PanelWindow {
         }
     }
     onWindowDeactivated: {
-        if (m3Root.colorModalOpen && !draggingNow) {
+        if (m3Root.colorModalOpen && !draggingNow && !pickingFile) {
             m3Root.colorModalClosedAt = Date.now()
             m3Root.colorModalOpen = false
         }
@@ -174,6 +180,10 @@ PanelWindow {
                 m3ColorWin.editScope = (m3Root.colorEditKey !== "" ? "widget" : "global")
                 m3ColorWin.loadFromConfig()
             }
+        }
+        function onUserDisplayNameChanged() {
+            if (m3Root.colorModalOpen && !nameInput.activeFocus)
+                nameInput.text = m3Root.userDisplayName
         }
         function onWidgetRotRevChanged() {
             if (m3Root.colorModalOpen && m3ColorWin.showRotation)
@@ -236,12 +246,14 @@ PanelWindow {
             m3Root.colorModalOpen = false
         }
 
-        Column {
-            anchors.fill: parent; anchors.margins: 18; spacing: m3ColorWin.showRotation ? 10 : 12
+        Item {
+            anchors.fill: parent; anchors.margins: 18
 
             // Header
             Item {
-                width: parent.width; height: 34
+                id: colorModalHeader
+                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                height: 34
                 MouseArea {
                     id: colorHeaderDragMa
                     anchors.left: parent.left
@@ -321,6 +333,188 @@ PanelWindow {
                         onClicked: {
                             m3Root.colorModalClosedAt = Date.now()
                             m3Root.colorModalOpen = false
+                        }
+                    }
+                }
+            }
+
+            Flickable {
+                id: colorBodyScroll
+                anchors.top: colorModalHeader.bottom; anchors.topMargin: m3ColorWin.showRotation ? 10 : 12
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.bottom: colorModalFooter.top; anchors.bottomMargin: m3ColorWin.showRotation ? 10 : 12
+                clip: true
+                contentWidth: width
+                contentHeight: colorBodyCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+
+                Column {
+                    id: colorBodyCol
+                    width: colorBodyScroll.width
+                    spacing: m3ColorWin.showRotation ? 10 : 12
+
+            // User Card Profile Card (Name & Avatar when editing userCard)
+            Rectangle {
+                visible: m3ColorWin.showUserProfile
+                width: parent.width; height: 126; radius: 16
+                color: m3Root.colLayer0
+                border.width: 1; border.color: m3Root.colLayer0Border
+
+                Row {
+                    anchors.fill: parent; anchors.margins: 12; spacing: 12
+
+                    Rectangle {
+                        width: 62; height: 62; radius: 31
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: m3Root.colPrimaryContainer
+                        border.width: 2; border.color: m3Root.colPrimary
+
+                        Text {
+                            visible: modalAvImg.status !== Image.Ready
+                            anchors.centerIn: parent
+                            text: (m3Root.userDisplayName || "U").charAt(0).toUpperCase()
+                            font.family: "Segoe UI"; font.pixelSize: 24; font.weight: Font.Bold
+                            color: m3Root.colOnPrimaryContainer
+                        }
+
+                        Rectangle {
+                            id: modalAvMask
+                            anchors.fill: parent; anchors.margins: 2; radius: 29
+                            visible: false; layer.enabled: true
+                        }
+
+                        Item {
+                            anchors.fill: parent; anchors.margins: 2
+                            visible: m3Root.userAvatarUrl !== "" && modalAvImg.status === Image.Ready
+                            layer.enabled: visible
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: modalAvMask
+                            }
+                            Image {
+                                id: modalAvImg
+                                anchors.fill: parent
+                                source: m3Root.userAvatarUrl
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true; cache: true; smooth: true
+                            }
+                        }
+
+                        MouseArea {
+                            id: modalAvMa
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                m3ColorWin.pickingFile = true
+                                const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                                m3ColorWin.pickingFile = false
+                                if (url !== "")
+                                    m3Root.setUserAvatar(url)
+                                m3ColorWin.focusActivate()
+                            }
+                        }
+                    }
+
+                    Column {
+                        width: parent.width - 74
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 7
+
+                        Item {
+                            width: parent.width; height: 18
+                            Text {
+                                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                text: "Profile Name & Avatar"
+                                font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
+                                color: m3Root.colOnLayer0
+                            }
+                            Text {
+                                visible: {
+                                    const _n = m3Root.userDisplayName
+                                    return ConfigStore.stringValue("widgets.profile.name", "") !== ""
+                                }
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                text: "Reset Name"
+                                font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
+                                color: m3Root.colPrimary
+                                MouseArea {
+                                    anchors.fill: parent; anchors.margins: -3; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        m3Root.setUserDisplayName("")
+                                        nameInput.text = m3Root.userDisplayName
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width; height: 34; radius: 11
+                            color: m3Root.colLayer1
+                            border.width: 1
+                            border.color: nameInput.activeFocus ? m3Root.colPrimary : m3Root.colLayer0Border
+
+                            TextInput {
+                                id: nameInput
+                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                verticalAlignment: TextInput.AlignVCenter
+                                font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
+                                color: m3Root.colOnLayer0
+                                maximumLength: 32
+                                selectByMouse: true
+                                onTextEdited: {
+                                    if (text.trim() !== "")
+                                        m3Root.setUserDisplayName(text)
+                                }
+                                onEditingFinished: {
+                                    if (text.trim() === "")
+                                        text = m3Root.userDisplayName
+                                    else
+                                        m3Root.setUserDisplayName(text)
+                                }
+                                onAccepted: colorModalCard.forceActiveFocus()
+                            }
+                        }
+
+                        Row {
+                            width: parent.width; height: 26; spacing: 6
+                            Rectangle {
+                                width: m3Root.userAvatarUrl !== "" ? (parent.width - 74) : parent.width
+                                height: 26; radius: 13
+                                color: pickModalAvMa.containsMouse ? m3Root.colPrimaryContainer : m3Root.colLayer2
+                                border.width: 1; border.color: m3Root.colLayer0Border
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: m3Root.userAvatarUrl !== "" ? "Change Avatar" : "Choose Avatar Image"
+                                    font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
+                                    color: m3Root.colOnLayer0
+                                }
+                                MouseArea {
+                                    id: pickModalAvMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        m3ColorWin.pickingFile = true
+                                        const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                                        m3ColorWin.pickingFile = false
+                                        if (url !== "")
+                                            m3Root.setUserAvatar(url)
+                                        m3ColorWin.focusActivate()
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                visible: m3Root.userAvatarUrl !== ""
+                                width: 68; height: 26; radius: 13
+                                color: clrModalAvMa.containsMouse ? m3Root.colPrimaryContainer : m3Root.colLayer2
+                                border.width: 1; border.color: m3Root.colLayer0Border
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Clear"
+                                    font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
+                                    color: m3Root.colOnLayer1
+                                }
+                                MouseArea {
+                                    id: clrModalAvMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: m3Root.setUserAvatar("")
+                                }
+                            }
                         }
                     }
                 }
@@ -804,10 +998,14 @@ PanelWindow {
                     }
                 }
             }
+                }
+            }
 
             // Footer action pills
             Item {
-                width: parent.width; height: 36
+                id: colorModalFooter
+                anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                height: 36
                 Rectangle {
                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                     width: 146; height: 34; radius: 17
@@ -837,6 +1035,8 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                         onClicked: {
+                            if (m3ColorWin.showUserProfile && nameInput.text.trim() !== "")
+                                m3Root.setUserDisplayName(nameInput.text)
                             m3Root.colorModalClosedAt = Date.now()
                             m3Root.colorModalOpen = false
                         }

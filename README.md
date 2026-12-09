@@ -8,15 +8,14 @@ Presets completely replace the desktop shell layout (Top Bar, Dock, Desktop Widg
 
 | ID | Name | Version | License |
 | --- | --- | --- | --- |
-| `material-you` | **Material You (End-4)** | `2.1.0` | GPL-3.0 |
+| `material-you` | **Material You (End-4)** | `2.2.0` | GPL-3.0 |
 
-## Material You `v2.1.0` Highlights
+## Material You `v2.2.0` Highlights
 
-- **Universal Live Wallpaper Color Sync** — Extracts dynamic palettes automatically from **Wallpaper Engine**, **Lively**, Windows DWM accents, and static wallpapers.
-- **Rotatable Widgets + Rainmeter Controls** — Rotate any desktop widget (`-180°..+180°`) with tight scanline hitboxes, continuous corner scaling, **Lock Position**, and **Click-Through** (`WS_EX_TRANSPARENT`).
-- **Contrast-Aware Clocks** — Mond Clock & ModularClocks automatically adapt ink luminance between light/yellow and dark wallpapers.
-- **Bundled Alacritty Terminal & WT Sync** — Quick-launch button right on all 4 Bar/Dock layouts + live terminal color scheme updates.
-- **Edge-Aware Control Center** — Slides smoothly from the edge hosting your bar, with confirmed Quit prompt, Audio Mixer, Multi-Monitor Brightness, and Notification tabs.
+- **M3 Slanted `Alt+Tab` Switcher** — Expressive slanted cards with live DWM window previews (`SekaiDesk v0.4.0+`, safely gated on older builds) and clean keyboard navigation.
+- **M3 Desktop Right-Click Menu & Settings Toggles** — Custom desktop context menu (`Shift + Right-Click` for native Windows menu) + direct toggles inside M3 Quick Settings.
+- **Editable User Card (Avatar, Display Name & Accent)** — Double-click or edit directly inside the Widget Style modal, with crisp rounded masking and zero `@hostname` clutter.
+- **Preset Store In-Place Updates** — `M3PresetStoreModal` now surfaces `Update → vX.Y.Z` buttons cleanly right inside Material You alongside **Universal Live Wallpaper Sync**, rotatable widgets, bundled **Alacritty** sync, and **Edge-Aware Control Center**.
 
 ## Previews
 

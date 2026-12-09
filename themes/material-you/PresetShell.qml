@@ -20,11 +20,13 @@ Item {
     property string presetDirUrl: ""
     property bool quickPanelOpen: false
 
-    // Tell SekaiDesk shell this preset owns QuickPanel, Launcher, OSD & Notifications
+    // Tell SekaiDesk shell this preset owns QuickPanel, Launcher, OSD, Notifications, AltTab & DesktopMenu
     readonly property bool handlesQuickPanel: true
     readonly property bool handlesLauncher: true
     readonly property bool handlesOsd: true
     readonly property bool handlesNotifications: true
+    readonly property bool handlesAltTab: typeof SystemControl.customAltTabEnabled !== "undefined"
+    readonly property bool handlesDesktopMenu: typeof SystemControl.customDesktopMenuEnabled !== "undefined"
 
     signal requestQuickPanel()
     signal requestLauncher()
@@ -89,6 +91,51 @@ Item {
     property int widgetResetGen: 0
     property int widgetVisGen: 0
     property bool widgetEditMode: false
+    property string userAvatarUrl: ConfigStore.stringValue("widgets.profile.avatar", "")
+    property string userDisplayName: {
+        const saved = ConfigStore.stringValue("widgets.profile.name", "")
+        if (saved !== "")
+            return saved
+        if (themeHub && themeHub.profileName && themeHub.profileName !== "Yozora")
+            return themeHub.profileName
+        return WindowTracker.userName || "User"
+    }
+
+    function setUserAvatar(url) {
+        const u = String(url || "")
+        userAvatarUrl = u
+        ConfigStore.set("widgets.profile.avatar", u)
+        if (themeHub && typeof themeHub.setProfileAvatar === "function")
+            themeHub.setProfileAvatar(u)
+    }
+
+    function setUserDisplayName(name) {
+        const trimmed = String(name || "").trim()
+        ConfigStore.set("widgets.profile.name", trimmed)
+        userDisplayName = trimmed !== "" ? trimmed : (WindowTracker.userName || "User")
+        if (themeHub && trimmed !== "" && typeof themeHub.saveProfile === "function") {
+            const st = (typeof themeHub.profileStatus === "string" && themeHub.profileStatus !== "") ? themeHub.profileStatus : "Wonderhoy Desktop Shell"
+            themeHub.saveProfile(trimmed, st)
+        } else if (themeHub && trimmed === "" && themeHub.profileName !== undefined) {
+            themeHub.profileName = "Yozora"
+        }
+    }
+
+    Connections {
+        target: m3Root.themeHub
+        ignoreUnknownSignals: true
+        function onProfileAvatarUrlChanged() {
+            if (m3Root.themeHub && m3Root.themeHub.profileAvatarUrl !== undefined)
+                m3Root.userAvatarUrl = String(m3Root.themeHub.profileAvatarUrl || "")
+        }
+        function onProfileNameChanged() {
+            const saved = ConfigStore.stringValue("widgets.profile.name", "")
+            if (saved !== "")
+                m3Root.userDisplayName = saved
+            else
+                m3Root.userDisplayName = WindowTracker.userName || "User"
+        }
+    }
 
     // Configurable World Clock Cities (persisted in ConfigStore)
     property int worldClockEditSlot: 0
@@ -461,7 +508,7 @@ Item {
         id: m3SymbolsFont
         source: m3Root.presetDirUrl !== "" ? (m3Root.presetDirUrl + "assets/MaterialSymbolsLite.ttf") : ""
     }
-    readonly property string iconFontName: m3SymbolsFont.status === FontLoader.Ready ? m3SymbolsFont.name : "Segoe Fluent Icons"
+    readonly property string iconFontName: m3SymbolsFont.status === FontLoader.Ready ? m3SymbolsFont.name : "Segoe UI Emoji"
     readonly property bool hasSymbols: m3SymbolsFont.status === FontLoader.Ready
 
     // =========================================================================
@@ -715,8 +762,14 @@ Item {
         const _t = widgetResetGen
         return ConfigStore.boolValue("m3.corners.enabled", true)
     }
+    readonly property bool showPinButton: {
+        const _r = prefsRev
+        const _t = widgetResetGen
+        return ConfigStore.boolValue("m3.bar.showPinButton", false)
+    }
     function setMediaAutoHide(v) { ConfigStore.set("m3.media.autoHide", !!v); prefsRev += 1 }
     function setCornersEnabled(v) { ConfigStore.set("m3.corners.enabled", !!v); prefsRev += 1 }
+    function setShowPinButton(v) { ConfigStore.set("m3.bar.showPinButton", !!v); prefsRev += 1 }
 
     // Live DWM Window Preview Preferences (both default OFF) & State
     readonly property bool previewStandalone: {
@@ -2175,6 +2228,7 @@ Item {
                     }
 
                     Rectangle {
+                        visible: m3Root.showPinButton
                         width: 30; height: 30; radius: 15; anchors.verticalCenter: parent.verticalCenter
                         color: m3UniHPinMa.containsMouse ? m3Root.colPrimary : (!m3Root.barAutoHide ? m3Root.colPrimaryContainer : m3Root.colSurfaceVariant)
                         Text {
@@ -2516,6 +2570,7 @@ Item {
                     }
 
                     Rectangle {
+                        visible: m3Root.showPinButton
                         width: 30; height: 30; radius: 15; anchors.horizontalCenter: parent.horizontalCenter
                         color: m3UniVPinMa.containsMouse ? m3Root.colPrimary : (!m3Root.barAutoHide ? m3Root.colPrimaryContainer : m3Root.colSurfaceVariant)
                         Text {
@@ -2881,13 +2936,89 @@ Item {
             Row {
                 x: 24; y: 18; width: 228; spacing: 12
                 Rectangle {
-                    width: 64; height: 64; radius: 32; color: wUserCard.pal.layer0; border.width: 2; border.color: wUserCard.pal.primary; clip: true
-                    Image { anchors.fill: parent; anchors.margins: 2; source: "qrc:/qml/icons/author-pfp.png"; fillMode: Image.PreserveAspectCrop; smooth: true }
+                    id: ucAvBox
+                    width: 64; height: 64; radius: 32; color: wUserCard.pal.primaryContainer; border.width: 2; border.color: wUserCard.pal.primary
+
+                    Text {
+                        visible: ucAvImg.status !== Image.Ready
+                        anchors.centerIn: parent
+                        text: (m3Root.userDisplayName || "U").charAt(0).toUpperCase()
+                        font.family: "Segoe UI"
+                        font.pixelSize: 26
+                        font.weight: Font.Bold
+                        color: wUserCard.pal.onPrimaryContainer
+                    }
+
+                    Rectangle {
+                        id: ucAvMask
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        radius: 30
+                        visible: false
+                        layer.enabled: true
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        visible: m3Root.userAvatarUrl !== "" && ucAvImg.status === Image.Ready
+                        layer.enabled: visible
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: ucAvMask
+                        }
+                        Image {
+                            id: ucAvImg
+                            anchors.fill: parent
+                            source: m3Root.userAvatarUrl
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
+                            smooth: true
+                        }
+                    }
+
+                    MouseArea {
+                        id: ucAvMa
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onDoubleClicked: Qt.callLater(() => {
+                            const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                            if (url !== "")
+                                m3Root.setUserAvatar(url)
+                        })
+                    }
                 }
                 Column {
-                    anchors.top: parent.top; anchors.topMargin: 8; width: 152; spacing: 1
-                    Text { width: parent.width; elide: Text.ElideRight; text: (WindowTracker.userName || "User") + "@" + (WindowTracker.machineName || "PC"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: "#FFFFFF" }
+                    anchors.top: parent.top; anchors.topMargin: 10
+                    width: (wUserCard.isHovered && !m3Root.widgetEditMode) ? 124 : 152
+                    spacing: 2
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onDoubleTapped: Qt.callLater(() => m3Root.openWidgetColorEditor("userCard", "User Card"))
+                    }
+                    Text { width: parent.width; elide: Text.ElideRight; text: m3Root.userDisplayName || "User"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold; color: "#FFFFFF" }
                     Text { width: parent.width; elide: Text.ElideRight; text: "Up • " + (WindowTracker.uptimeText || "0m"); font.family: "Segoe UI"; font.pixelSize: 11; color: wUserCard.pal.onLayer1 }
+                }
+            }
+
+            Rectangle {
+                visible: wUserCard.isHovered && !m3Root.widgetEditMode
+                anchors.top: parent.top; anchors.right: parent.right
+                anchors.topMargin: 12; anchors.rightMargin: 12
+                width: 26; height: 26; radius: 13
+                color: ucEditMa.containsMouse ? wUserCard.pal.primary : wUserCard.pal.layer0
+                border.width: 1; border.color: wUserCard.pal.primary
+                Text {
+                    anchors.centerIn: parent
+                    font.family: m3Root.iconFontName; font.pixelSize: 14
+                    text: m3Root.hasSymbols ? "edit" : "✎"
+                    color: ucEditMa.containsMouse ? wUserCard.pal.onPrimary : wUserCard.pal.primary
+                }
+                MouseArea {
+                    id: ucEditMa
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: Qt.callLater(() => m3Root.openWidgetColorEditor("userCard", "User Card"))
                 }
             }
         }
@@ -3362,8 +3493,8 @@ Item {
         readonly property int appCount: (m3Root.m3DockApps || []).length
         readonly property int appsAxisExtent: Math.max(slotW, appCount * slotW)
         readonly property int pillMainExtent: isVert
-            ? Math.max(240, Math.min(m3Root.sh - 48, appsAxisExtent + 142))
-            : Math.max(260, Math.min(m3Root.sw - 48, appsAxisExtent + 142))
+            ? Math.max(240, Math.min(m3Root.sh - 48, appsAxisExtent + (m3Root.showPinButton ? 142 : 82)))
+            : Math.max(260, Math.min(m3Root.sw - 48, appsAxisExtent + (m3Root.showPinButton ? 142 : 82)))
         readonly property int pillW: isVert ? 64 : pillMainExtent
         readonly property int pillH: isVert ? pillMainExtent : 64
         readonly property int targetW: isVert ? 104 : (pillW + 24)
@@ -3480,6 +3611,7 @@ Item {
                     // Pin Auto-Hide Toggle
                     Rectangle {
                         id: m3DockPinBtn
+                        visible: m3Root.showPinButton
                         width: 44; height: 44; radius: 22
                         color: m3DockPinMa.containsMouse ? m3Root.colPrimary : (m3Root.dockPinned ? m3Root.colPrimaryContainer : m3Root.colLayer1)
                         Text {
@@ -3501,6 +3633,7 @@ Item {
 
                     Item {
                         id: m3DockDiv1
+                        visible: m3Root.showPinButton
                         width: m3DockWin.isVert ? 44 : 1
                         height: m3DockWin.isVert ? 1 : 44
                         Rectangle {
@@ -3921,13 +4054,10 @@ Item {
                                             if (act === "wallpaper") { m3Root.toggleWallpaperPicker() }
                                             else if (act === "widgets") m3Root.sidebarSubView = "widgets"
                                             else if (act === "quit") m3SidebarWin.sbQuitConfirmOpen = !m3SidebarWin.sbQuitConfirmOpen
-                                            else if (act === "settings" && m3Root.themeHub) {
+                                            else if (act === "settings") {
                                                 m3Root.sidebarClosedAt = Date.now()
                                                 m3Root.sidebarOpen = false
-                                                m3Root.themeHub.landscapeContent = "settings"
-                                                m3Root.themeHub.settingsSection = "presets"
-                                                m3Root.themeHub.settingsOpen = true
-                                                ThemeStore.refreshCatalog()
+                                                m3Root.toggleSettingsModal()
                                             }
                                         })
                                     }
@@ -4893,10 +5023,51 @@ Item {
                             Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 20; text: m3Root.hasSymbols ? wMgrCard.modelData.ic : wMgrCard.modelData.fb; color: wMgrCard.shown ? m3Root.colPrimary : m3Root.colOnLayer1 }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: wMgrCard.shown ? Math.max(80, parent.width - 148) : Math.max(80, parent.width - 78)
+                                width: {
+                                    const extra = wMgrCard.modelData.key === "userCard" ? (m3Root.userAvatarUrl !== "" ? 72 : 36) : 0
+                                    return Math.max(60, (wMgrCard.shown ? parent.width - 148 : parent.width - 78) - extra)
+                                }
                                 spacing: 1
                                 Text { width: parent.width; elide: Text.ElideRight; text: wMgrCard.modelData.name; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                                 Text { width: parent.width; elide: Text.ElideRight; text: wMgrCard.modelData.sub; font.family: "Segoe UI"; font.pixelSize: 10; color: m3Root.colOnLayer1 }
+                            }
+                            Rectangle {
+                                visible: wMgrCard.modelData.key === "userCard"
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 28; height: 28; radius: 14
+                                color: m3Root.userAvatarUrl !== "" ? m3Root.colPrimary : m3Root.colLayer0
+                                border.width: 1; border.color: m3Root.userAvatarUrl !== "" ? m3Root.colPrimary : m3Root.colLayer0Border
+                                Text {
+                                    anchors.centerIn: parent
+                                    font.family: m3Root.iconFontName; font.pixelSize: 14
+                                    text: m3Root.hasSymbols ? "photo_camera" : "🖼"
+                                    color: m3Root.userAvatarUrl !== "" ? m3Root.colOnPrimary : m3Root.colOnLayer1
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: Qt.callLater(() => {
+                                        const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                                        if (url !== "")
+                                            m3Root.setUserAvatar(url)
+                                    })
+                                }
+                            }
+                            Rectangle {
+                                visible: wMgrCard.modelData.key === "userCard" && m3Root.userAvatarUrl !== ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 28; height: 28; radius: 14
+                                color: m3Root.colLayer0
+                                border.width: 1; border.color: m3Root.colLayer0Border
+                                Text {
+                                    anchors.centerIn: parent
+                                    font.family: m3Root.iconFontName; font.pixelSize: 14
+                                    text: m3Root.hasSymbols ? "close" : "×"
+                                    color: m3Root.colOnLayer1
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: Qt.callLater(() => m3Root.setUserAvatar(""))
+                                }
                             }
                             Rectangle {
                                 visible: wMgrCard.shown
@@ -5849,4 +6020,6 @@ Item {
     M3OsdPopup { m3Root: shellRef }
     M3NotifPopup { m3Root: shellRef }
     M3ScreenCorners { m3Root: shellRef }
+    Loader { active: m3Root.handlesAltTab; sourceComponent: Component { M3SlantedAltTab { m3Root: shellRef } } }
+    Loader { active: m3Root.handlesDesktopMenu; sourceComponent: Component { M3DesktopMenuPopup { m3Root: shellRef } } }
 }

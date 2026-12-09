@@ -10,6 +10,7 @@ PanelWindow {
     property string osdKind: "volume"
     property int osdValue: 0
     property bool osdMuted: false
+    property string osdCustomText: ""
 
     readonly property int targetW: 268
     readonly property int targetH: 56
@@ -39,9 +40,21 @@ PanelWindow {
     Connections {
         target: AudioService
         function onOsdRequested(kind, value, muted) {
+            m3OsdWin.osdCustomText = ""
             m3OsdWin.osdKind = kind || "volume"
             m3OsdWin.osdValue = Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
             m3OsdWin.osdMuted = !!muted
+            m3OsdWin.osdVisible = true
+            osdHideTimer.restart()
+        }
+    }
+    Connections {
+        target: RamCleanerService
+        function onDeepCleanCompleted(freedMb, summary) {
+            m3OsdWin.osdKind = "ram"
+            m3OsdWin.osdMuted = false
+            m3OsdWin.osdValue = freedMb > 0 ? Math.max(15, Math.min(100, Math.round(freedMb / 16))) : 100
+            m3OsdWin.osdCustomText = freedMb > 0 ? ("+" + freedMb + " MB") : "Trimmed"
             m3OsdWin.osdVisible = true
             osdHideTimer.restart()
         }
@@ -65,7 +78,9 @@ PanelWindow {
                     font.family: m3Root.iconFontName; font.pixelSize: 18
                     text: {
                         if (!m3Root.hasSymbols)
-                            return m3OsdWin.osdKind === "mic" ? "🎙" : (m3OsdWin.osdKind === "brightness" ? "☀" : "🔊")
+                            return m3OsdWin.osdKind === "ram" ? "⚡" : (m3OsdWin.osdKind === "mic" ? "🎙" : (m3OsdWin.osdKind === "brightness" ? "☀" : "🔊"))
+                        if (m3OsdWin.osdKind === "ram")
+                            return "bolt"
                         if (m3OsdWin.osdKind === "mic")
                             return m3OsdWin.osdMuted ? "mic_off" : "mic"
                         if (m3OsdWin.osdKind === "brightness")
@@ -77,7 +92,7 @@ PanelWindow {
             }
 
             Rectangle {
-                width: parent.width - 84
+                width: parent.width - (m3OsdWin.osdKind === "ram" ? 114 : 84)
                 height: 10; radius: 5
                 anchors.verticalCenter: parent.verticalCenter
                 color: m3Root.colSurfaceVariant
@@ -91,9 +106,9 @@ PanelWindow {
             }
 
             Text {
-                width: 30; horizontalAlignment: Text.AlignRight
+                width: m3OsdWin.osdKind === "ram" ? 60 : 30; horizontalAlignment: Text.AlignRight
                 anchors.verticalCenter: parent.verticalCenter
-                text: m3OsdWin.osdMuted ? "Mute" : (m3OsdWin.osdValue + "%")
+                text: m3OsdWin.osdKind === "ram" ? m3OsdWin.osdCustomText : (m3OsdWin.osdMuted ? "Mute" : (m3OsdWin.osdValue + "%"))
                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                 color: m3Root.colOnLayer0
             }
