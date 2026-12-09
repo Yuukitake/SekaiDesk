@@ -191,7 +191,7 @@ int main(int argc, char* argv[])
     app.setOrganizationName(QStringLiteral("SekaiDesk"));
     app.setApplicationName(QStringLiteral("SekaiDesk"));
 #ifndef SEKAIDESK_VERSION
-#define SEKAIDESK_VERSION "0.3.0"
+#define SEKAIDESK_VERSION "0.4.0"
 #endif
     app.setApplicationDisplayName(QStringLiteral("SekaiDesk"));
     app.setApplicationVersion(QStringLiteral(SEKAIDESK_VERSION));

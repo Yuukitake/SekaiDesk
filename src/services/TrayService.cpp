@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #ifndef NIF_MESSAGE
@@ -73,7 +74,7 @@
 
 namespace {
 
-constexpr qint64 kBroadcastCooldownMs = 8000;
+constexpr qint64 kBroadcastCooldownMs = 4000;
 constexpr size_t kMaxPipeMessageBytes = 1024U * 1024U;
 
 bool sendMessageTimeoutSafe(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
@@ -86,6 +87,72 @@ bool sendMessageTimeoutSafe(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         *outResult = res;
     return ok != 0;
 }
+
+// Allow Medium-IL Explorer.exe (0x2000) to open SekaiDesk's tray pipe and watchdog
+// mutex even when SekaiDesk runs elevated (0x3000 via highestAvailable manifest).
+struct ScopedMediumSecurity {
+    SECURITY_ATTRIBUTES sa{};
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    bool valid = false;
+
+    ScopedMediumSecurity() noexcept
+    {
+        HMODULE adv = GetModuleHandleW(L"advapi32.dll");
+        if (!adv)
+            adv = LoadLibraryW(L"advapi32.dll");
+        if (!adv)
+            return;
+
+        using FnConvertSddl = BOOL(WINAPI*)(LPCWSTR, DWORD, PSECURITY_DESCRIPTOR*, PULONG);
+        using FnConvertSidStr = BOOL(WINAPI*)(PSID, LPWSTR*);
+        auto fnSddl = reinterpret_cast<FnConvertSddl>(
+            GetProcAddress(adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW"));
+        auto fnSidStr = reinterpret_cast<FnConvertSidStr>(
+            GetProcAddress(adv, "ConvertSidToStringSidW"));
+        if (!fnSddl)
+            return;
+
+        std::wstring userSid = L"IU";
+        if (fnSidStr) {
+            HANDLE hTok = nullptr;
+            if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hTok) && hTok) {
+                DWORD needed = 0;
+                GetTokenInformation(hTok, TokenUser, nullptr, 0, &needed);
+                if (needed > 0) {
+                    std::vector<BYTE> buf(needed);
+                    if (GetTokenInformation(hTok, TokenUser, buf.data(), needed, &needed)) {
+                        auto* tu = reinterpret_cast<TOKEN_USER*>(buf.data());
+                        LPWSTR sidStr = nullptr;
+                        if (tu && tu->User.Sid && fnSidStr(tu->User.Sid, &sidStr) && sidStr) {
+                            userSid = sidStr;
+                            LocalFree(sidStr);
+                        }
+                    }
+                }
+                CloseHandle(hTok);
+            }
+        }
+
+        const std::wstring sddl =
+            L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" + userSid + L")S:(ML;;NW;;;ME)";
+        if (fnSddl(sddl.c_str(), 1 /*SDDL_REVISION_1*/, &sd, nullptr) && sd) {
+            sa.nLength = sizeof(sa);
+            sa.lpSecurityDescriptor = sd;
+            sa.bInheritHandle = FALSE;
+            valid = true;
+        }
+    }
+
+    ~ScopedMediumSecurity()
+    {
+        if (sd) {
+            LocalFree(sd);
+            sd = nullptr;
+        }
+    }
+
+    SECURITY_ATTRIBUTES* ptr() noexcept { return valid ? &sa : nullptr; }
+};
 
 static_assert(sizeof(SekaiPipeHeader) == 4, "SekaiPipeHeader wire size mismatch");
 static_assert(sizeof(SekaiPipeCopyDataMsg) == 28, "SekaiPipeCopyDataMsg wire size mismatch");
@@ -486,7 +553,8 @@ void TrayService::beginCapture()
         return;
     }
 
-    m_hWatchdogMutex = CreateMutexW(nullptr, TRUE, SEKAI_TRAY_WATCHDOG_MUTEX);
+    ScopedMediumSecurity medSec;
+    m_hWatchdogMutex = CreateMutexW(medSec.ptr(), TRUE, SEKAI_TRAY_WATCHDOG_MUTEX);
     if (m_hWatchdogMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         WaitForSingleObject(m_hWatchdogMutex, 3000);
     } else if (!m_hWatchdogMutex) {
@@ -501,6 +569,7 @@ void TrayService::beginCapture()
 
 void TrayService::pipeThreadMain()
 {
+    ScopedMediumSecurity medSec;
     HANDLE pipe = CreateNamedPipeW(
         SEKAI_TRAY_PIPE_NAME,
         PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED,
@@ -509,7 +578,7 @@ void TrayService::pipeThreadMain()
         SEKAI_TRAY_PIPE_BUFFER_SIZE,
         SEKAI_TRAY_PIPE_BUFFER_SIZE,
         0,
-        nullptr);
+        medSec.ptr());
     if (pipe == INVALID_HANDLE_VALUE) {
         qWarning("TrayService: CreateNamedPipeW failed (err=%lu)", GetLastError());
         return;
@@ -558,7 +627,9 @@ void TrayService::pipeThreadMain()
     };
 
     bool missingDllWarned = false;
+    bool staleDllWarned = false;
     DWORD lastExplorerPid = 0;
+    int hookAttempt = 0;
     QByteArray chunk(static_cast<int>(SEKAI_TRAY_PIPE_BUFFER_SIZE), Qt::Uninitialized);
     QByteArray packet;
 
@@ -578,13 +649,8 @@ void TrayService::pipeThreadMain()
         HWND trayHwnd = findRealExplorerTrayWnd();
         DWORD explorerPid = 0;
         DWORD explorerTid = trayHwnd ? GetWindowThreadProcessId(trayHwnd, &explorerPid) : 0;
-        if (!trayHwnd || explorerPid == 0 || explorerTid == 0) {
+        if (!trayHwnd || !IsWindow(trayHwnd) || explorerPid == 0 || explorerTid == 0) {
             waitStop(1000);
-            continue;
-        }
-
-        if (!FindWindowExW(trayHwnd, nullptr, L"TrayNotifyWnd", nullptr)) {
-            waitStop(500);
             continue;
         }
 
@@ -595,8 +661,7 @@ void TrayService::pipeThreadMain()
             if (m_paused.load(std::memory_order_acquire))
                 continue;
             trayHwnd = findRealExplorerTrayWnd();
-            if (!trayHwnd || !IsWindow(trayHwnd) ||
-                !FindWindowExW(trayHwnd, nullptr, L"TrayNotifyWnd", nullptr)) {
+            if (!trayHwnd || !IsWindow(trayHwnd)) {
                 continue;
             }
             explorerPid = 0;
@@ -615,37 +680,70 @@ void TrayService::pipeThreadMain()
             break;
         }
 
-        // If a previous instance's hook DLL is still detaching from Explorer, wait up to 2s.
+        // If a previous instance's hook DLL is still detaching from Explorer on initial boot, wait briefly.
         bool alreadyLoaded = isDllLoaded(explorerPid, L"SekaiTrayHook.dll");
-        for (int waitIdx = 0;
-             alreadyLoaded && waitIdx < 20 && !m_stopping.load(std::memory_order_acquire);
-             ++waitIdx) {
-            waitStop(100);
-            alreadyLoaded = isDllLoaded(explorerPid, L"SekaiTrayHook.dll");
+        if (hookAttempt == 0 && alreadyLoaded) {
+            for (int waitIdx = 0;
+                 alreadyLoaded && waitIdx < 15 && !m_stopping.load(std::memory_order_acquire);
+                 ++waitIdx) {
+                waitStop(100);
+                alreadyLoaded = isDllLoaded(explorerPid, L"SekaiTrayHook.dll");
+            }
         }
         if (m_stopping.load(std::memory_order_acquire))
             break;
         if (m_paused.load(std::memory_order_acquire))
             continue;
 
-        if (!alreadyLoaded) {
+        if (alreadyLoaded && !staleDllWarned) {
+            qWarning("TrayService: SekaiTrayHook.dll already loaded in Explorer (pid=%lu); ensuring hook triggers",
+                     explorerPid);
+            staleDllWarned = true;
+        }
+
+        // Start with WH_CALLWNDPROC (synchronous via SendMessageTimeoutW) or alternate with WH_GETMESSAGE;
+        // always install the Windows hook even when the DLL stayed mapped in Explorer from an earlier pass.
+        const bool useCallWndFallback = (hookAttempt % 2) == 0;
+        {
             HMODULE hDll = LoadLibraryW(dllPathW);
             if (!hDll) {
                 qWarning("TrayService: LoadLibraryW(SekaiTrayHook.dll) failed (err=%lu)", GetLastError());
                 waitStop(2000);
                 continue;
             }
-            auto hookProc = reinterpret_cast<HOOKPROC>(GetProcAddress(hDll, "GetMsgProc"));
+
+            int hookId = useCallWndFallback ? WH_CALLWNDPROC : WH_GETMESSAGE;
+            const char* procName = useCallWndFallback ? "CallWndProc" : "GetMsgProc";
+            auto hookProc = reinterpret_cast<HOOKPROC>(GetProcAddress(hDll, procName));
+            if (!hookProc && useCallWndFallback) {
+                hookId = WH_GETMESSAGE;
+                procName = "GetMsgProc";
+                hookProc = reinterpret_cast<HOOKPROC>(GetProcAddress(hDll, procName));
+            }
             if (!hookProc) {
-                qWarning("TrayService: GetMsgProc export missing in SekaiTrayHook.dll");
+                qWarning("TrayService: %s export missing in SekaiTrayHook.dll", procName);
                 FreeLibrary(hDll);
                 break;
             }
 
-            HHOOK hHook = SetWindowsHookExW(WH_GETMESSAGE, hookProc, hDll, explorerTid);
+            HHOOK hHook = SetWindowsHookExW(hookId, hookProc, hDll, explorerTid);
+            if (!hHook && hookId == WH_CALLWNDPROC) {
+                if (auto altProc = reinterpret_cast<HOOKPROC>(GetProcAddress(hDll, "GetMsgProc"))) {
+                    hookId = WH_GETMESSAGE;
+                    procName = "GetMsgProc";
+                    hHook = SetWindowsHookExW(hookId, altProc, hDll, explorerTid);
+                }
+            } else if (!hHook && hookId == WH_GETMESSAGE) {
+                if (auto altProc = reinterpret_cast<HOOKPROC>(GetProcAddress(hDll, "CallWndProc"))) {
+                    hookId = WH_CALLWNDPROC;
+                    procName = "CallWndProc";
+                    hHook = SetWindowsHookExW(hookId, altProc, hDll, explorerTid);
+                }
+            }
             if (!hHook) {
-                qWarning("TrayService: SetWindowsHookExW failed (err=%lu)", GetLastError());
+                qWarning("TrayService: SetWindowsHookExW(%s) failed (err=%lu)", procName, GetLastError());
                 FreeLibrary(hDll);
+                ++hookAttempt;
                 waitStop(2000);
                 continue;
             }
@@ -661,8 +759,13 @@ void TrayService::pipeThreadMain()
                 m_activeHookDll = hDll;
             }
 
-            // Wake Explorer's UI thread message loop so WH_GETMESSAGE loads SekaiTrayHook.dll.
-            PostThreadMessageW(explorerTid, WM_NULL, 0, 0);
+            // Wake Explorer's UI thread so the hook loads SekaiTrayHook.dll cleanly.
+            if (hookId == WH_CALLWNDPROC) {
+                sendMessageTimeoutSafe(trayHwnd, WM_NULL, 0, 0, nullptr, 1000);
+            } else {
+                PostThreadMessageW(explorerTid, WM_NULL, 0, 0);
+                PostMessageW(trayHwnd, WM_NULL, 0, 0);
+            }
         }
 
         bool connected = false;
@@ -676,7 +779,8 @@ void TrayService::pipeThreadMain()
             if (err == ERROR_PIPE_CONNECTED) {
                 connected = true;
             } else if (err == ERROR_IO_PENDING) {
-                if (waitForIo(ovConn, 8000)) {
+                const DWORD waitMs = useCallWndFallback ? 4500U : 3500U;
+                if (waitForIo(ovConn, waitMs)) {
                     DWORD unused = 0;
                     if (GetOverlappedResult(pipe, &ovConn, &unused, FALSE))
                         connected = true;
@@ -690,10 +794,21 @@ void TrayService::pipeThreadMain()
             DisconnectNamedPipe(pipe);
             if (m_stopping.load(std::memory_order_acquire))
                 break;
-            waitStop(1000);
+            if ((hookAttempt % 4) == 0) {
+                qWarning("TrayService: hook pipe connect timed out (explorer pid=%lu, mode=%s)",
+                         explorerPid,
+                         useCallWndFallback ? "WH_CALLWNDPROC" : "WH_GETMESSAGE");
+            }
+            ++hookAttempt;
+            waitStop(750);
             continue;
         }
 
+        qInfo("TrayService: hook pipe connected (explorer pid=%lu, mode=%s)",
+              explorerPid,
+              useCallWndFallback ? "WH_CALLWNDPROC" : "WH_GETMESSAGE");
+        hookAttempt = 0;
+        staleDllWarned = false;
         lastExplorerPid = explorerPid;
 
         while (!m_stopping.load(std::memory_order_acquire)) {
@@ -790,8 +905,24 @@ void TrayService::handlePipePacket(const QByteArray& packet)
                 if (m_stopping.load(std::memory_order_acquire) ||
                     m_paused.load(std::memory_order_acquire))
                     return;
+                qInfo("TrayService: hook ready; broadcasting TaskbarCreated (items=%lld)",
+                      static_cast<long long>(m_items.size()));
                 m_lastBroadcastMs = QDateTime::currentMSecsSinceEpoch();
                 SendNotifyMessageW(HWND_BROADCAST, taskbarCreated, 0, 0);
+                QTimer::singleShot(4200, this, [this]() {
+                    if (!m_stopping.load(std::memory_order_acquire) &&
+                        !m_paused.load(std::memory_order_acquire) &&
+                        m_items.isEmpty()) {
+                        refresh();
+                    }
+                });
+                QTimer::singleShot(9000, this, [this]() {
+                    if (!m_stopping.load(std::memory_order_acquire) &&
+                        !m_paused.load(std::memory_order_acquire) &&
+                        m_items.isEmpty()) {
+                        refresh();
+                    }
+                });
             }, Qt::QueuedConnection);
         }
         return;

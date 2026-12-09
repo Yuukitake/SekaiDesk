@@ -76,7 +76,7 @@ void SettingsStore::ensureLoaded()
         // Seed fresh-install UI/UX defaults when creating a new sekaidesk.json.
         writePath(m_root, QStringLiteral("notifications.style"), QStringLiteral("peek"));
         writePath(m_root, QStringLiteral("dock.style"), QStringLiteral("capsule"));
-        writePath(m_root, QStringLiteral("bar.style"), QStringLiteral("transparent"));
+        writePath(m_root, QStringLiteral("bar.style"), QStringLiteral("blur"));
         saveToDisk();
     }
 }

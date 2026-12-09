@@ -22,6 +22,52 @@ static volatile LONG g_Initialized = 0;
 static volatile LONG g_Detaching = 0;
 static volatile LONG g_SafeToUnload = 0;
 static volatile LONG g_ActiveCalls = 0;
+static volatile LONG g_WatchdogRunning = 0;
+static volatile LONG g_HookLogCalls = 0;
+static volatile LONG g_CopyDataLogged = 0;
+static volatile DWORD g_LastConnectErr = 0;
+
+static void HookDiagLog(const char *msg)
+{
+    WCHAR tmpDir[MAX_PATH];
+    DWORD len = GetTempPathW(MAX_PATH, tmpDir);
+    if (len == 0 || len >= MAX_PATH - 32) {
+        return;
+    }
+    WCHAR logPath[MAX_PATH];
+    wsprintfW(logPath, L"%ssekai_trayhook.log", tmpDir);
+
+    HANDLE hFile = CreateFileW(logPath, FILE_APPEND_DATA,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    LARGE_INTEGER sz;
+    if (GetFileSizeEx(hFile, &sz) && sz.QuadPart > 65536) {
+        CloseHandle(hFile);
+        hFile = CreateFileW(logPath, GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hFile == INVALID_HANDLE_VALUE) {
+            return;
+        }
+    }
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char line[384];
+    int n = wsprintfA(line, "%02u:%02u:%02u.%03u [pid=%lu tid=%lu] %s\r\n",
+                      (unsigned)st.wHour, (unsigned)st.wMinute,
+                      (unsigned)st.wSecond, (unsigned)st.wMilliseconds,
+                      (unsigned long)GetCurrentProcessId(),
+                      (unsigned long)GetCurrentThreadId(),
+                      msg ? msg : "(null)");
+    if (n > 0) {
+        DWORD written = 0;
+        WriteFile(hFile, line, (DWORD)n, &written, NULL);
+    }
+    CloseHandle(hFile);
+}
 
 static BOOL IsExplorer(void)
 {
@@ -314,6 +360,12 @@ static LRESULT CALLBACK ManualSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, 
                 pipeConnected = (g_hPipe != INVALID_HANDLE_VALUE);
                 LeaveCriticalSection(&g_PipeCS);
             }
+            if (InterlockedCompareExchange(&g_CopyDataLogged, 1, 0) == 0) {
+                char msgBuf[128];
+                wsprintfA(msgBuf, "First WM_COPYDATA seen (cbData=%lu, pipeConnected=%d)",
+                          (unsigned long)pcds->cbData, (int)pipeConnected);
+                HookDiagLog(msgBuf);
+            }
             if (pipeConnected) {
                 SendCopyDataToPipe(pcds);
             }
@@ -336,10 +388,18 @@ static BOOL ConnectPipeOnce(void)
     HANDLE hPipe = CreateFileW(SEKAI_TRAY_PIPE_NAME, GENERIC_WRITE, 0, NULL,
                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     if (hPipe == INVALID_HANDLE_VALUE) {
+        DWORD err = GetLastError();
+        if ((DWORD)InterlockedExchange((volatile LONG *)&g_LastConnectErr, (LONG)err) != err) {
+            char buf[96];
+            wsprintfA(buf, "ConnectPipeOnce: CreateFileW failed (err=%lu)", (unsigned long)err);
+            HookDiagLog(buf);
+        }
         return FALSE;
     }
+    InterlockedExchange((volatile LONG *)&g_LastConnectErr, 0);
 
     if (InterlockedCompareExchange(&g_CSReady, 0, 0) == 0) {
+        HookDiagLog("ConnectPipeOnce: g_CSReady == 0");
         CloseHandle(hPipe);
         return FALSE;
     }
@@ -352,6 +412,7 @@ static BOOL ConnectPipeOnce(void)
     g_hPipe = hPipe;
     LeaveCriticalSection(&g_PipeCS);
 
+    HookDiagLog("ConnectPipeOnce: pipe connected, sending READY");
     SendReadyToPipe();
     return TRUE;
 }
@@ -359,12 +420,21 @@ static BOOL ConnectPipeOnce(void)
 static DWORD WINAPI WatchdogThread(LPVOID lpParam)
 {
     HMODULE selfRef = (HMODULE)lpParam;
+    InterlockedExchange(&g_WatchdogRunning, 1);
+    HookDiagLog("WatchdogThread started");
 
     HANDLE hMutex = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, SEKAI_TRAY_WATCHDOG_MUTEX);
-    if (hMutex != NULL) {
+    if (hMutex == NULL) {
+        char buf[96];
+        wsprintfA(buf, "WatchdogThread: OpenMutexW failed (err=%lu)", (unsigned long)GetLastError());
+        HookDiagLog(buf);
+    } else {
         for (int attempt = 0; attempt < 40; ++attempt) {
             DWORD initWait = WaitForSingleObject(hMutex, 0);
             if (initWait != WAIT_TIMEOUT) {
+                char buf[96];
+                wsprintfA(buf, "WatchdogThread: initWait=%lu -> detach", (unsigned long)initWait);
+                HookDiagLog(buf);
                 if (initWait == WAIT_OBJECT_0 || initWait == WAIT_ABANDONED) {
                     ReleaseMutex(hMutex);
                 }
@@ -384,12 +454,17 @@ static DWORD WINAPI WatchdogThread(LPVOID lpParam)
             DWORD waitRes = WaitForSingleObject(hMutex, 1000);
             if (waitRes == WAIT_OBJECT_0 || waitRes == WAIT_ABANDONED) {
                 ReleaseMutex(hMutex);
+                HookDiagLog("WatchdogThread: mutex released/abandoned -> detach");
                 break;
             }
             if (waitRes != WAIT_TIMEOUT) {
+                char buf[96];
+                wsprintfA(buf, "WatchdogThread: WaitForSingleObject=%lu -> detach", (unsigned long)waitRes);
+                HookDiagLog(buf);
                 break;
             }
             if (!g_hTrayWnd || !IsWindow(g_hTrayWnd)) {
+                HookDiagLog("WatchdogThread: g_hTrayWnd invalid -> detach");
                 break;
             }
             BOOL needPipe = FALSE;
@@ -434,83 +509,150 @@ detach:
     }
     Sleep(100);
 
+    InterlockedExchange(&g_WatchdogRunning, 0);
     if (selfRef &&
         InterlockedCompareExchange(&g_SafeToUnload, 0, 0) != 0 &&
         InterlockedCompareExchange(&g_ActiveCalls, 0, 0) == 0) {
+        HookDiagLog("WatchdogThread: FreeLibraryAndExitThread");
+        InterlockedExchange(&g_Initialized, 0);
+        InterlockedExchange(&g_Detaching, 0);
         FreeLibraryAndExitThread(selfRef, 0);
     }
+    HookDiagLog("WatchdogThread: exited without FreeLibraryAndExitThread (resetting state)");
+    if (selfRef) {
+        FreeLibrary(selfRef);
+    }
+    if (InterlockedCompareExchange(&g_SafeToUnload, 0, 0) != 0) {
+        InterlockedExchange(&g_Initialized, 0);
+    }
+    InterlockedExchange(&g_Detaching, 0);
     return 0;
 }
 
-__declspec(dllexport)
-LRESULT CALLBACK GetMsgProc(int nCode, WPARAM wParam, LPARAM lParam)
+static void TryInstallTrayHook(const char *source)
 {
-    if (InterlockedCompareExchange(&g_Initialized, 0, 0) == 0 &&
-        InterlockedCompareExchange(&g_Detaching, 0, 0) == 0) {
-        if (!IsExplorer()) {
-            InterlockedExchange(&g_Initialized, -1);
-            return CallNextHookEx(NULL, nCode, wParam, lParam);
-        }
-
-        const DWORD selfPid = GetCurrentProcessId();
-        const DWORD selfTid = GetCurrentThreadId();
-        HWND hTray = NULL;
-        HWND candidate = NULL;
-        while ((candidate = FindWindowExW(NULL, candidate, L"Shell_TrayWnd", NULL)) != NULL) {
-            DWORD pid = 0;
-            DWORD tid = GetWindowThreadProcessId(candidate, &pid);
-            if (pid == selfPid && tid == selfTid) {
-                hTray = candidate;
-                break;
-            }
-        }
-
-        if (hTray && FindWindowExW(hTray, NULL, L"TrayNotifyWnd", NULL) != NULL) {
-            if (InterlockedCompareExchange(&g_Initialized, 1, 0) == 0) {
-                HMODULE selfRef = NULL;
-                if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                                        (LPCWSTR)(ULONG_PTR)GetMsgProc, &selfRef) || !selfRef) {
-                    InterlockedExchange(&g_Initialized, 0);
-                    return CallNextHookEx(NULL, nCode, wParam, lParam);
-                }
-
-                WNDPROC expected = (WNDPROC)GetWindowLongPtrW(hTray, GWLP_WNDPROC);
-                if (!expected || expected == ManualSubclassProc) {
-                    InterlockedExchange(&g_Initialized, 0);
-                    FreeLibrary(selfRef);
-                    return CallNextHookEx(NULL, nCode, wParam, lParam);
-                }
-
-                InterlockedExchangePointer(&g_OldWndProc, (PVOID)expected);
-                WNDPROC actual = (WNDPROC)SetWindowLongPtrW(hTray, GWLP_WNDPROC, (LONG_PTR)ManualSubclassProc);
-                if (!actual) {
-                    InterlockedExchangePointer(&g_OldWndProc, NULL);
-                    InterlockedExchange(&g_Initialized, 0);
-                    FreeLibrary(selfRef);
-                    return CallNextHookEx(NULL, nCode, wParam, lParam);
-                }
-
-                if (actual != ManualSubclassProc && actual != expected) {
-                    InterlockedExchangePointer(&g_OldWndProc, (PVOID)actual);
-                }
-                g_hTrayWnd = hTray;
-
+    if (InterlockedCompareExchange(&g_HookLogCalls, 1, 0) == 0) {
+        char buf[96];
+        wsprintfA(buf, "TryInstallTrayHook first hit (%s)", source ? source : "?");
+        HookDiagLog(buf);
+    }
+    if (InterlockedCompareExchange(&g_Detaching, 0, 0) != 0) {
+        return;
+    }
+    if (InterlockedCompareExchange(&g_Initialized, 0, 0) != 0) {
+        if (InterlockedCompareExchange(&g_Initialized, 0, 0) == 1 &&
+            InterlockedCompareExchange(&g_WatchdogRunning, 0, 0) == 0 &&
+            g_hTrayWnd && IsWindow(g_hTrayWnd)) {
+            HookDiagLog("TryInstallTrayHook: respawning stopped WatchdogThread");
+            HMODULE selfRef = NULL;
+            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                   (LPCWSTR)(ULONG_PTR)TryInstallTrayHook, &selfRef) && selfRef) {
                 HANDLE hThread = CreateThread(NULL, 0, WatchdogThread, (LPVOID)selfRef, 0, NULL);
                 if (!hThread) {
-                    WNDPROC prevProc = (WNDPROC)InterlockedExchangePointer(&g_OldWndProc, NULL);
-                    if (prevProc && (WNDPROC)GetWindowLongPtrW(hTray, GWLP_WNDPROC) == ManualSubclassProc) {
-                        SetWindowLongPtrW(hTray, GWLP_WNDPROC, (LONG_PTR)prevProc);
-                    }
-                    g_hTrayWnd = NULL;
-                    InterlockedExchange(&g_Initialized, 0);
                     FreeLibrary(selfRef);
                 } else {
                     CloseHandle(hThread);
                 }
             }
         }
+        return;
     }
 
+    if (!IsExplorer()) {
+        InterlockedExchange(&g_Initialized, -1);
+        return;
+    }
+
+    const DWORD selfPid = GetCurrentProcessId();
+    const DWORD selfTid = GetCurrentThreadId();
+    HWND hTray = NULL;
+    HWND candidate = NULL;
+    while ((candidate = FindWindowExW(NULL, candidate, L"Shell_TrayWnd", NULL)) != NULL) {
+        DWORD pid = 0;
+        DWORD tid = GetWindowThreadProcessId(candidate, &pid);
+        if (pid == selfPid && tid == selfTid) {
+            hTray = candidate;
+            break;
+        }
+    }
+
+    // Do not require TrayNotifyWnd: Win11 22H2+/24H2 XAML taskbars may omit it
+    // or defer creating legacy child containers while Shell_TrayWnd already routes
+    // Shell_NotifyIcon WM_COPYDATA messages on this thread.
+    if (!hTray || !IsWindow(hTray)) {
+        return;
+    }
+
+    if (InterlockedCompareExchange(&g_Initialized, 1, 0) != 0) {
+        return;
+    }
+
+    HMODULE selfRef = NULL;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            (LPCWSTR)(ULONG_PTR)TryInstallTrayHook, &selfRef) || !selfRef) {
+        HookDiagLog("TryInstallTrayHook: GetModuleHandleExW failed");
+        InterlockedExchange(&g_Initialized, 0);
+        return;
+    }
+
+    WNDPROC expected = (WNDPROC)GetWindowLongPtrW(hTray, GWLP_WNDPROC);
+    if (!expected || expected == ManualSubclassProc) {
+        char buf[96];
+        wsprintfA(buf, "TryInstallTrayHook: bad expected WndProc=%p", expected);
+        HookDiagLog(buf);
+        InterlockedExchange(&g_Initialized, 0);
+        FreeLibrary(selfRef);
+        return;
+    }
+
+    InterlockedExchangePointer(&g_OldWndProc, (PVOID)expected);
+    WNDPROC actual = (WNDPROC)SetWindowLongPtrW(hTray, GWLP_WNDPROC, (LONG_PTR)ManualSubclassProc);
+    if (!actual) {
+        char buf[96];
+        wsprintfA(buf, "TryInstallTrayHook: SetWindowLongPtrW failed (err=%lu)", (unsigned long)GetLastError());
+        HookDiagLog(buf);
+        InterlockedExchangePointer(&g_OldWndProc, NULL);
+        InterlockedExchange(&g_Initialized, 0);
+        FreeLibrary(selfRef);
+        return;
+    }
+
+    if (actual != ManualSubclassProc && actual != expected) {
+        InterlockedExchangePointer(&g_OldWndProc, (PVOID)actual);
+    }
+    g_hTrayWnd = hTray;
+    InterlockedExchange(&g_SafeToUnload, 0);
+    InterlockedExchange(&g_CopyDataLogged, 0);
+
+    HookDiagLog("TryInstallTrayHook: subclassed Shell_TrayWnd, starting WatchdogThread");
+    HANDLE hThread = CreateThread(NULL, 0, WatchdogThread, (LPVOID)selfRef, 0, NULL);
+    if (!hThread) {
+        char buf[96];
+        wsprintfA(buf, "TryInstallTrayHook: CreateThread failed (err=%lu)", (unsigned long)GetLastError());
+        HookDiagLog(buf);
+        WNDPROC prevProc = (WNDPROC)InterlockedExchangePointer(&g_OldWndProc, NULL);
+        if (prevProc && (WNDPROC)GetWindowLongPtrW(hTray, GWLP_WNDPROC) == ManualSubclassProc) {
+            SetWindowLongPtrW(hTray, GWLP_WNDPROC, (LONG_PTR)prevProc);
+        }
+        g_hTrayWnd = NULL;
+        InterlockedExchange(&g_Initialized, 0);
+        FreeLibrary(selfRef);
+    } else {
+        CloseHandle(hThread);
+    }
+}
+
+__declspec(dllexport)
+LRESULT CALLBACK GetMsgProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    TryInstallTrayHook("GetMsgProc");
+    return CallNextHookEx(NULL, nCode, wParam, lParam);
+}
+
+__declspec(dllexport)
+LRESULT CALLBACK CallWndProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    TryInstallTrayHook("CallWndProc");
     return CallNextHookEx(NULL, nCode, wParam, lParam);
 }
 
@@ -521,6 +663,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         DisableThreadLibraryCalls(hModule);
         InitializeCriticalSection(&g_PipeCS);
         InterlockedExchange(&g_CSReady, 1);
+        if (IsExplorer()) {
+            HookDiagLog("DllMain: DLL_PROCESS_ATTACH inside explorer.exe");
+        }
     } else if (ul_reason_for_call == DLL_PROCESS_DETACH) {
         if (lpReserved == NULL && InterlockedExchange(&g_CSReady, 0) == 1) {
             DeleteCriticalSection(&g_PipeCS);

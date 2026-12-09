@@ -22,7 +22,7 @@ PanelWindow {
     readonly property bool presetHandlesNotifications: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesNotifications
     readonly property bool presetHandlesAltTab: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesAltTab
     readonly property bool presetHandlesDesktopMenu: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesDesktopMenu
-    visible: !GameModeService.active && !externalPresetActive
+    visible: !GameModeService.active && !externalPresetActive && !unifiedMode
     acceptFileDrops: true
     property bool dropFlash: false
 
@@ -64,16 +64,18 @@ PanelWindow {
     readonly property int baseIconSize: Math.round(baseTileSize * 0.72)
     readonly property int maxIconSize: Math.round(maxTileSize * 0.78)
     readonly property int tileGap: isCapsule ? 7 : 8
-    readonly property int pillMainPad: isCapsule ? 12 : 14
-    readonly property int pillCrossPad: isCapsule ? 9 : 10
+    readonly property bool unifiedMode: themeHub.unifiedBarDock
+    readonly property bool hideUnifiedChrome: unifiedMode && (themeHub.barStyle !== "transparent" || isVertical)
+    readonly property int pillMainPad: unifiedMode ? 6 : (isCapsule ? 12 : 14)
+    readonly property int pillCrossPad: unifiedMode ? Math.max(3, Math.round((themeHub.barStripThickness - baseTileSize) * 0.5)) : (isCapsule ? 9 : 10)
     readonly property int maxPillCross: baseTileSize + pillCrossPad * 2
     readonly property int mediaTileExtent: isVertical ? baseTileSize : Math.max(248, Math.round(baseTileSize * 5.4))
     readonly property int dividerExtent: 4
-    readonly property int shadowOffset: isTransparent ? 0 : (isCapsule ? 3 : 4)
+    readonly property int shadowOffset: (isTransparent || hideUnifiedChrome) ? 0 : (isCapsule ? 3 : 4)
     readonly property int headroom: Math.max(14, maxTileSize - baseTileSize + 14)
     readonly property int hoverPadMain: 96
-    readonly property int baseMargin: 10
-    readonly property int sameEdgeBarClearance: (themeHub.barEdge === dockWindow.edge && !themeHub.barAutoHide && !topBarWindow.fullscreenActive)
+    readonly property int baseMargin: unifiedMode ? 0 : 10
+    readonly property int sameEdgeBarClearance: (!unifiedMode && themeHub.barEdge === dockWindow.edge && !themeHub.barAutoHide && !topBarWindow.fullscreenActive)
         ? (themeHub.barStripThickness + 6)
         : 0
 
@@ -94,7 +96,7 @@ PanelWindow {
     }
 
     // Phase 3: Dock Auto-Hide / Dodge Active Window across all 4 edges (plus unconditional fullscreen hide)
-    property bool dockAutoHideEnabled: themeHub.dockAutoHide
+    property bool dockAutoHideEnabled: unifiedMode ? themeHub.barAutoHide : themeHub.dockAutoHide
     readonly property bool dockEdgeOverlap: isTop ? WindowTracker.topOverlap
         : (isLeft ? WindowTracker.leftOverlap
             : (isRight ? WindowTracker.rightOverlap : WindowTracker.dockOverlap))
@@ -102,7 +104,6 @@ PanelWindow {
         : (isLeft ? WindowTracker.leftEdgeHovered
             : (isRight ? WindowTracker.rightEdgeHovered : WindowTracker.bottomEdgeHovered))
     readonly property bool barHoverWakesDock: themeHub.barEdge === dockWindow.edge
-        && !themeHub.barAutoHide
         && topBarHover.hovered
     readonly property bool dockShouldHide: topBarWindow.fullscreenActive
         || (dockAutoHideEnabled
@@ -505,7 +506,7 @@ PanelWindow {
 
     // Hard flat offset shadow
     Rectangle {
-        visible: !dockWindow.isTransparent
+        visible: !dockWindow.isTransparent && !dockWindow.hideUnifiedChrome
         x: dockPill.x + dockWindow.shadowOffset
         y: dockPill.y + dockWindow.shadowOffset
         width: dockPill.width
@@ -537,15 +538,15 @@ PanelWindow {
         Behavior on radius {
             NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
         }
-        color: dockWindow.isTransparent
+        color: (dockWindow.isTransparent || dockWindow.hideUnifiedChrome)
             ? "transparent"
             : (dockWindow.isCapsule ? themeHub.barBodyColor : "#1A1B2E")
-        border.width: dockWindow.isCapsule ? 2.5 : 0
-        border.color: dockWindow.isCapsule ? themeHub.barRimColor : "transparent"
+        border.width: (dockWindow.isCapsule && !dockWindow.hideUnifiedChrome) ? 2.5 : 0
+        border.color: (dockWindow.isCapsule && !dockWindow.hideUnifiedChrome) ? themeHub.barRimColor : "transparent"
 
         // White inner ring (Float sticker style only)
         Rectangle {
-            visible: !dockWindow.isTransparent && !dockWindow.isCapsule
+            visible: !dockWindow.isTransparent && !dockWindow.isCapsule && !dockWindow.hideUnifiedChrome
             anchors.fill: parent
             anchors.margins: 2.5
             radius: Math.max(4, parent.radius - 2.5)
@@ -771,11 +772,11 @@ PanelWindow {
                             rotation: dockWindow.circleIcons ? 0 : 45
                             radius: dockWindow.circleIcons ? Math.round(width * 0.5) : 1
                             x: dockWindow.isLeft
-                                ? (dockWindow.isCapsule ? -7 : -5)
-                                : (dockWindow.isRight ? (keyCap.width + (dockWindow.isCapsule ? 2 : -1)) : ((keyCap.width - width) * 0.5))
+                                ? (dockWindow.unifiedMode ? -4 : (dockWindow.isCapsule ? -7 : -5))
+                                : (dockWindow.isRight ? (keyCap.width + (dockWindow.unifiedMode ? -1 : (dockWindow.isCapsule ? 2 : -1))) : ((keyCap.width - width) * 0.5))
                             y: dockWindow.isBottom
-                                ? (keyCap.height + (dockWindow.isCapsule ? 2 : -1))
-                                : (dockWindow.isTop ? (dockWindow.isCapsule ? -7 : -5) : ((keyCap.height - height) * 0.5))
+                                ? (keyCap.height + (dockWindow.unifiedMode ? -2 : (dockWindow.isCapsule ? 2 : -1)))
+                                : (dockWindow.isTop ? (dockWindow.unifiedMode ? -4 : (dockWindow.isCapsule ? -7 : -5)) : ((keyCap.height - height) * 0.5))
                             color: slot.modelData.minimized
                                 ? "transparent"
                                 : (dockWindow.isCapsule
@@ -1708,22 +1709,29 @@ PanelWindow {
 
         x: {
             const scrW = themeHub.screenW
-            if (dockWindow.isLeft)
-                return Math.min(scrW - width - 12, dockWindow.x + dockWindow.width - 4)
-            if (dockWindow.isRight)
-                return Math.max(12, dockWindow.x + 4 - width)
+            if (dockWindow.isLeft) {
+                const edgeX = dockWindow.unifiedMode ? topBarWindow.stripThickness : (dockWindow.x + dockWindow.width - 4)
+                return Math.min(scrW - width - 12, edgeX + (dockWindow.unifiedMode ? 6 : 0))
+            }
+            if (dockWindow.isRight) {
+                const edgeRight = dockWindow.unifiedMode ? (scrW - topBarWindow.stripThickness) : (dockWindow.x + 4)
+                return Math.max(12, edgeRight - width - (dockWindow.unifiedMode ? 6 : 0))
+            }
             const rawX = Math.round(dockWindow.hoveredIconGlobalX - width * 0.5)
             return Math.max(12, Math.min(scrW - width - 12, rawX))
         }
         y: {
             const scrH = themeHub.screenH
-            if (dockWindow.isTop)
-                return Math.min(scrH - height - 12, dockWindow.y + dockWindow.height - 4)
+            if (dockWindow.isTop) {
+                const edgeY = dockWindow.unifiedMode ? topBarWindow.stripThickness : (dockWindow.y + dockWindow.height - 4)
+                return Math.min(scrH - height - 12, edgeY + (dockWindow.unifiedMode ? 6 : 0))
+            }
             if (dockWindow.isVertical) {
                 const rawY = Math.round(dockWindow.hoveredIconGlobalY - height * 0.5)
                 return Math.max(12, Math.min(scrH - height - 12, rawY))
             }
-            return Math.max(12, dockWindow.y + 4 - height)
+            const edgeBot = dockWindow.unifiedMode ? (scrH - topBarWindow.stripThickness) : (dockWindow.y + 4)
+            return Math.max(12, edgeBot - height - (dockWindow.unifiedMode ? 6 : 0))
         }
 
         mask: [{ x: 0, y: 0, width: previewCard.width + cardShadow, height: previewCard.height + cardShadow }]
@@ -1968,22 +1976,29 @@ PanelWindow {
 
         x: {
             const scrW = themeHub.screenW
-            if (dockWindow.isLeft)
-                return Math.min(scrW - width - 12, dockWindow.x + dockWindow.width - 4)
-            if (dockWindow.isRight)
-                return Math.max(12, dockWindow.x + 4 - width)
+            if (dockWindow.isLeft) {
+                const edgeX = dockWindow.unifiedMode ? topBarWindow.stripThickness : (dockWindow.x + dockWindow.width - 4)
+                return Math.min(scrW - width - 12, edgeX + (dockWindow.unifiedMode ? 6 : 0))
+            }
+            if (dockWindow.isRight) {
+                const edgeRight = dockWindow.unifiedMode ? (scrW - topBarWindow.stripThickness) : (dockWindow.x + 4)
+                return Math.max(12, edgeRight - width - (dockWindow.unifiedMode ? 6 : 0))
+            }
             const rawX = Math.round(dockWindow.ctxGlobalX - width * 0.5)
             return Math.max(12, Math.min(scrW - width - 12, rawX))
         }
         y: {
             const scrH = themeHub.screenH
-            if (dockWindow.isTop)
-                return Math.min(scrH - height - 12, dockWindow.y + dockWindow.height - 4)
+            if (dockWindow.isTop) {
+                const edgeY = dockWindow.unifiedMode ? topBarWindow.stripThickness : (dockWindow.y + dockWindow.height - 4)
+                return Math.min(scrH - height - 12, edgeY + (dockWindow.unifiedMode ? 6 : 0))
+            }
             if (dockWindow.isVertical) {
                 const rawY = Math.round(dockWindow.ctxGlobalY - height * 0.5)
                 return Math.max(12, Math.min(scrH - height - 12, rawY))
             }
-            return Math.max(12, dockWindow.y + 4 - height)
+            const edgeBot = dockWindow.unifiedMode ? (scrH - topBarWindow.stripThickness) : (dockWindow.y + 4)
+            return Math.max(12, edgeBot - height - (dockWindow.unifiedMode ? 6 : 0))
         }
 
         mask: [{ x: 0, y: 0, width: menuW + cardShadow, height: ctxCard.height + cardShadow }]
@@ -2144,15 +2159,42 @@ PanelWindow {
     PanelWindow {
         id: topBarWindow
         visible: !GameModeService.active && !dockWindow.externalPresetActive
+        acceptFileDrops: topBarWindow.unifiedBarDock
+        onFilesDropped: files => {
+            if (!topBarWindow.unifiedBarDock)
+                return
+            const list = files
+            Qt.callLater(() => AppLauncher.pinDroppedFiles(list))
+        }
         readonly property bool effectiveFullscreen: topBarWindow.fullscreenActive || GameModeService.active
 
         readonly property string barEdge: themeHub.barEdge
         readonly property bool barVertical: themeHub.barVertical
+        readonly property bool unifiedBarDock: themeHub.unifiedBarDock
         readonly property bool barTop: barEdge === "top"
         readonly property bool barBottom: barEdge === "bottom"
         readonly property bool barLeft: barEdge === "left"
         readonly property bool barRight: barEdge === "right"
         readonly property int stripThickness: themeHub.barStripThickness
+
+        readonly property var unifiedAppItems: {
+            const list = dockWindow.dockItems || []
+            const out = []
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].kind === "app")
+                    out.push(list[i])
+            }
+            return out
+        }
+        readonly property int uniTileSize: Math.max(36, Math.min(44, Math.round(themeHub.dockTileSize * 0.84)))
+        readonly property int uniTileGap: 6
+        readonly property int uniTileStep: uniTileSize + uniTileGap
+        property bool uniDockHovered: false
+        property int uniDragFromIdx: -1
+        property int uniDragToIdx: -1
+        property real uniDragStartAxis: 0
+        property real uniDragDelta: 0
+        property bool uniDragActive: false
 
         readonly property int targetX: barRight ? Math.max(0, themeHub.screenW - stripThickness) : 0
         readonly property int targetY: barBottom ? Math.max(0, themeHub.screenH - stripThickness) : 0
@@ -2217,11 +2259,18 @@ PanelWindow {
         readonly property bool barEdgeHovered: barBottom ? WindowTracker.bottomEdgeHovered
             : (barLeft ? WindowTracker.leftEdgeHovered
                 : (barRight ? WindowTracker.rightEdgeHovered : WindowTracker.topEdgeHovered))
+        readonly property bool unifiedDockBusy: unifiedBarDock && (
+            topBarWindow.uniDockHovered
+            || topBarWindow.uniDragActive
+            || dockWindow.ctxOpen
+            || dockWindow.activePreviewTarget !== ""
+            || dockWindow.previewCardHovered)
         readonly property bool autoHideTriggered: themeHub.barAutoHide
                                                   && barEdgeOverlap
                                                   && !topBarHover.hovered
                                                   && !barEdgeHovered
                                                   && !anyPopupOpen
+                                                  && !unifiedDockBusy
         property real topHideProgress: (topBarWindow.fullscreenActive || topBarWindow.autoHideTriggered) ? 1.0 : 0.0
 
         Connections {
@@ -2283,8 +2332,8 @@ PanelWindow {
             }
         }
         readonly property real effectiveTopHide: Math.max(topHideProgress, barPresetSlide)
-        readonly property real topHideOffsetX: barVertical ? (barLeft ? -effectiveTopHide * 72 : effectiveTopHide * 72) : 0
-        readonly property real topHideOffsetY: barVertical ? 0 : (barBottom ? effectiveTopHide * 38 : -effectiveTopHide * 38)
+        readonly property real topHideOffsetX: barVertical ? (barLeft ? -effectiveTopHide * (stripThickness + 12) : effectiveTopHide * (stripThickness + 12)) : 0
+        readonly property real topHideOffsetY: barVertical ? 0 : (barBottom ? effectiveTopHide * (stripThickness + 12) : -effectiveTopHide * (stripThickness + 12))
 
         function barPopupX(popW, anchorX) {
             const scrW = themeHub.screenW
@@ -2331,6 +2380,8 @@ PanelWindow {
                     rects.push({ x: Math.round(bx + leftIslandBg.x), y: Math.round(by + leftIslandBg.y), width: Math.round(leftIslandBg.width), height: Math.round(leftIslandBg.height + 3) })
                 if (centerIslandBg.visible && centerIslandBg.width > 0)
                     rects.push({ x: Math.round(bx + centerIslandBg.x), y: Math.round(by + centerIslandBg.y), width: Math.round(centerIslandBg.width), height: Math.round(centerIslandBg.height + 3) })
+                if (unifiedDockIslandBg.visible && unifiedDockIslandBg.width > 0)
+                    rects.push({ x: Math.round(bx + unifiedDockIslandBg.x), y: Math.round(by + unifiedDockIslandBg.y), width: Math.round(unifiedDockIslandBg.width), height: Math.round(unifiedDockIslandBg.height + 3) })
                 if (rightIslandBg.visible && rightIslandBg.width > 0)
                     rects.push({ x: Math.round(bx + rightIslandBg.x), y: Math.round(by + rightIslandBg.y), width: Math.round(rightIslandBg.width), height: Math.round(rightIslandBg.height + 3) })
                 if (rects.length > 0)
@@ -2434,11 +2485,36 @@ PanelWindow {
                     }
                     Rectangle {
                         id: centerIslandBg
-                        visible: themeHub.barStyle === "transparent" && centerContentRow.width > 4
+                        visible: centerContentRow.visible && themeHub.barStyle === "transparent" && centerContentRow.width > 4
                         x: centerContentRow.x - 6
                         y: (parent.height - 28) * 0.5 - 1
                         width: centerContentRow.width + 12
                         height: 28
+                        radius: 14
+                        color: themeHub.phoneDarkMode ? "#1A1F35" : "#FFFFFF"
+                        border.width: 2.5
+                        border.color: "#1A1B2E"
+                        antialiasing: true
+                    }
+
+                    Rectangle {
+                        visible: unifiedDockIslandBg.visible
+                        x: unifiedDockIslandBg.x
+                        y: unifiedDockIslandBg.y + 2
+                        width: unifiedDockIslandBg.width
+                        height: unifiedDockIslandBg.height
+                        radius: unifiedDockIslandBg.radius
+                        color: "#1A1B2E"
+                        antialiasing: true
+                    }
+                    Rectangle {
+                        id: unifiedDockIslandBg
+                        visible: unifiedHDockFlick.visible && themeHub.barStyle === "transparent" && unifiedHDockHost.width > 4
+                        readonly property real visDockW: Math.max(0, Math.min(unifiedHDockFlick.width, unifiedHDockHost.width))
+                        x: unifiedHDockFlick.x + ((unifiedHDockHost.width + 8) < unifiedHDockFlick.width ? unifiedHDockHost.x : 0) - 8
+                        y: Math.round((parent.height - height) * 0.5 - 1)
+                        width: visDockW + 16
+                        height: topBarWindow.uniTileSize + 6
                         radius: 14
                         color: themeHub.phoneDarkMode ? "#1A1F35" : "#FFFFFF"
                         border.width: 2.5
@@ -2502,7 +2578,7 @@ PanelWindow {
                             id: mediaPill
                             anchors.verticalCenter: parent.verticalCenter
                             visible: themeHub.barShowMedia
-                            width: Math.max(146, Math.min(284, 6 + mediaArtBox.width + 5 + mediaDivider.width + 20 + mediaSingleLineTxt.implicitWidth + (pillVizH.visible ? 26 : 0)))
+                            width: Math.max(topBarWindow.unifiedBarDock ? 128 : 146, Math.min(topBarWindow.unifiedBarDock ? 210 : 284, 6 + mediaArtBox.width + 5 + mediaDivider.width + 20 + mediaSingleLineTxt.implicitWidth + (pillVizH.visible ? 26 : 0)))
                             height: 22
                             radius: 11
                             color: themeHub.darkInk
@@ -2652,10 +2728,15 @@ PanelWindow {
                             }
                         }
 
-                        // Window title smoothly clipped before the centered clock/weather island
+                        // Window title smoothly clipped before the centered clock/weather or unified dock
                         Text {
                             id: activeWinTitleTxt
-                            readonly property real availW: centerContentRow.x - leftContentRow.x
+                            readonly property real _uniDockReserve: Math.min(unifiedHDockHost.width, Math.max(140, horizontalBarContent.width * 0.42))
+                            readonly property real _uniCenterStart: Math.min(
+                                horizontalBarContent.width - rightContentRow.width - _uniDockReserve - 20,
+                                Math.round((horizontalBarContent.width - _uniDockReserve) * 0.5) - 10
+                            )
+                            readonly property real availW: (topBarWindow.unifiedBarDock ? _uniCenterStart : centerContentRow.x) - leftContentRow.x
                                 - (appBadgeRect.visible ? (appBadgeRect.width + 6) : 0)
                                 - (mediaPill.visible ? (mediaPill.width + 6) : 0) - 16
                             anchors.verticalCenter: parent.verticalCenter
@@ -2669,9 +2750,10 @@ PanelWindow {
                         }
                     }
 
-                    // --- Center Zone: Clean Weather + Clock/Date Hub ---
+                    // --- Center Zone: Clean Weather + Clock/Date Hub (relocated to right in Unified mode) ---
                     Row {
                         id: centerContentRow
+                        visible: !topBarWindow.unifiedBarDock
                         anchors.centerIn: parent
                         spacing: 6
 
@@ -2789,6 +2871,262 @@ PanelWindow {
                         }
                     }
 
+                    // --- Unified Center Dock (Horizontal Top/Bottom Unified mode inside topBarWindow) ---
+                    Flickable {
+                        id: unifiedHDockFlick
+                        visible: topBarWindow.unifiedBarDock && !topBarWindow.barVertical && topBarWindow.unifiedAppItems.length > 0
+                        anchors.left: leftContentRow.right
+                        anchors.leftMargin: 10
+                        anchors.right: rightContentRow.left
+                        anchors.rightMargin: 10
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        clip: true
+                        interactive: !topBarWindow.uniDragActive
+                        boundsBehavior: Flickable.StopAtBounds
+                        contentWidth: Math.max(width, unifiedHDockHost.width + 8)
+                        contentHeight: height
+
+                        WheelHandler {
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            onWheel: event => {
+                                const maxX = Math.max(0, unifiedHDockFlick.contentWidth - unifiedHDockFlick.width)
+                                if (maxX <= 0) {
+                                    event.accepted = false
+                                    return
+                                }
+                                const raw = Math.abs(event.pixelDelta.x) > Math.abs(event.pixelDelta.y)
+                                    ? (event.pixelDelta.x || (event.angleDelta.x / 120.0) * 64)
+                                    : (event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y / 120.0) * 64)
+                                unifiedHDockFlick.contentX = Math.max(0, Math.min(maxX, unifiedHDockFlick.contentX - raw))
+                                event.accepted = true
+                            }
+                        }
+
+                        Item {
+                            id: unifiedHDockHost
+                            readonly property int appCnt: topBarWindow.unifiedAppItems.length
+                            x: (width + 8) < unifiedHDockFlick.width
+                               ? Math.round((unifiedHDockFlick.width - width) * 0.5)
+                               : 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: appCnt > 0 ? (appCnt * topBarWindow.uniTileSize + (appCnt - 1) * topBarWindow.uniTileGap) : 0
+                            height: topBarWindow.uniTileSize
+
+                        Repeater {
+                            model: topBarWindow.unifiedAppItems
+                            delegate: Item {
+                                id: uniHSlot
+                                required property var modelData
+                                required property int index
+
+                                readonly property bool isDraggingThis: topBarWindow.uniDragActive && topBarWindow.uniDragFromIdx === index
+                                readonly property int shiftedIndex: {
+                                    if (!topBarWindow.uniDragActive || topBarWindow.uniDragFromIdx < 0 || isDraggingThis)
+                                        return index
+                                    const fromI = topBarWindow.uniDragFromIdx
+                                    const toI = topBarWindow.uniDragToIdx
+                                    if (fromI < toI && index > fromI && index <= toI)
+                                        return index - 1
+                                    if (fromI > toI && index < fromI && index >= toI)
+                                        return index + 1
+                                    return index
+                                }
+
+                                width: topBarWindow.uniTileSize
+                                height: topBarWindow.uniTileSize
+                                y: 0
+                                x: isDraggingThis
+                                   ? Math.max(-8, Math.min(unifiedHDockHost.width - width + 8, index * topBarWindow.uniTileStep + topBarWindow.uniDragDelta))
+                                   : (shiftedIndex * topBarWindow.uniTileStep)
+                                z: isDraggingThis ? 20 : (uniHAppMa.containsMouse ? 5 : 1)
+
+                                Behavior on x {
+                                    enabled: !uniHSlot.isDraggingThis
+                                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                }
+
+                                readonly property bool hovered: uniHAppMa.containsMouse
+                                readonly property bool pressed: uniHAppMa.pressed
+                                readonly property bool isLit: hovered || !!modelData.active
+                                readonly property bool unplugged: !modelData.running && !hovered
+
+                                // Peeking stacked sheets behind multi-window apps
+                                Rectangle {
+                                    visible: !!uniHSlot.modelData.running && (uniHSlot.modelData.count || 0) > 2 && !dockWindow.circleIcons
+                                    x: -2; y: -1; width: uniHCap.width; height: uniHCap.height
+                                    radius: uniHCap.radius; rotation: -8
+                                    color: dockWindow.isCapsule ? themeHub.barBodyColor : "#FFFFFF"
+                                    border.width: 1.5; border.color: dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E"
+                                }
+                                Rectangle {
+                                    visible: !!uniHSlot.modelData.running && (uniHSlot.modelData.count || 0) > 1 && !dockWindow.circleIcons
+                                    x: 2; y: -2; width: uniHCap.width; height: uniHCap.height
+                                    radius: uniHCap.radius; rotation: 6
+                                    color: dockWindow.isCapsule ? themeHub.barBodyColor : "#FFFFFF"
+                                    border.width: 1.5; border.color: dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E"
+                                }
+
+                                // 3D keycap bottom lip
+                                Rectangle {
+                                    visible: !dockWindow.isCapsule || dockWindow.circleIcons
+                                    anchors.fill: uniHCap
+                                    anchors.topMargin: 2; anchors.bottomMargin: -2
+                                    radius: uniHCap.radius
+                                    color: "#1A1B2E"
+                                    opacity: uniHSlot.pressed ? 0.0 : 0.9
+                                }
+
+                                Rectangle {
+                                    id: uniHCap
+                                    width: parent.width; height: parent.height
+                                    y: uniHSlot.pressed
+                                        ? (topBarWindow.barTop ? -1.5 : 1.5)
+                                        : (uniHSlot.hovered ? (topBarWindow.barTop ? 1.5 : -1.5) : 0)
+                                    scale: uniHSlot.isDraggingThis ? 1.12 : (uniHSlot.hovered ? 1.07 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                                    radius: dockWindow.circleIcons ? Math.round(width * 0.5) : 11
+                                    color: dockWindow.isCapsule
+                                        ? (uniHSlot.hovered ? themeHub.barChipHover : themeHub.barBodyColor)
+                                        : (uniHSlot.hovered ? "#E0F2FE" : "#FFFFFF")
+                                    border.width: uniHSlot.isLit ? 2.5 : 2
+                                    border.color: uniHSlot.isLit ? themeHub.accentA : (dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E")
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: Math.round(parent.width * 0.66)
+                                        height: Math.round(parent.height * 0.66)
+                                        sourceSize: Qt.size(64, 64)
+                                        smooth: true; mipmap: true
+                                        source: uniHSlot.modelData.target ? ("image://winicon/" + encodeURIComponent(uniHSlot.modelData.target)) : ""
+                                        opacity: uniHSlot.unplugged ? 0.68 : 1.0
+                                    }
+                                }
+
+                                // Running / active diamond indicator
+                                Rectangle {
+                                    visible: !!uniHSlot.modelData.running
+                                    width: dockWindow.circleIcons ? (uniHSlot.modelData.active ? 6 : 5) : 5
+                                    height: width
+                                    rotation: dockWindow.circleIcons ? 0 : 45
+                                    radius: dockWindow.circleIcons ? Math.round(width * 0.5) : 1
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: topBarWindow.barTop ? -3 : (uniHCap.height - 1)
+                                    color: uniHSlot.modelData.minimized
+                                        ? "transparent"
+                                        : (dockWindow.isCapsule
+                                            ? (uniHSlot.modelData.active ? themeHub.accentA : themeHub.accentB)
+                                            : (uniHSlot.modelData.active ? "#06B6D4" : "#10B981"))
+                                    border.width: dockWindow.circleIcons ? (uniHSlot.modelData.minimized ? 1.5 : 0) : 1.5
+                                    border.color: dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E"
+                                }
+
+                                MouseArea {
+                                    id: uniHAppMa
+                                    anchors.fill: parent; hoverEnabled: true; preventStealing: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: uniHSlot.isDraggingThis ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    onEntered: {
+                                        topBarWindow.uniDockHovered = true
+                                        if (uniHSlot.modelData.running && !topBarWindow.uniDragActive) {
+                                            const pt = uniHSlot.mapToItem(topBarRoot, uniHSlot.width * 0.5, uniHSlot.height * 0.5)
+                                            dockWindow.hoveredAppTarget = uniHSlot.modelData.target || ""
+                                            dockWindow.hoveredAppName = uniHSlot.modelData.name || ""
+                                            dockWindow.hoveredIconGlobalX = topBarWindow.targetX + pt.x
+                                            dockWindow.hoveredIconGlobalY = topBarWindow.targetY + pt.y
+                                            previewHideTimer.stop()
+                                            previewShowTimer.restart()
+                                        }
+                                    }
+                                    onExited: {
+                                        topBarWindow.uniDockHovered = false
+                                        if (dockWindow.hoveredAppTarget === (uniHSlot.modelData.target || "")) {
+                                            dockWindow.hoveredAppTarget = ""
+                                            previewShowTimer.stop()
+                                            previewHideTimer.restart()
+                                        }
+                                    }
+                                    onPressed: mouse => {
+                                        previewShowTimer.stop()
+                                        dockWindow.activePreviewTarget = ""
+                                        dockWindow.activePreviewWindows = []
+                                        if (mouse.button === Qt.LeftButton) {
+                                            const pt = uniHSlot.mapToItem(unifiedHDockHost, mouse.x, mouse.y)
+                                            topBarWindow.uniDragFromIdx = index
+                                            topBarWindow.uniDragToIdx = index
+                                            topBarWindow.uniDragStartAxis = pt.x
+                                            topBarWindow.uniDragDelta = 0
+                                            topBarWindow.uniDragActive = false
+                                        }
+                                    }
+                                    onPositionChanged: mouse => {
+                                        if (topBarWindow.uniDragFromIdx === index && (mouse.buttons & Qt.LeftButton)) {
+                                            const pt = uniHSlot.mapToItem(unifiedHDockHost, mouse.x, mouse.y)
+                                            const d = pt.x - topBarWindow.uniDragStartAxis
+                                            if (!topBarWindow.uniDragActive && Math.abs(d) > 6) {
+                                                topBarWindow.uniDragActive = true
+                                                dockWindow.ctxOpen = false
+                                            }
+                                            if (topBarWindow.uniDragActive) {
+                                                topBarWindow.uniDragDelta = d
+                                                const cnt = unifiedHDockHost.appCnt
+                                                topBarWindow.uniDragToIdx = Math.max(0, Math.min(cnt - 1, Math.round(index + d / topBarWindow.uniTileStep)))
+                                            }
+                                        }
+                                    }
+                                    onCanceled: {
+                                        topBarWindow.uniDragFromIdx = -1
+                                        topBarWindow.uniDragToIdx = -1
+                                        topBarWindow.uniDragDelta = 0
+                                        topBarWindow.uniDragActive = false
+                                    }
+                                    onReleased: mouse => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            const pt = uniHSlot.mapToItem(topBarRoot, uniHSlot.width * 0.5, uniHSlot.height * 0.5)
+                                            dockWindow.ctxIsSeparator = false
+                                            dockWindow.ctxPinnedIndex = (uniHSlot.modelData.pinned && uniHSlot.modelData.pinnedIndex !== undefined) ? uniHSlot.modelData.pinnedIndex : -1
+                                            dockWindow.ctxTarget = uniHSlot.modelData.target || ""
+                                            dockWindow.ctxName = uniHSlot.modelData.name || "App"
+                                            dockWindow.ctxArgs = uniHSlot.modelData.args || ""
+                                            dockWindow.ctxPinned = !!uniHSlot.modelData.pinned
+                                            dockWindow.ctxRunning = !!uniHSlot.modelData.running
+                                            dockWindow.ctxGlobalX = topBarWindow.targetX + pt.x
+                                            dockWindow.ctxGlobalY = topBarWindow.targetY + pt.y
+                                            dockWindow.ctxOpen = true
+                                            ctxAutoHideTimer.restart()
+                                            return
+                                        }
+                                        if (mouse.button === Qt.LeftButton) {
+                                            const wasDrag = topBarWindow.uniDragActive
+                                            const fromI = topBarWindow.uniDragFromIdx
+                                            const toI = topBarWindow.uniDragToIdx
+                                            topBarWindow.uniDragFromIdx = -1
+                                            topBarWindow.uniDragToIdx = -1
+                                            topBarWindow.uniDragDelta = 0
+                                            topBarWindow.uniDragActive = false
+                                            if (wasDrag) {
+                                                if (fromI >= 0 && toI >= 0 && fromI !== toI) {
+                                                    const snap = topBarWindow.unifiedAppItems.slice(0)
+                                                    Qt.callLater(() => AppLauncher.reorderDock(snap, fromI, toI))
+                                                }
+                                            } else {
+                                                dockWindow.ctxOpen = false
+                                                const tgt = uniHSlot.modelData.target || ""
+                                                const ar = uniHSlot.modelData.args || ""
+                                                const isRun = !!uniHSlot.modelData.running
+                                                Qt.callLater(function() {
+                                                    if (isRun) WindowTracker.activateOrToggle(tgt)
+                                                    else AppLauncher.launch(tgt, ar)
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }
+                    }
+
                     // --- Right Zone: Grouped Utilities, Telemetry, Tray, StatusPill, Bell ---
                     Row {
                         id: rightContentRow
@@ -2796,7 +3134,7 @@ PanelWindow {
                         anchors.right: parent.right
                         spacing: 6
 
-                        // Grouped Utilities Pill (Settings/Theme, Edit Mode, Spotlight, Clipboard, DropShelf)
+                        // Grouped Utilities Pill (Settings, Wallpapers/Theme, Edit Mode, Spotlight, Clipboard, DropShelf)
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: utilPillRow.implicitWidth + 6
@@ -2809,30 +3147,69 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 spacing: 2
 
-                                // Theme / Settings (icon-only, matching SekaiPop)
+                                // SekaiDesk Settings (opens straight to Landscape Phone Settings Hub)
                                 Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 20
                                     height: 18
                                     radius: 9
-                                    color: themeHub.settingsOpen ? themeHub.accentA : (bandPillMa.containsMouse ? themeHub.barChipHover : "transparent")
+                                    readonly property bool settingsActive: themeHub.settingsOpen && themeHub.landscapeContent === "settings"
+                                    color: settingsActive ? themeHub.accentA : (settingsPillMa.containsMouse ? themeHub.barChipHover : "transparent")
                                     Image {
                                         anchors.centerIn: parent
                                         width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
-                                        source: themeHub.settingsOpen ? "qrc:/qml/icons/palette-dark.svg" : "qrc:/qml/icons/palette-light.svg"
+                                        source: parent.settingsActive ? "qrc:/qml/icons/settings-dark.svg" : "qrc:/qml/icons/settings-light.svg"
+                                    }
+                                    MouseArea {
+                                        id: settingsPillMa
+                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onEntered: barExtraPopups.showTip("SekaiDesk Settings", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onExited: barExtraPopups.hideTip()
+                                        onClicked: {
+                                            barExtraPopups.hideTip()
+                                            if (themeHub.settingsOpen && themeHub.landscapeContent === "settings") {
+                                                themeHub.settingsOpen = false
+                                                return
+                                            }
+                                            if (!themeHub.settingsOpen && (Date.now() - themeHub.settingsClosedAt) < 220)
+                                                return
+                                            themeHub.openSettings("")
+                                        }
+                                    }
+                                }
+
+                                // Wallpapers & Theme (L: Wallpapers, R: Presets & Store)
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 20
+                                    height: 18
+                                    radius: 9
+                                    readonly property bool wallActive: themeHub.settingsOpen && themeHub.landscapeContent === "wallpapers"
+                                    color: wallActive ? themeHub.accentB : (bandPillMa.containsMouse ? themeHub.barChipHover : "transparent")
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
+                                        source: parent.wallActive ? "qrc:/qml/icons/palette-dark.svg" : "qrc:/qml/icons/palette-light.svg"
                                     }
                                     MouseArea {
                                         id: bandPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Settings & Theme", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onEntered: barExtraPopups.showTip("Wallpapers (L) · Presets & Theme (R)", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
-                                        onClicked: {
+                                        onClicked: mouse => {
                                             barExtraPopups.hideTip()
+                                            if (mouse.button === Qt.RightButton) {
+                                                themeHub.openSettings("presets")
+                                                return
+                                            }
+                                            if (themeHub.settingsOpen && themeHub.landscapeContent === "wallpapers") {
+                                                themeHub.settingsOpen = false
+                                                return
+                                            }
                                             if (!themeHub.settingsOpen && (Date.now() - themeHub.settingsClosedAt) < 220)
                                                 return
-                                            themeHub.spotlightOpen = false
-                                            themeHub.clipboardOpen = false
-                                            themeHub.settingsOpen = !themeHub.settingsOpen
+                                            themeHub.openWallpapers()
                                         }
                                     }
                                 }
@@ -3230,6 +3607,119 @@ PanelWindow {
                             }
                         }
 
+                        // Unified-Mode Compact Weather Pill (relocated from Center so centered Dock owns the lane)
+                        Rectangle {
+                            id: hUniWeatherPill
+                            visible: topBarWindow.unifiedBarDock && themeHub.barShowWeather
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: hUniWeatherRow.implicitWidth + 14
+                            height: 22
+                            radius: 11
+                            color: topBarWindow.weatherPopupOpen ? themeHub.accentB : (hUniWeatherMa.containsMouse ? themeHub.barChipHover : themeHub.barChipColor)
+
+                            Row {
+                                id: hUniWeatherRow
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Image {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 12; height: 12
+                                    sourceSize.width: 24; sourceSize.height: 24
+                                    smooth: true
+                                    source: topBarWindow.weatherPopupOpen
+                                        ? (WeatherService.isDay ? "qrc:/qml/icons/sun-dark.svg" : "qrc:/qml/icons/moon-dark.svg")
+                                        : (WeatherService.isDay ? "qrc:/qml/icons/sun-light.svg" : "qrc:/qml/icons/moon-light.svg")
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: themeHub.formatTemp(WeatherService.temperature) + "°"
+                                    font.family: "Segoe UI"
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                    color: topBarWindow.weatherPopupOpen ? themeHub.darkInk : themeHub.barInkColor
+                                }
+                            }
+
+                            MouseArea {
+                                id: hUniWeatherMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: barExtraPopups.showTip((WeatherService.city || "Weather") + " · Click for Forecast", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onExited: barExtraPopups.hideTip()
+                                onClicked: mouse => {
+                                    barExtraPopups.hideTip()
+                                    if (mouse.button === Qt.RightButton) {
+                                        WeatherService.refresh()
+                                    } else {
+                                        if (!topBarWindow.weatherPopupOpen && (Date.now() - topBarWindow.weatherPopupClosedAt) < 220)
+                                            return
+                                        topBarWindow.weatherPopupOpen = !topBarWindow.weatherPopupOpen
+                                    }
+                                }
+                            }
+                        }
+
+                        // Unified-Mode Clock/Date Pill (relocated from Center)
+                        Rectangle {
+                            id: hUniClockPill
+                            visible: topBarWindow.unifiedBarDock && themeHub.barShowClock
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: hUniClockRow.implicitWidth + 14
+                            height: 22
+                            radius: 11
+                            color: topBarWindow.calendarOpen
+                                ? themeHub.accentB
+                                : (hUniClockMa.containsMouse ? themeHub.hoverTint : themeHub.accentA)
+
+                            Row {
+                                id: hUniClockRow
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: topBarWindow.dateText
+                                    font.family: "Segoe UI"
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
+                                    color: themeHub.darkInk
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "·"
+                                    font.family: "Segoe UI"
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                    color: themeHub.darkInk
+                                    opacity: 0.65
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: topBarWindow.timeText
+                                    font.family: "Segoe UI"
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                    color: themeHub.darkInk
+                                }
+                            }
+
+                            MouseArea {
+                                id: hUniClockMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: barExtraPopups.showTip("Calendar & Schedule", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onExited: barExtraPopups.hideTip()
+                                onClicked: {
+                                    barExtraPopups.hideTip()
+                                    if (!topBarWindow.calendarOpen && (Date.now() - topBarWindow.calendarClosedAt) < 220)
+                                        return
+                                    topBarWindow.calendarOpen = !topBarWindow.calendarOpen
+                                }
+                            }
+                        }
+
                         // Notifications / QuickPanel Bell Circle (Solar Bell + unread badge)
                         Item {
                             id: qpPill
@@ -3304,6 +3794,7 @@ PanelWindow {
 
                     // --- Top Zone: Active App Pill + Pure Media Squircle ---
                     Column {
+                        id: vTopZone
                         anchors.top: parent.top
                         anchors.left: parent.left
                         anchors.right: parent.right
@@ -3333,7 +3824,7 @@ PanelWindow {
                         Rectangle {
                             visible: themeHub.barShowMedia
                             width: parent.width
-                            height: width
+                            height: topBarWindow.unifiedBarDock ? Math.min(width, 42) : width
                             radius: 12
                             color: themeHub.darkInk
                             scale: vBarMediaMa.pressed ? 0.94 : 1.0
@@ -3403,10 +3894,85 @@ PanelWindow {
                                 }
                             }
                         }
+
+                        // Unified-Mode Vertical Telemetry Pill (relocated from Center so centered Dock owns the lane)
+                        Rectangle {
+                            visible: topBarWindow.unifiedBarDock && themeHub.barShowStats
+                            width: parent.width
+                            height: vUniStatsCol.implicitHeight + 8
+                            radius: 15
+                            color: topBarWindow.resourcePopupOpen ? themeHub.accentB : (vUniStatsMa.containsMouse ? themeHub.barChipHover : themeHub.barChipColor)
+
+                            Column {
+                                id: vUniStatsCol
+                                anchors.centerIn: parent
+                                spacing: 1
+
+                                Column {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    spacing: -3
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "CPU"; font.family: "Consolas"; font.pixelSize: 7; font.weight: Font.Bold; color: topBarWindow.resourcePopupOpen ? themeHub.darkInk : themeHub.barMutedInk }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: WindowTracker.cpuTemp >= 0 ? (WindowTracker.cpuTemp + "°") : (WindowTracker.cpuUsage + "%"); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: topBarWindow.resourcePopupOpen ? themeHub.darkInk : (WindowTracker.cpuTemp >= 80 ? "#FCA5A5" : "#7DD3FC") }
+                                }
+                                Column {
+                                    visible: WindowTracker.gpuTemp >= 0
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    spacing: -3
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "GPU"; font.family: "Consolas"; font.pixelSize: 7; font.weight: Font.Bold; color: topBarWindow.resourcePopupOpen ? themeHub.darkInk : themeHub.barMutedInk }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: WindowTracker.gpuTemp + "°"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: topBarWindow.resourcePopupOpen ? themeHub.darkInk : (WindowTracker.gpuTemp >= 80 ? "#FCA5A5" : "#C4B5FD") }
+                                }
+                                Column {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    spacing: -3
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "RAM"; font.family: "Consolas"; font.pixelSize: 7; font.weight: Font.Bold; color: topBarWindow.resourcePopupOpen ? themeHub.darkInk : themeHub.barMutedInk }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: WindowTracker.ramUsage + "%"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: topBarWindow.resourcePopupOpen ? themeHub.darkInk : "#F9A8D4" }
+                                }
+                            }
+
+                            MouseArea {
+                                id: vUniStatsMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: barExtraPopups.showTip("System Resources (CPU " + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onExited: barExtraPopups.hideTip()
+                                onClicked: {
+                                    barExtraPopups.hideTip()
+                                    if (!topBarWindow.resourcePopupOpen && (Date.now() - topBarWindow.resourcePopupClosedAt) < 220)
+                                        return
+                                    topBarWindow.resourcePopupOpen = !topBarWindow.resourcePopupOpen
+                                }
+                            }
+                        }
+
+                        // Unified-Mode Vertical Battery Pill (Laptops only)
+                        Rectangle {
+                            visible: topBarWindow.unifiedBarDock && WindowTracker.hasBattery && themeHub.barShowBattery
+                            width: parent.width; height: 22; radius: 11
+                            color: topBarWindow.batteryPopupOpen ? themeHub.accentA : (vUniBatMa.containsMouse ? themeHub.barChipHover : themeHub.barChipColor)
+                            Text {
+                                anchors.centerIn: parent
+                                text: (WindowTracker.batteryCharging ? "⚡" : "") + WindowTracker.batteryPercent + "%"
+                                font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black
+                                color: topBarWindow.batteryPopupOpen ? themeHub.darkInk : themeHub.barInkColor
+                            }
+                            MouseArea {
+                                id: vUniBatMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || "Battery", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onExited: barExtraPopups.hideTip()
+                                onClicked: {
+                                    barExtraPopups.hideTip()
+                                    if (!topBarWindow.batteryPopupOpen && (Date.now() - topBarWindow.batteryPopupClosedAt) < 220)
+                                        return
+                                    topBarWindow.batteryPopupOpen = !topBarWindow.batteryPopupOpen
+                                }
+                            }
+                        }
                     }
 
-                    // --- Center Zone: Telemetry Capsule + Clock Circle + Date Circle ---
+                    // --- Center Zone: Telemetry Capsule + Clock Circle + Date Circle (hidden in Unified mode) ---
                     Column {
+                        visible: !topBarWindow.unifiedBarDock
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left
                         anchors.right: parent.right
@@ -3565,47 +4131,341 @@ PanelWindow {
                         }
                     }
 
+                    // --- Unified Center Dock (Vertical Left/Right Unified mode inside topBarWindow) ---
+                    Flickable {
+                        id: unifiedVDockFlick
+                        visible: topBarWindow.unifiedBarDock && topBarWindow.barVertical && topBarWindow.unifiedAppItems.length > 0
+                        anchors.top: vTopZone.bottom
+                        anchors.topMargin: 6
+                        anchors.bottom: vBotZone.top
+                        anchors.bottomMargin: 6
+                        anchors.left: parent.left
+                        anchors.leftMargin: -2
+                        anchors.right: parent.right
+                        anchors.rightMargin: -2
+                        clip: true
+                        interactive: !topBarWindow.uniDragActive
+                        boundsBehavior: Flickable.StopAtBounds
+                        contentWidth: width
+                        contentHeight: Math.max(height, unifiedVDockHost.height + 8)
+
+                        WheelHandler {
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            onWheel: event => {
+                                const maxY = Math.max(0, unifiedVDockFlick.contentHeight - unifiedVDockFlick.height)
+                                if (maxY <= 0) {
+                                    event.accepted = false
+                                    return
+                                }
+                                const step = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y / 120.0) * 64
+                                unifiedVDockFlick.contentY = Math.max(0, Math.min(maxY, unifiedVDockFlick.contentY - step))
+                                event.accepted = true
+                            }
+                        }
+
+                        Item {
+                            id: unifiedVDockHost
+                            readonly property int appCnt: topBarWindow.unifiedAppItems.length
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: (height + 8) < unifiedVDockFlick.height
+                               ? Math.round((unifiedVDockFlick.height - height) * 0.5)
+                               : 4
+                            width: topBarWindow.uniTileSize
+                            height: appCnt > 0 ? (appCnt * topBarWindow.uniTileSize + (appCnt - 1) * topBarWindow.uniTileGap) : 0
+
+                        Repeater {
+                            model: topBarWindow.unifiedAppItems
+                            delegate: Item {
+                                id: uniVSlot
+                                required property var modelData
+                                required property int index
+
+                                readonly property bool isDraggingThis: topBarWindow.uniDragActive && topBarWindow.uniDragFromIdx === index
+                                readonly property int shiftedIndex: {
+                                    if (!topBarWindow.uniDragActive || topBarWindow.uniDragFromIdx < 0 || isDraggingThis)
+                                        return index
+                                    const fromI = topBarWindow.uniDragFromIdx
+                                    const toI = topBarWindow.uniDragToIdx
+                                    if (fromI < toI && index > fromI && index <= toI)
+                                        return index - 1
+                                    if (fromI > toI && index < fromI && index >= toI)
+                                        return index + 1
+                                    return index
+                                }
+
+                                width: topBarWindow.uniTileSize
+                                height: topBarWindow.uniTileSize
+                                x: 0
+                                y: isDraggingThis
+                                   ? Math.max(-8, Math.min(unifiedVDockHost.height - height + 8, index * topBarWindow.uniTileStep + topBarWindow.uniDragDelta))
+                                   : (shiftedIndex * topBarWindow.uniTileStep)
+                                z: isDraggingThis ? 20 : (uniVAppMa.containsMouse ? 5 : 1)
+
+                                Behavior on y {
+                                    enabled: !uniVSlot.isDraggingThis
+                                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                }
+
+                                readonly property bool hovered: uniVAppMa.containsMouse
+                                readonly property bool pressed: uniVAppMa.pressed
+                                readonly property bool isLit: hovered || !!modelData.active
+                                readonly property bool unplugged: !modelData.running && !hovered
+
+                                // Peeking stacked sheets behind multi-window apps
+                                Rectangle {
+                                    visible: !!uniVSlot.modelData.running && (uniVSlot.modelData.count || 0) > 2 && !dockWindow.circleIcons
+                                    x: -2; y: -1; width: uniVCap.width; height: uniVCap.height
+                                    radius: uniVCap.radius; rotation: -8
+                                    color: dockWindow.isCapsule ? themeHub.barBodyColor : "#FFFFFF"
+                                    border.width: 1.5; border.color: dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E"
+                                }
+                                Rectangle {
+                                    visible: !!uniVSlot.modelData.running && (uniVSlot.modelData.count || 0) > 1 && !dockWindow.circleIcons
+                                    x: 2; y: -2; width: uniVCap.width; height: uniVCap.height
+                                    radius: uniVCap.radius; rotation: 6
+                                    color: dockWindow.isCapsule ? themeHub.barBodyColor : "#FFFFFF"
+                                    border.width: 1.5; border.color: dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E"
+                                }
+
+                                // 3D keycap bottom lip
+                                Rectangle {
+                                    visible: !dockWindow.isCapsule || dockWindow.circleIcons
+                                    anchors.fill: uniVCap
+                                    anchors.topMargin: 2; anchors.bottomMargin: -2
+                                    radius: uniVCap.radius
+                                    color: "#1A1B2E"
+                                    opacity: uniVSlot.pressed ? 0.0 : 0.9
+                                }
+
+                                Rectangle {
+                                    id: uniVCap
+                                    width: parent.width; height: parent.height
+                                    x: uniVSlot.pressed
+                                        ? (topBarWindow.barLeft ? -1.5 : 1.5)
+                                        : (uniVSlot.hovered ? (topBarWindow.barLeft ? 1.5 : -1.5) : 0)
+                                    scale: uniVSlot.isDraggingThis ? 1.12 : (uniVSlot.hovered ? 1.07 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                                    radius: dockWindow.circleIcons ? Math.round(width * 0.5) : 11
+                                    color: dockWindow.isCapsule
+                                        ? (uniVSlot.hovered ? themeHub.barChipHover : themeHub.barBodyColor)
+                                        : (uniVSlot.hovered ? "#E0F2FE" : "#FFFFFF")
+                                    border.width: uniVSlot.isLit ? 2.5 : 2
+                                    border.color: uniVSlot.isLit ? themeHub.accentA : (dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E")
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: Math.round(parent.width * 0.66)
+                                        height: Math.round(parent.height * 0.66)
+                                        sourceSize: Qt.size(64, 64)
+                                        smooth: true; mipmap: true
+                                        source: uniVSlot.modelData.target ? ("image://winicon/" + encodeURIComponent(uniVSlot.modelData.target)) : ""
+                                        opacity: uniVSlot.unplugged ? 0.68 : 1.0
+                                    }
+                                }
+
+                                // Running / active diamond indicator
+                                Rectangle {
+                                    visible: !!uniVSlot.modelData.running
+                                    width: dockWindow.circleIcons ? (uniVSlot.modelData.active ? 6 : 5) : 5
+                                    height: width
+                                    rotation: dockWindow.circleIcons ? 0 : 45
+                                    radius: dockWindow.circleIcons ? Math.round(width * 0.5) : 1
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: topBarWindow.barLeft ? -3 : (uniVCap.width - 1)
+                                    color: uniVSlot.modelData.minimized
+                                        ? "transparent"
+                                        : (dockWindow.isCapsule
+                                            ? (uniVSlot.modelData.active ? themeHub.accentA : themeHub.accentB)
+                                            : (uniVSlot.modelData.active ? "#06B6D4" : "#10B981"))
+                                    border.width: dockWindow.circleIcons ? (uniVSlot.modelData.minimized ? 1.5 : 0) : 1.5
+                                    border.color: dockWindow.isCapsule ? themeHub.barRimColor : "#1A1B2E"
+                                }
+
+                                MouseArea {
+                                    id: uniVAppMa
+                                    anchors.fill: parent; hoverEnabled: true; preventStealing: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: uniVSlot.isDraggingThis ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    onEntered: {
+                                        topBarWindow.uniDockHovered = true
+                                        if (uniVSlot.modelData.running && !topBarWindow.uniDragActive) {
+                                            const pt = uniVSlot.mapToItem(topBarRoot, uniVSlot.width * 0.5, uniVSlot.height * 0.5)
+                                            dockWindow.hoveredAppTarget = uniVSlot.modelData.target || ""
+                                            dockWindow.hoveredAppName = uniVSlot.modelData.name || ""
+                                            dockWindow.hoveredIconGlobalX = topBarWindow.targetX + pt.x
+                                            dockWindow.hoveredIconGlobalY = topBarWindow.targetY + pt.y
+                                            previewHideTimer.stop()
+                                            previewShowTimer.restart()
+                                        }
+                                    }
+                                    onExited: {
+                                        topBarWindow.uniDockHovered = false
+                                        if (dockWindow.hoveredAppTarget === (uniVSlot.modelData.target || "")) {
+                                            dockWindow.hoveredAppTarget = ""
+                                            previewShowTimer.stop()
+                                            previewHideTimer.restart()
+                                        }
+                                    }
+                                    onPressed: mouse => {
+                                        previewShowTimer.stop()
+                                        dockWindow.activePreviewTarget = ""
+                                        dockWindow.activePreviewWindows = []
+                                        if (mouse.button === Qt.LeftButton) {
+                                            const pt = uniVSlot.mapToItem(unifiedVDockHost, mouse.x, mouse.y)
+                                            topBarWindow.uniDragFromIdx = index
+                                            topBarWindow.uniDragToIdx = index
+                                            topBarWindow.uniDragStartAxis = pt.y
+                                            topBarWindow.uniDragDelta = 0
+                                            topBarWindow.uniDragActive = false
+                                        }
+                                    }
+                                    onPositionChanged: mouse => {
+                                        if (topBarWindow.uniDragFromIdx === index && (mouse.buttons & Qt.LeftButton)) {
+                                            const pt = uniVSlot.mapToItem(unifiedVDockHost, mouse.x, mouse.y)
+                                            const d = pt.y - topBarWindow.uniDragStartAxis
+                                            if (!topBarWindow.uniDragActive && Math.abs(d) > 6) {
+                                                topBarWindow.uniDragActive = true
+                                                dockWindow.ctxOpen = false
+                                            }
+                                            if (topBarWindow.uniDragActive) {
+                                                topBarWindow.uniDragDelta = d
+                                                const cnt = unifiedVDockHost.appCnt
+                                                topBarWindow.uniDragToIdx = Math.max(0, Math.min(cnt - 1, Math.round(index + d / topBarWindow.uniTileStep)))
+                                            }
+                                        }
+                                    }
+                                    onCanceled: {
+                                        topBarWindow.uniDragFromIdx = -1
+                                        topBarWindow.uniDragToIdx = -1
+                                        topBarWindow.uniDragDelta = 0
+                                        topBarWindow.uniDragActive = false
+                                    }
+                                    onReleased: mouse => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            const pt = uniVSlot.mapToItem(topBarRoot, uniVSlot.width * 0.5, uniVSlot.height * 0.5)
+                                            dockWindow.ctxIsSeparator = false
+                                            dockWindow.ctxPinnedIndex = (uniVSlot.modelData.pinned && uniVSlot.modelData.pinnedIndex !== undefined) ? uniVSlot.modelData.pinnedIndex : -1
+                                            dockWindow.ctxTarget = uniVSlot.modelData.target || ""
+                                            dockWindow.ctxName = uniVSlot.modelData.name || "App"
+                                            dockWindow.ctxArgs = uniVSlot.modelData.args || ""
+                                            dockWindow.ctxPinned = !!uniVSlot.modelData.pinned
+                                            dockWindow.ctxRunning = !!uniVSlot.modelData.running
+                                            dockWindow.ctxGlobalX = topBarWindow.targetX + pt.x
+                                            dockWindow.ctxGlobalY = topBarWindow.targetY + pt.y
+                                            dockWindow.ctxOpen = true
+                                            ctxAutoHideTimer.restart()
+                                            return
+                                        }
+                                        if (mouse.button === Qt.LeftButton) {
+                                            const wasDrag = topBarWindow.uniDragActive
+                                            const fromI = topBarWindow.uniDragFromIdx
+                                            const toI = topBarWindow.uniDragToIdx
+                                            topBarWindow.uniDragFromIdx = -1
+                                            topBarWindow.uniDragToIdx = -1
+                                            topBarWindow.uniDragDelta = 0
+                                            topBarWindow.uniDragActive = false
+                                            if (wasDrag) {
+                                                if (fromI >= 0 && toI >= 0 && fromI !== toI) {
+                                                    const snap = topBarWindow.unifiedAppItems.slice(0)
+                                                    Qt.callLater(() => AppLauncher.reorderDock(snap, fromI, toI))
+                                                }
+                                            } else {
+                                                dockWindow.ctxOpen = false
+                                                const tgt = uniVSlot.modelData.target || ""
+                                                const ar = uniVSlot.modelData.args || ""
+                                                const isRun = !!uniVSlot.modelData.running
+                                                Qt.callLater(function() {
+                                                    if (isRun) WindowTracker.activateOrToggle(tgt)
+                                                    else AppLauncher.launch(tgt, ar)
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }
+                    }
+
                     // --- Bottom Zone: Grouped Utilities Pill, Tray, StatusPill, Weather, Bell ---
                     Column {
+                        id: vBotZone
                         anchors.bottom: parent.bottom
                         anchors.left: parent.left
                         anchors.right: parent.right
                         spacing: 4
 
-                        // Grouped Utilities Pill (Settings, Edit pen, Search, Clip, Shelf)
+                        // Grouped Utilities Pill (Settings, Wallpapers/Theme, Edit pen, Search, Clip, Shelf)
                         Rectangle {
                             width: parent.width
                             height: vUtilCol.implicitHeight + 8
-                            radius: 17
+                            radius: topBarWindow.unifiedBarDock ? 14 : 17
                             color: themeHub.barChipColor
 
-                            Column {
+                            Grid {
                                 id: vUtilCol
                                 anchors.centerIn: parent
-                                spacing: 2
+                                columns: topBarWindow.unifiedBarDock ? 2 : 1
+                                columnSpacing: 2
+                                rowSpacing: 2
+                                readonly property int btnW: topBarWindow.unifiedBarDock ? 19 : 30
+                                readonly property int btnH: 18
 
                                 Rectangle {
-                                    width: 30; height: 19; radius: 9.5
-                                    color: themeHub.settingsOpen ? themeHub.accentA : (vSetMa.containsMouse ? themeHub.barChipHover : "transparent")
+                                    width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
+                                    readonly property bool settingsActive: themeHub.settingsOpen && themeHub.landscapeContent === "settings"
+                                    color: settingsActive ? themeHub.accentA : (vSettingsBtnMa.containsMouse ? themeHub.barChipHover : "transparent")
                                     Image {
                                         anchors.centerIn: parent; width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
-                                        source: themeHub.settingsOpen ? "qrc:/qml/icons/palette-dark.svg" : "qrc:/qml/icons/palette-light.svg"
+                                        source: parent.settingsActive ? "qrc:/qml/icons/settings-dark.svg" : "qrc:/qml/icons/settings-light.svg"
                                     }
                                     MouseArea {
-                                        id: vSetMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Settings & Theme", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        id: vSettingsBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onEntered: barExtraPopups.showTip("SekaiDesk Settings", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
+                                            if (themeHub.settingsOpen && themeHub.landscapeContent === "settings") {
+                                                themeHub.settingsOpen = false
+                                                return
+                                            }
                                             if (!themeHub.settingsOpen && (Date.now() - themeHub.settingsClosedAt) < 220) return
-                                            themeHub.spotlightOpen = false; themeHub.clipboardOpen = false
-                                            themeHub.settingsOpen = !themeHub.settingsOpen
+                                            themeHub.openSettings("")
                                         }
                                     }
                                 }
 
                                 Rectangle {
-                                    width: 30; height: 19; radius: 9.5
+                                    width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
+                                    readonly property bool wallActive: themeHub.settingsOpen && themeHub.landscapeContent === "wallpapers"
+                                    color: wallActive ? themeHub.accentB : (vSetMa.containsMouse ? themeHub.barChipHover : "transparent")
+                                    Image {
+                                        anchors.centerIn: parent; width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
+                                        source: parent.wallActive ? "qrc:/qml/icons/palette-dark.svg" : "qrc:/qml/icons/palette-light.svg"
+                                    }
+                                    MouseArea {
+                                        id: vSetMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onEntered: barExtraPopups.showTip("Wallpapers (L) · Presets & Theme (R)", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onExited: barExtraPopups.hideTip()
+                                        onClicked: mouse => {
+                                            barExtraPopups.hideTip()
+                                            if (mouse.button === Qt.RightButton) {
+                                                themeHub.openSettings("presets")
+                                                return
+                                            }
+                                            if (themeHub.settingsOpen && themeHub.landscapeContent === "wallpapers") {
+                                                themeHub.settingsOpen = false
+                                                return
+                                            }
+                                            if (!themeHub.settingsOpen && (Date.now() - themeHub.settingsClosedAt) < 220) return
+                                            themeHub.openWallpapers()
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
                                     color: themeHub.editMode ? themeHub.accentB : (vEditMa.containsMouse ? themeHub.barChipHover : "transparent")
                                     Image {
                                         anchors.centerIn: parent; width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
@@ -3620,7 +4480,7 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    width: 30; height: 19; radius: 9.5
+                                    width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
                                     color: themeHub.spotlightOpen ? themeHub.accentA : (vSpotMa.containsMouse ? themeHub.barChipHover : "transparent")
                                     Image {
                                         anchors.centerIn: parent; width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
@@ -3640,7 +4500,7 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    width: 30; height: 19; radius: 9.5
+                                    width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
                                     color: themeHub.clipboardOpen ? themeHub.accentA : (vClipMa.containsMouse ? themeHub.barChipHover : "transparent")
                                     Image {
                                         anchors.centerIn: parent; width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
@@ -3660,7 +4520,7 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    width: 30; height: 19; radius: 9.5
+                                    width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
                                     color: themeHub.dropShelfOpen ? themeHub.accentB : (vShelfMa.containsMouse ? themeHub.barChipHover : "transparent")
                                     Image {
                                         anchors.centerIn: parent; width: 11; height: 11; sourceSize.width: 22; sourceSize.height: 22; smooth: true
@@ -3846,6 +4706,40 @@ PanelWindow {
                                             return
                                         topBarWindow.weatherPopupOpen = !topBarWindow.weatherPopupOpen
                                     }
+                                }
+                            }
+                        }
+
+                        // Unified-Mode Vertical Clock + Date Pill (relocated to bottom stack)
+                        Rectangle {
+                            visible: topBarWindow.unifiedBarDock && themeHub.barShowClock
+                            width: parent.width; height: 34; radius: 16
+                            color: topBarWindow.calendarOpen
+                                ? themeHub.accentB
+                                : (vUniClockMa.containsMouse ? themeHub.hoverTint : themeHub.accentA)
+                            Column {
+                                anchors.centerIn: parent; spacing: -2
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: topBarWindow.timeText || "00:00"
+                                    font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black
+                                    color: themeHub.darkInk
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: topBarWindow.dateText.replace(/^[A-Z0-9]+\s+/, "")
+                                    font.family: "Segoe UI"; font.pixelSize: 8; font.weight: Font.Bold
+                                    color: themeHub.darkInk; opacity: 0.78
+                                }
+                            }
+                            MouseArea {
+                                id: vUniClockMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onEntered: barExtraPopups.showTip("Calendar & Schedule (" + topBarWindow.dateText + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onExited: barExtraPopups.hideTip()
+                                onClicked: {
+                                    barExtraPopups.hideTip()
+                                    if (!topBarWindow.calendarOpen && (Date.now() - topBarWindow.calendarClosedAt) < 220) return
+                                    topBarWindow.calendarOpen = !topBarWindow.calendarOpen
                                 }
                             }
                         }
@@ -8736,7 +9630,17 @@ PanelWindow {
                                                 // 4-Edge Selector
                                                 Column {
                                                     width: parent.width; spacing: 8
-                                                    Text { text: "SCREEN EDGE"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneMutedInk }
+                                                    Item {
+                                                        width: parent.width; height: 22
+                                                        Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "SCREEN EDGE"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneMutedInk }
+                                                        Rectangle {
+                                                            visible: themeHub.unifiedBarDock
+                                                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                                            width: barUniBadgeTxt.implicitWidth + 16; height: 22; radius: 11
+                                                            color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
+                                                            Text { id: barUniBadgeTxt; anchors.centerIn: parent; text: "UNIFIED WITH DOCK"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        }
+                                                    }
                                                     Row {
                                                         width: parent.width; spacing: 8
                                                         Repeater {
@@ -8777,7 +9681,14 @@ PanelWindow {
                                                                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.desc; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: sel ? "#334155" : themeHub.phoneMutedInk }
                                                             }
-                                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setBarAutoHide(modelData.val) }
+                                                            MouseArea {
+                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: {
+                                                                    themeHub.setBarAutoHide(modelData.val)
+                                                                    if (themeHub.unifiedBarDock)
+                                                                        themeHub.setDockAutoHide(modelData.val)
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -8962,6 +9873,18 @@ PanelWindow {
                                                 }
 
                                                 // Dock Edge & Visibility Mode
+                                                Rectangle {
+                                                    visible: themeHub.unifiedBarDock
+                                                    width: parent.width; height: 34; radius: 11
+                                                    color: themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5"
+                                                    border.width: 2; border.color: "#1A1B2E"
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "AUTO UNIFIED STRIP ACTIVE · Merged with Bar on " + themeHub.barEdge.toUpperCase()
+                                                        font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black
+                                                        color: themeHub.phoneDarkMode ? themeHub.accentA : "#0F766E"
+                                                    }
+                                                }
                                                 Row {
                                                     width: parent.width; spacing: 8
                                                     Repeater {
@@ -8993,12 +9916,19 @@ PanelWindow {
                                                         ]
                                                         delegate: Rectangle {
                                                             required property var modelData
-                                                            readonly property bool sel: themeHub.dockAutoHide === modelData.val
+                                                            readonly property bool sel: (themeHub.unifiedBarDock ? themeHub.barAutoHide : themeHub.dockAutoHide) === modelData.val
                                                             width: (parent.width - 8) * 0.5; height: 42; radius: 12
                                                             color: sel ? themeHub.accentB : themeHub.phoneSubBg
                                                             border.width: sel ? 2.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
                                                             Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
-                                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setDockAutoHide(modelData.val) }
+                                                            MouseArea {
+                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: {
+                                                                    themeHub.setDockAutoHide(modelData.val)
+                                                                    if (themeHub.unifiedBarDock)
+                                                                        themeHub.setBarAutoHide(modelData.val)
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -11389,26 +12319,12 @@ PanelWindow {
             modalOpen = false
         }
 
-        function openPresetsFromWhatsNew() {
-            markSeenAndClose()
-            Qt.callLater(function() {
-                if (dockWindow.externalPresetActive && externalPresetLoader.item && typeof externalPresetLoader.item.togglePresetStore === "function") {
-                    externalPresetLoader.item.togglePresetStore()
-                } else {
-                    themeHub.landscapeContent = "settings"
-                    themeHub.settingsSection = "presets"
-                    themeHub.settingsOpen = true
-                    ThemeStore.refreshCatalog()
-                }
-            })
-        }
-
         visible: (modalOpen || popK > 0.01) && !GameModeService.active
         clickThrough: false
         color: "transparent"
 
         width: 486
-        height: 344
+        height: 360
         x: Math.round((themeHub.screenW - width) * 0.5)
         y: Math.round((themeHub.screenH - height) * 0.45)
         mask: [{ x: 0, y: 0, width: width, height: height }]
@@ -11528,7 +12444,7 @@ PanelWindow {
                         width: parent.width; spacing: 8
                         Text {
                             width: parent.width
-                            text: "SekaiDesk v0.3.7 is here!"
+                            text: "SekaiDesk v0.4.0 is here!"
                             font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black
                             color: themeHub.phoneInk
                         }
@@ -11536,10 +12452,11 @@ PanelWindow {
                             width: parent.width; spacing: 5
                             Repeater {
                                 model: [
-                                    "• Bundled Alacritty Terminal + live color sync (Alacritty & WT · Ctrl+Alt+Enter)",
-                                    "• Universal Live Wallpaper Color Sync (Wallpaper Engine, Lively & DWM)",
-                                    "• Material You v2.1: Widget Rotation, tight hitboxes & Lock / Click-Through",
-                                    "• Stability: eliminated Explorer/SekaiTrayHook crash & improved Hibernate"
+                                    "• Slanted Alt+Tab Switcher with live DWM window previews",
+                                    "• SekaiPop Desktop Right-Click Menu (Shift+RMB for Windows menu)",
+                                    "• Unified Bar: scrollable dock, 2-col tools & dedicated Settings button",
+                                    "• Editable Profile / User Card + DPI-smart Alacritty & clean RAM readout",
+                                    "• Win11 System Tray hook fix & Blur bar default on fresh installs"
                                 ]
                                 delegate: Text {
                                     required property string modelData
@@ -11559,56 +12476,30 @@ PanelWindow {
                         border.width: 2; border.color: themeHub.phoneBorder
                         Text {
                             anchors.centerIn: parent
-                            text: "✦ Update Material You in Preset Store for the latest widgets!"
+                            text: "✦ Tip: Shift + Right-Click desktop anytime for the classic Windows menu!"
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: themeHub.phoneInk
                         }
                     }
 
-                    Row {
-                        width: parent.width; height: 42; spacing: 12
-
-                        Item {
-                            width: (parent.width - 12) * 0.5; height: 40
-                            Rectangle { x: 3; y: 3; width: parent.width; height: parent.height; radius: 13; color: "#1A1B2E" }
-                            Rectangle {
-                                x: whatsNewGotItMa.pressed ? 2 : 0; y: whatsNewGotItMa.pressed ? 2 : 0
-                                width: parent.width; height: parent.height; radius: 13
-                                color: whatsNewGotItMa.containsMouse ? themeHub.phoneSubBg : themeHub.phoneCardBg
-                                border.width: 2.5; border.color: "#1A1B2E"
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "Got it"
-                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
-                                    color: themeHub.phoneInk
-                                }
-                                MouseArea {
-                                    id: whatsNewGotItMa
-                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: whatsNewModalWindow.markSeenAndClose()
-                                }
+                    Item {
+                        width: parent.width; height: 42
+                        Rectangle { x: 3; y: 3; width: parent.width; height: 40; radius: 13; color: "#1A1B2E" }
+                        Rectangle {
+                            x: whatsNewGotItMa.pressed ? 2 : 0; y: whatsNewGotItMa.pressed ? 2 : 0
+                            width: parent.width; height: 40; radius: 13
+                            color: whatsNewGotItMa.containsMouse ? "#4ADE80" : themeHub.accentA
+                            border.width: 2.5; border.color: "#1A1B2E"
+                            Text {
+                                anchors.centerIn: parent
+                                text: "Got it"
+                                font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                color: "#1A1B2E"
                             }
-                        }
-
-                        Item {
-                            width: (parent.width - 12) * 0.5; height: 40
-                            Rectangle { x: 3; y: 3; width: parent.width; height: parent.height; radius: 13; color: "#1A1B2E" }
-                            Rectangle {
-                                x: whatsNewGoMa.pressed ? 2 : 0; y: whatsNewGoMa.pressed ? 2 : 0
-                                width: parent.width; height: parent.height; radius: 13
-                                color: whatsNewGoMa.containsMouse ? "#4ADE80" : themeHub.accentA
-                                border.width: 2.5; border.color: "#1A1B2E"
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "Take me there →"
-                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
-                                    color: "#1A1B2E"
-                                }
-                                MouseArea {
-                                    id: whatsNewGoMa
-                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: whatsNewModalWindow.openPresetsFromWhatsNew()
-                                }
+                            MouseArea {
+                                id: whatsNewGotItMa
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: whatsNewModalWindow.markSeenAndClose()
                             }
                         }
                     }

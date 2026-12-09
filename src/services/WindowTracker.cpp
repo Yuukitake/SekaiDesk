@@ -1002,9 +1002,10 @@ void WindowTracker::startStatsThread()
                 snap.ramUsage = static_cast<int>(ms.dwMemoryLoad);
                 const double totalGb = static_cast<double>(ms.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
                 const double usedGb = static_cast<double>(ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
+                const qint64 nominalTotalGb = static_cast<qint64>(std::llround(totalGb));
                 snap.ramDetailText = QStringLiteral("%1 / %2 GB")
                     .arg(QString::number(usedGb, 'f', 1))
-                    .arg(QString::number(totalGb, 'f', 1));
+                    .arg(nominalTotalGb >= 1 ? QString::number(nominalTotalGb) : QString::number(totalGb, 'f', 1));
             }
 
             if (tempTick == 0 || (tempTick % 3) == 0) {
@@ -1644,10 +1645,10 @@ QVariantList WindowTracker::altTabWindows(int maxCount)
         wchar_t tbuf[256] = {};
         GetWindowTextW(h, tbuf, 256);
         QString title = QString::fromWCharArray(tbuf).trimmed();
-        if (title.isEmpty())
-            return TRUE;
         if (isBundledTerminalExe(exe))
             title = cleanTerminalWindowTitle(title);
+        else if (title.isEmpty())
+            return TRUE;
 
         QString appName = friendlyNameFromExe(exe);
         if (appName.compare(QStringLiteral("ApplicationFrameHost"), Qt::CaseInsensitive) == 0) {

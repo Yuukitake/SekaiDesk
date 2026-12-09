@@ -53,7 +53,7 @@ PanelWindow {
 
     Timer {
         id: previewDebounceTimer
-        interval: 50
+        interval: 20
         repeat: false
         onTriggered: {
             if (altTabWin.switcherOpen)
@@ -351,11 +351,11 @@ PanelWindow {
                         z: isSel ? 10 : 1
 
                         Behavior on width {
-                            enabled: altTabWin.animateBlades
+                            enabled: false
                             NumberAnimation { duration: 65; easing.type: Easing.OutCubic }
                         }
                         Behavior on y {
-                            enabled: altTabWin.animateBlades
+                            enabled: false
                             NumberAnimation { duration: 65; easing.type: Easing.OutCubic }
                         }
 

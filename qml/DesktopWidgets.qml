@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import SekaiDesk
 
@@ -8,6 +9,11 @@ Item {
 
     required property var themeHub
     required property bool fullscreenActive
+
+    property bool profileEditorOpen: false
+    function openProfileEditor() {
+        profileEditorOpen = true
+    }
 
     // Live wall-clock tick shared cleanly by Clock, Profile, Calendar
     property date nowDate: new Date()
@@ -464,6 +470,34 @@ Item {
                     color: (wShell.resizingNow || editChrome.resizeHot || editShieldMa.containsMouse)
                         ? widgetsRoot.themeHub.darkInk
                         : "#FFFFFF"
+                }
+            }
+
+            // Optional Edit Profile button when editing Profile Card
+            Rectangle {
+                visible: wShell.widgetKey === "profile" && !wShell.resizingNow
+                x: (wShell.hasCustomSize && !wShell.resizingNow) ? (editChrome.width - 94) : (editChrome.width - 66)
+                y: -3
+                width: 22
+                height: 22
+                radius: 11
+                color: editProfMa.containsMouse ? widgetsRoot.themeHub.accentA : "#FFFFFF"
+                border.color: widgetsRoot.themeHub.darkInk
+                border.width: 2
+                z: 95
+                Text {
+                    anchors.centerIn: parent
+                    text: "✎"
+                    font.pixelSize: 11
+                    font.weight: Font.Black
+                    color: editProfMa.containsMouse ? "#FFFFFF" : widgetsRoot.themeHub.darkInk
+                }
+                MouseArea {
+                    id: editProfMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: widgetsRoot.openProfileEditor()
                 }
             }
 
@@ -2719,6 +2753,12 @@ Item {
         visible: themeHub.wProfileVisible && !widgetsRoot.fullscreenActive
 
         property bool hovered: false
+        readonly property color cardAccentA: (themeHub.profileAccentHex && themeHub.profileAccentHex !== "")
+            ? themeHub.profileAccentHex
+            : themeHub.accentA
+        readonly property color cardAccentB: (themeHub.profileAccentHex && themeHub.profileAccentHex !== "")
+            ? Qt.lighter(themeHub.profileAccentHex, 1.24)
+            : themeHub.accentB
         readonly property int nowHour: widgetsRoot.nowDate.getHours()
         readonly property int nowMin: widgetsRoot.nowDate.getMinutes()
         readonly property int dayPct: Math.round(((nowHour * 60 + nowMin) / 1440.0) * 100)
@@ -2756,21 +2796,42 @@ Item {
                     anchors.fill: parent
                     radius: 16
                     useGradient: true
-                    gradientTop: themeHub.accentA
-                    gradientBottom: themeHub.accentB
+                    gradientTop: profileWin.cardAccentA
+                    gradientBottom: profileWin.cardAccentB
                     inkColor: themeHub.darkInk
                     borderWidth: 3
                     shadowShift: 3
 
-                    Image {
+                    Rectangle {
+                        id: bannerMask
                         anchors.fill: parent
-                        source: themeHub.profileBannerUrl
-                        fillMode: Image.PreserveAspectCrop
-                        visible: themeHub.profileBannerUrl.length > 0 && status === Image.Ready
+                        radius: 13
+                        visible: false
+                        layer.enabled: true
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        visible: themeHub.profileBannerUrl.length > 0 && bannerImg.status === Image.Ready
+                        layer.enabled: visible
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: bannerMask
+                        }
+                        Image {
+                            id: bannerImg
+                            anchors.fill: parent
+                            source: themeHub.profileBannerUrl
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
+                            smooth: true
+                        }
                     }
 
                     Rectangle {
                         anchors.fill: parent
+                        radius: 13
                         color: "#331A1B2E"
                         visible: themeHub.profileBannerUrl.length > 0
                     }
@@ -2786,8 +2847,8 @@ Item {
                     Repeater {
                         model: [
                             { x: 0.18, y: 0.25, s: 7 }, { x: 0.34, y: 0.65, s: 6 },
-                            { x: 0.50, y: 0.22, s: 8 }, { x: 0.68, y: 0.56, s: 7 },
-                            { x: 0.82, y: 0.28, s: 9 }, { x: 0.90, y: 0.72, s: 6 }
+                            { x: 0.50, y: 0.22, s: 8 }, { x: 0.64, y: 0.58, s: 7 },
+                            { x: 0.72, y: 0.24, s: 8 }, { x: 0.88, y: 0.72, s: 6 }
                         ]
                         DiamondDot {
                             required property var modelData
@@ -2829,22 +2890,19 @@ Item {
                         anchors.top: parent.top
                         anchors.margins: 8
                         spacing: 4
-                        opacity: (profileWin.hovered || profileWin.editing) ? 1.0 : 0.0
-                        visible: opacity > 0.02
+                        z: 6
+                        opacity: (profileWin.hovered || widgetsRoot.profileEditorOpen) ? 1.0 : 0.9
                         Behavior on opacity { NumberAnimation { duration: 120 } }
 
                         Rectangle {
                             width: 22; height: 22; radius: 11
-                            color: profileWin.editing ? themeHub.accentA : "#FFFFFF"
+                            color: (widgetsRoot.profileEditorOpen || profEditBtnMa.containsMouse) ? profileWin.cardAccentA : "#FFFFFF"
                             border.color: themeHub.darkInk; border.width: 2
-                            Text { anchors.centerIn: parent; text: profileWin.editing ? "✓" : "✎"; font.pixelSize: 11; font.weight: Font.Black; color: profileWin.editing ? "#FFFFFF" : themeHub.darkInk }
+                            Text { anchors.centerIn: parent; text: "✎"; font.pixelSize: 11; font.weight: Font.Black; color: (widgetsRoot.profileEditorOpen || profEditBtnMa.containsMouse) ? "#FFFFFF" : themeHub.darkInk }
                             MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (profileWin.editing)
-                                        themeHub.saveProfile(nameEdit.text.trim() || themeHub.profileName, statusEdit.text.trim())
-                                    profileWin.editing = !profileWin.editing
-                                }
+                                id: profEditBtnMa
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: widgetsRoot.openProfileEditor()
                             }
                         }
                         Rectangle {
@@ -2865,7 +2923,7 @@ Item {
                 width: 64
                 height: 64
                 radius: 32
-                color: themeHub.accentB
+                color: profileWin.cardAccentB
                 inkColor: themeHub.darkInk
                 borderWidth: 3
                 shadowShift: 3
@@ -2873,12 +2931,31 @@ Item {
                 pressedState: avMa.pressed
                 Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
 
-                Image {
-                    id: avImg
+                Rectangle {
+                    id: avMask
                     anchors.fill: parent
-                    source: themeHub.profileAvatarUrl
-                    fillMode: Image.PreserveAspectCrop
-                    visible: themeHub.profileAvatarUrl.length > 0 && status === Image.Ready
+                    radius: 29
+                    visible: false
+                    layer.enabled: true
+                }
+
+                Item {
+                    anchors.fill: parent
+                    visible: themeHub.profileAvatarUrl.length > 0 && avImg.status === Image.Ready
+                    layer.enabled: visible
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: avMask
+                    }
+                    Image {
+                        id: avImg
+                        anchors.fill: parent
+                        source: themeHub.profileAvatarUrl
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: true
+                        smooth: true
+                    }
                 }
 
                 Text {
@@ -2893,8 +2970,8 @@ Item {
                 Burst {
                     id: avBurst
                     anchors.centerIn: parent
-                    colorA: themeHub.accentA
-                    colorB: themeHub.accentB
+                    colorA: profileWin.cardAccentA
+                    colorB: profileWin.cardAccentB
                     inkColor: themeHub.darkInk
                 }
 
@@ -2912,7 +2989,7 @@ Item {
                 }
             }
 
-            // Name & Machine / Inline Editor
+            // Name & Machine / Double-click to open Profile Editor modal
             Item {
                 anchors.left: avatarBadge.right
                 anchors.right: parent.right
@@ -2921,25 +2998,22 @@ Item {
                 y: 94
                 height: 44
 
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    onDoubleTapped: widgetsRoot.openProfileEditor()
+                }
+
                 Column {
                     anchors.fill: parent
                     visible: !profileWin.editing
                     spacing: 1
-                    Row {
-                        spacing: 5
-                        Text {
-                            text: themeHub.profileName
-                            font.pixelSize: 15
-                            font.weight: Font.Black
-                            color: themeHub.darkInk
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "@" + (WindowTracker.machineName || "sekaidesk").toLowerCase()
-                            font.pixelSize: 10
-                            font.weight: Font.Bold
-                            color: "#881A1B2E"
-                        }
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: themeHub.profileName
+                        font.pixelSize: 15
+                        font.weight: Font.Black
+                        color: themeHub.darkInk
                     }
                     Text {
                         text: themeHub.profileStatus
@@ -3065,8 +3139,8 @@ Item {
                                 radius: 5
                                 gradient: Gradient {
                                     orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: themeHub.accentB }
-                                    GradientStop { position: 1.0; color: themeHub.accentA }
+                                    GradientStop { position: 0.0; color: profileWin.cardAccentB }
+                                    GradientStop { position: 1.0; color: profileWin.cardAccentA }
                                 }
                             }
                             Repeater {
@@ -3139,6 +3213,553 @@ Item {
                                 else if (modelData.id === "shot") WindowTracker.takeScreenshot()
                                 else if (modelData.id === "themes") themeHub.settingsOpen = true
                                 else if (modelData.id === "lock") WindowTracker.lockWorkstation()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // 3B. PROFILE CARD EDITOR MODAL (Avatar, Banner, Name, Status, Card Color)
+    // =========================================================================
+    PanelWindow {
+        id: profileEditorWin
+        visible: widgetsRoot.profileEditorOpen && !widgetsRoot.fullscreenActive
+        clickThrough: false
+        desktopLayer: false
+        desktopAllowFocus: true
+        color: "transparent"
+
+        readonly property int targetW: 400
+        readonly property int targetH: Math.min(542, Math.max(380, widgetsRoot.themeHub.screenH - 56))
+        property bool pickingFile: false
+        property bool draggingNow: false
+        property double lastDragMs: 0
+        property int savedX: -9999
+        property int savedY: -9999
+        readonly property int targetX: (savedX >= 0 && savedX <= Math.max(0, widgetsRoot.themeHub.screenW - 80))
+            ? savedX
+            : Math.round((widgetsRoot.themeHub.screenW - targetW) * 0.5)
+        readonly property int targetY: (savedY >= 40 && savedY <= Math.max(40, widgetsRoot.themeHub.screenH - 80))
+            ? savedY
+            : Math.round((widgetsRoot.themeHub.screenH - targetH) * 0.5)
+
+        readonly property var accentSwatches: [
+            "#33AAEE", "#FF66AA", "#7AE0B8", "#A78BFA", "#F472B6", "#FB7185", "#FB923C", "#FBBF24",
+            "#2DD4BF", "#60A5FA", "#818CF8", "#E879F9", "#EF4444", "#22C55E", "#F59E0B", "#64748B"
+        ]
+        readonly property color effAccentA: (themeHub.profileAccentHex && themeHub.profileAccentHex !== "")
+            ? themeHub.profileAccentHex
+            : themeHub.accentA
+        readonly property color effAccentB: (themeHub.profileAccentHex && themeHub.profileAccentHex !== "")
+            ? Qt.lighter(themeHub.profileAccentHex, 1.24)
+            : themeHub.accentB
+
+        function syncGeo() {
+            if (!draggingNow)
+                setPanelGeometry(targetX, targetY, targetW, targetH)
+        }
+
+        function loadFields() {
+            if (!peNameInput.activeFocus)
+                peNameInput.text = themeHub.profileName
+            if (!peStatusInput.activeFocus)
+                peStatusInput.text = themeHub.profileStatus
+            if (!peHexInput.activeFocus)
+                peHexInput.text = themeHub.profileAccentHex !== "" ? themeHub.profileAccentHex : String(themeHub.accentA).toUpperCase()
+        }
+
+        x: targetX
+        y: targetY
+        width: targetW
+        height: targetH
+
+        Component.onCompleted: {
+            syncGeo()
+            loadFields()
+        }
+        onTargetXChanged: syncGeo()
+        onTargetYChanged: syncGeo()
+        onTargetHChanged: syncGeo()
+        onVisibleChanged: {
+            if (visible) {
+                syncGeo()
+                loadFields()
+                focusActivate()
+                peEscScope.forceActiveFocus()
+            } else {
+                draggingNow = false
+            }
+        }
+        onWindowDeactivated: {
+            if (widgetsRoot.profileEditorOpen && !draggingNow && !pickingFile)
+                widgetsRoot.profileEditorOpen = false
+        }
+
+        Connections {
+            target: widgetsRoot.themeHub
+            function onProfileNameChanged() { if (!peNameInput.activeFocus) peNameInput.text = themeHub.profileName }
+            function onProfileStatusChanged() { if (!peStatusInput.activeFocus) peStatusInput.text = themeHub.profileStatus }
+            function onProfileAccentHexChanged() {
+                if (!peHexInput.activeFocus)
+                    peHexInput.text = themeHub.profileAccentHex !== "" ? themeHub.profileAccentHex : String(themeHub.accentA).toUpperCase()
+            }
+        }
+
+        Item {
+            id: peEscScope
+            anchors.fill: parent
+            focus: true
+            Keys.onEscapePressed: widgetsRoot.profileEditorOpen = false
+
+            Rectangle {
+                x: 5; y: 5
+                width: parent.width - 6; height: parent.height - 6
+                radius: 22
+                color: themeHub.darkInk
+            }
+
+            Rectangle {
+                id: peCard
+                x: 0; y: 0
+                width: parent.width - 6; height: parent.height - 6
+                radius: 22
+                color: "#FFFDF9"
+                border.width: 3
+                border.color: themeHub.darkInk
+
+                DotField {
+                    anchors.fill: parent; anchors.margins: 4
+                    color: themeHub.darkInk; dotAlpha: 0.04; step: 12
+                }
+
+                Item {
+                    id: peHeader
+                    anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                    anchors.margins: 14
+                    height: 34
+
+                    MouseArea {
+                        anchors.left: parent.left; anchors.right: peCloseBtn.left; anchors.rightMargin: 8
+                        anchors.top: parent.top; anchors.bottom: parent.bottom
+                        cursorShape: profileEditorWin.draggingNow ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        onPressed: {
+                            profileEditorWin.draggingNow = true
+                            profileEditorWin.lastDragMs = Date.now()
+                            profileEditorWin.beginNativeDrag(0, 44, themeHub.screenW - 80, themeHub.screenH - 80)
+                        }
+                        onPositionChanged: {
+                            if (!profileEditorWin.draggingNow) return
+                            const now = Date.now()
+                            if ((now - profileEditorWin.lastDragMs) >= 16) {
+                                profileEditorWin.lastDragMs = now
+                                profileEditorWin.stepNativeDrag()
+                            }
+                        }
+                        onReleased: {
+                            if (profileEditorWin.draggingNow) {
+                                profileEditorWin.stepNativeDrag()
+                                profileEditorWin.endNativeDrag()
+                                profileEditorWin.savedX = profileEditorWin.x
+                                profileEditorWin.savedY = profileEditorWin.y
+                                profileEditorWin.draggingNow = false
+                            }
+                        }
+                        onCanceled: {
+                            if (profileEditorWin.draggingNow) {
+                                profileEditorWin.endNativeDrag()
+                                profileEditorWin.draggingNow = false
+                            }
+                        }
+                    }
+
+                    Row {
+                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                        DiamondDot {
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 12; color: profileEditorWin.effAccentA; borderColor: themeHub.darkInk; borderWidth: 2
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "PROFILE CARD · CUSTOMIZE"
+                            font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; font.letterSpacing: 0.6
+                            color: themeHub.darkInk
+                        }
+                    }
+
+                    Rectangle {
+                        id: peCloseBtn
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: 26; height: 26; radius: 13
+                        color: peCloseMa.containsMouse ? "#FF5E7E" : "#FFFFFF"
+                        border.width: 2; border.color: themeHub.darkInk
+                        Text {
+                            anchors.centerIn: parent; text: "×"
+                            font.pixelSize: 14; font.weight: Font.Black
+                            color: peCloseMa.containsMouse ? "#FFFFFF" : themeHub.darkInk
+                        }
+                        MouseArea {
+                            id: peCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: widgetsRoot.profileEditorOpen = false
+                        }
+                    }
+                }
+
+                Flickable {
+                    id: peBodyScroll
+                    anchors.top: peHeader.bottom; anchors.topMargin: 10
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.right: parent.right; anchors.rightMargin: 14
+                    anchors.bottom: peFooter.top; anchors.bottomMargin: 10
+                    clip: true
+                    contentWidth: width
+                    contentHeight: peBodyCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Column {
+                        id: peBodyCol
+                        width: peBodyScroll.width
+                        spacing: 10
+
+                        Rectangle {
+                            width: parent.width; height: 112; radius: 14
+                            color: "#F8FAFF"; border.width: 2; border.color: themeHub.darkInk
+
+                            Row {
+                                anchors.fill: parent; anchors.margins: 10; spacing: 10
+
+                                Row {
+                                    width: (parent.width - 10) * 0.5; height: parent.height; spacing: 8
+                                    Rectangle {
+                                        width: 56; height: 56; radius: 28; anchors.verticalCenter: parent.verticalCenter
+                                        color: profileEditorWin.effAccentB
+                                        border.width: 2.5; border.color: themeHub.darkInk
+                                        Rectangle {
+                                            id: peAvMask
+                                            anchors.fill: parent; anchors.margins: 2.5; radius: 25
+                                            visible: false; layer.enabled: true
+                                        }
+                                        Item {
+                                            anchors.fill: parent; anchors.margins: 2.5
+                                            visible: themeHub.profileAvatarUrl.length > 0 && peAvImg.status === Image.Ready
+                                            layer.enabled: visible
+                                            layer.effect: MultiEffect {
+                                                maskEnabled: true
+                                                maskSource: peAvMask
+                                            }
+                                            Image {
+                                                id: peAvImg
+                                                anchors.fill: parent; source: themeHub.profileAvatarUrl
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true; cache: true; smooth: true
+                                            }
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: !peAvImg.visible
+                                            text: (themeHub.profileName || "Y").charAt(0).toUpperCase()
+                                            font.pixelSize: 22; font.weight: Font.Black; color: "#FFFFFF"
+                                        }
+                                    }
+                                    Column {
+                                        width: parent.width - 64; anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                                        Text { text: "AVATAR"; font.pixelSize: 9; font.weight: Font.Black; color: "#64748B" }
+                                        Rectangle {
+                                            width: parent.width; height: 26; radius: 8
+                                            color: pePickAvMa.containsMouse ? profileEditorWin.effAccentA : "#FFFFFF"
+                                            border.width: 1.5; border.color: themeHub.darkInk
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: themeHub.profileAvatarUrl !== "" ? "Change" : "Pick Image"
+                                                font.pixelSize: 10; font.weight: Font.Black
+                                                color: pePickAvMa.containsMouse ? "#FFFFFF" : themeHub.darkInk
+                                            }
+                                            MouseArea {
+                                                id: pePickAvMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    profileEditorWin.pickingFile = true
+                                                    const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                                                    profileEditorWin.pickingFile = false
+                                                    if (url && url.length > 0)
+                                                        themeHub.setProfileAvatar(url)
+                                                    profileEditorWin.focusActivate()
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            visible: themeHub.profileAvatarUrl !== ""
+                                            width: parent.width; height: 22; radius: 7
+                                            color: "#FEE2E2"; border.width: 1.5; border.color: themeHub.darkInk
+                                            Text { anchors.centerIn: parent; text: "Clear"; font.pixelSize: 9; font.weight: Font.Black; color: "#DC2626" }
+                                            MouseArea {
+                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                onClicked: themeHub.setProfileAvatar("")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Column {
+                                    width: (parent.width - 10) * 0.5; height: parent.height; spacing: 6
+                                    Text { text: "BANNER"; font.pixelSize: 9; font.weight: Font.Black; color: "#64748B" }
+                                    Rectangle {
+                                        width: parent.width; height: 34; radius: 8
+                                        border.width: 1.5; border.color: themeHub.darkInk
+                                        gradient: Gradient {
+                                            orientation: Gradient.Vertical
+                                            GradientStop { position: 0.0; color: profileEditorWin.effAccentA }
+                                            GradientStop { position: 1.0; color: profileEditorWin.effAccentB }
+                                        }
+                                        Rectangle {
+                                            id: peBnMask
+                                            anchors.fill: parent; anchors.margins: 1.5; radius: 6.5
+                                            visible: false; layer.enabled: true
+                                        }
+                                        Item {
+                                            anchors.fill: parent; anchors.margins: 1.5
+                                            visible: themeHub.profileBannerUrl.length > 0 && peBnImg.status === Image.Ready
+                                            layer.enabled: visible
+                                            layer.effect: MultiEffect {
+                                                maskEnabled: true
+                                                maskSource: peBnMask
+                                            }
+                                            Image {
+                                                id: peBnImg
+                                                anchors.fill: parent; source: themeHub.profileBannerUrl
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true; cache: true; smooth: true
+                                            }
+                                        }
+                                    }
+                                    Row {
+                                        width: parent.width; height: 26; spacing: 4
+                                        Rectangle {
+                                            width: themeHub.profileBannerUrl !== "" ? (parent.width - 48) : parent.width
+                                            height: 26; radius: 8
+                                            color: pePickBnMa.containsMouse ? profileEditorWin.effAccentA : "#FFFFFF"
+                                            border.width: 1.5; border.color: themeHub.darkInk
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: themeHub.profileBannerUrl !== "" ? "Change" : "Pick Banner"
+                                                font.pixelSize: 10; font.weight: Font.Black
+                                                color: pePickBnMa.containsMouse ? "#FFFFFF" : themeHub.darkInk
+                                            }
+                                            MouseArea {
+                                                id: pePickBnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    profileEditorWin.pickingFile = true
+                                                    const url = SystemControl.pickImageFile("Choose Profile Banner")
+                                                    profileEditorWin.pickingFile = false
+                                                    if (url && url.length > 0)
+                                                        themeHub.setProfileBanner(url)
+                                                    profileEditorWin.focusActivate()
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            visible: themeHub.profileBannerUrl !== ""
+                                            width: 44; height: 26; radius: 8
+                                            color: "#FEE2E2"; border.width: 1.5; border.color: themeHub.darkInk
+                                            Text { anchors.centerIn: parent; text: "Reset"; font.pixelSize: 9; font.weight: Font.Black; color: "#DC2626" }
+                                            MouseArea {
+                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                onClicked: themeHub.setProfileBanner("")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width; height: 118; radius: 14
+                            color: "#FFFFFF"; border.width: 2; border.color: themeHub.darkInk
+
+                            Column {
+                                anchors.fill: parent; anchors.margins: 10; spacing: 8
+
+                                Column {
+                                    width: parent.width; spacing: 3
+                                    Text { text: "DISPLAY NAME"; font.pixelSize: 9; font.weight: Font.Black; color: "#64748B" }
+                                    Rectangle {
+                                        width: parent.width; height: 30; radius: 8
+                                        color: "#F3F5FA"
+                                        border.width: peNameInput.activeFocus ? 2 : 1.5
+                                        border.color: peNameInput.activeFocus ? profileEditorWin.effAccentA : themeHub.darkInk
+                                        TextInput {
+                                            id: peNameInput
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
+                                            color: themeHub.darkInk
+                                            maximumLength: 32
+                                            selectByMouse: true
+                                            onTextEdited: {
+                                                if (text.trim() !== "")
+                                                    themeHub.saveProfile(text, peStatusInput.text)
+                                            }
+                                            onEditingFinished: {
+                                                themeHub.saveProfile(text.trim() || themeHub.profileName, peStatusInput.text)
+                                                if (text.trim() === "")
+                                                    text = themeHub.profileName
+                                            }
+                                            onAccepted: peEscScope.forceActiveFocus()
+                                        }
+                                    }
+                                }
+
+                                Column {
+                                    width: parent.width; spacing: 3
+                                    Text { text: "STATUS / BIO"; font.pixelSize: 9; font.weight: Font.Black; color: "#64748B" }
+                                    Rectangle {
+                                        width: parent.width; height: 30; radius: 8
+                                        color: "#F3F5FA"
+                                        border.width: peStatusInput.activeFocus ? 2 : 1.5
+                                        border.color: peStatusInput.activeFocus ? profileEditorWin.effAccentA : themeHub.darkInk
+                                        TextInput {
+                                            id: peStatusInput
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
+                                            color: themeHub.darkInk
+                                            maximumLength: 60
+                                            selectByMouse: true
+                                            onTextEdited: {
+                                                if (text.trim() !== "")
+                                                    themeHub.saveProfile(peNameInput.text.trim() || themeHub.profileName, text)
+                                            }
+                                            onEditingFinished: {
+                                                themeHub.saveProfile(peNameInput.text.trim() || themeHub.profileName, text.trim() || themeHub.profileStatus)
+                                                if (text.trim() === "")
+                                                    text = themeHub.profileStatus
+                                            }
+                                            onAccepted: peEscScope.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width; height: 158; radius: 14
+                            color: "#FFFFFF"; border.width: 2; border.color: themeHub.darkInk
+
+                            Column {
+                                anchors.fill: parent; anchors.margins: 10; spacing: 8
+
+                                Item {
+                                    width: parent.width; height: 24
+                                    Text {
+                                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                        text: "CARD ACCENT COLOR"
+                                        font.pixelSize: 9; font.weight: Font.Black; color: "#64748B"
+                                    }
+                                    Rectangle {
+                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                        height: 22; width: peSyncTxt.implicitWidth + 16; radius: 11
+                                        color: themeHub.profileAccentHex === "" ? themeHub.accentA : "#F1F5F9"
+                                        border.width: 1.5; border.color: themeHub.darkInk
+                                        Text {
+                                            id: peSyncTxt; anchors.centerIn: parent
+                                            text: themeHub.profileAccentHex === "" ? "✓ Synced with Theme" : "Sync Theme"
+                                            font.pixelSize: 9; font.weight: Font.Black
+                                            color: themeHub.profileAccentHex === "" ? "#FFFFFF" : themeHub.darkInk
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                            onClicked: themeHub.setProfileAccent("")
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    width: parent.width; height: 30; spacing: 8
+                                    Rectangle {
+                                        width: 40; height: 30; radius: 8
+                                        color: profileEditorWin.effAccentA
+                                        border.width: 2; border.color: themeHub.darkInk
+                                    }
+                                    Rectangle {
+                                        width: parent.width - 48; height: 30; radius: 8
+                                        color: "#F3F5FA"
+                                        border.width: peHexInput.activeFocus ? 2 : 1.5
+                                        border.color: peHexInput.activeFocus ? profileEditorWin.effAccentA : themeHub.darkInk
+                                        Row {
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "HEX"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold; color: "#64748B" }
+                                            TextInput {
+                                                id: peHexInput
+                                                width: parent.width - 32; anchors.verticalCenter: parent.verticalCenter
+                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold
+                                                color: themeHub.darkInk
+                                                maximumLength: 7
+                                                selectByMouse: true
+                                                onTextEdited: {
+                                                    let v = text.trim()
+                                                    if (v.length === 6 && v[0] !== "#") v = "#" + v
+                                                    if (/^#[0-9A-Fa-f]{6}$/.test(v))
+                                                        themeHub.setProfileAccent(v)
+                                                }
+                                                onAccepted: peEscScope.forceActiveFocus()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Grid {
+                                    width: parent.width
+                                    columns: 8
+                                    columnSpacing: 8
+                                    rowSpacing: 8
+                                    Repeater {
+                                        model: profileEditorWin.accentSwatches
+                                        delegate: Rectangle {
+                                            required property string modelData
+                                            readonly property bool isSel: themeHub.profileAccentHex === modelData
+                                            width: Math.floor((peBodyCol.width - 20 - 56) / 8)
+                                            height: 24; radius: 7
+                                            color: modelData
+                                            border.width: isSel ? 2.5 : 1.5
+                                            border.color: themeHub.darkInk
+                                            scale: isSel ? 1.08 : 1.0
+                                            MouseArea {
+                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                onClicked: themeHub.setProfileAccent(modelData)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    id: peFooter
+                    anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                    anchors.margins: 14
+                    height: 34
+
+                    Rectangle {
+                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                        width: 124; height: 32; radius: 10
+                        color: "#F1F5F9"; border.width: 2; border.color: themeHub.darkInk
+                        Text { anchors.centerIn: parent; text: "Reset Accent"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setProfileAccent("") }
+                    }
+
+                    Rectangle {
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: 104; height: 32; radius: 10
+                        color: profileEditorWin.effAccentA; border.width: 2; border.color: themeHub.darkInk
+                        Text { anchors.centerIn: parent; text: "Done"; font.pixelSize: 11; font.weight: Font.Black; color: "#FFFFFF" }
+                        MouseArea {
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                themeHub.saveProfile(peNameInput.text.trim() || themeHub.profileName, peStatusInput.text.trim() || themeHub.profileStatus)
+                                widgetsRoot.profileEditorOpen = false
                             }
                         }
                     }

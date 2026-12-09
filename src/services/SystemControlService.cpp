@@ -620,7 +620,7 @@ SystemControlService::SystemControlService(QObject* parent)
     registerHotkeys();
 
     m_altTabRevealTimer.setSingleShot(true);
-    m_altTabRevealTimer.setInterval(155);
+    m_altTabRevealTimer.setInterval(80);
     connect(&m_altTabRevealTimer, &QTimer::timeout, this, [this]() {
         if (m_destroyed.load(std::memory_order_acquire) || !m_altTabUiPending || m_altTabUiRevealed)
             return;

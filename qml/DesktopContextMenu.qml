@@ -21,10 +21,20 @@ Item {
     property int newRowY: 128
     property double openedAt: 0
 
-    readonly property int shadow: 4
-    readonly property int cardW: 238
-    readonly property int subW: 174
+    readonly property int shadow: 5
+    readonly property int cardW: 262
+    readonly property int subW: 192
     readonly property bool darkBg: !!(themeHub && themeHub.phoneDarkMode)
+    readonly property color inkCol: (themeHub && themeHub.darkInk) ? themeHub.darkInk : "#1A1B2E"
+    readonly property color accentACol: (themeHub && themeHub.accentA) ? themeHub.accentA : "#33AAEE"
+    readonly property color accentBCol: (themeHub && themeHub.accentB) ? themeHub.accentB : "#FF66AA"
+    readonly property color cardBgCol: darkBg ? "#181C2E" : "#FFFDF9"
+    readonly property color hoverBgCol: darkBg
+        ? Qt.rgba(accentACol.r, accentACol.g, accentACol.b, 0.24)
+        : (themeHub && themeHub.hoverTint ? themeHub.hoverTint : "#E8F6FF")
+    readonly property string bandTag: (themeHub && themeHub.currentBand && themeHub.currentBand.shortName)
+        ? String(themeHub.currentBand.shortName)
+        : "SEKAI"
 
     readonly property int minX: (themeHub && themeHub.virtMinX !== undefined) ? themeHub.virtMinX : 0
     readonly property int minY: (themeHub && themeHub.virtMinY !== undefined) ? themeHub.virtMinY : 0
@@ -92,26 +102,26 @@ Item {
     }
 
     readonly property var newSubItems: [
-        { id: "newFolder", icon: "folder-2",      label: "Folder",        sep: false },
-        { id: "newLink",   icon: "copy",          label: "Shortcut",      sep: true  },
-        { id: "newText",   icon: "document-text", label: "Text Document", sep: false }
+        { id: "newFolder", icon: "folder-2",      label: "Folder",        tint: "#FBBF24", sep: false },
+        { id: "newLink",   icon: "copy",          label: "Shortcut",      tint: "#38BDF8", sep: true  },
+        { id: "newText",   icon: "document-text", label: "Text Document", tint: "#A78BFA", sep: false }
     ]
 
     readonly property var menuItems: {
         const items = [
-            { id: "showIcons",   icon: "checklist", label: "Show Desktop Icons", sub: deskMenuRoot.iconsVis ? "ON" : "OFF", sep: false },
-            { id: "refresh",     icon: "restart",   label: "Refresh Desktop",    sub: "F5",   sep: false },
-            { id: "reduceMem",   icon: "rocket",    label: "Reduce Memory",      sub: "Deep", sep: true  },
-            { id: "terminal",    icon: "command",   label: "Open Terminal",      sub: "",     sep: false },
-            { id: "newMenu",     icon: "folder-2",  label: "New",                sub: "▸",    sep: true  },
-            { id: "editWidgets", icon: "pen",       label: (themeHub && themeHub.editMode) ? "Done Editing Widgets" : "Edit Desktop Widgets", sub: "", sep: false },
-            { id: "wallpaper",   icon: "gallery",   label: "Change Wallpaper",   sub: "",     sep: false },
-            { id: "display",     icon: "monitor",   label: "Display Settings",   sub: "",     sep: (SystemControl.gpuControlPanelLabel === "") }
+            { id: "showIcons",   icon: "checklist", label: "Show Desktop Icons", sub: deskMenuRoot.iconsVis ? "ON" : "OFF", tint: "#34D399", pillKind: deskMenuRoot.iconsVis ? "on" : "off", sep: false },
+            { id: "refresh",     icon: "restart",   label: "Refresh Desktop",    sub: "F5",   tint: "#38BDF8", pillKind: "key", sep: false },
+            { id: "reduceMem",   icon: "rocket",    label: "Reduce Memory",      sub: "Deep", tint: "#F472B6", pillKind: "accentB", sep: true  },
+            { id: "terminal",    icon: "command",   label: "Open Terminal",      sub: "",     tint: "#A78BFA", pillKind: "", sep: false },
+            { id: "newMenu",     icon: "folder-2",  label: "New",                sub: "▸",    tint: "#FBBF24", pillKind: "arrow", sep: true  },
+            { id: "editWidgets", icon: "pen",       label: (themeHub && themeHub.editMode) ? "Done Editing Widgets" : "Edit Desktop Widgets", sub: "", tint: String(deskMenuRoot.accentACol), pillKind: "", sep: false },
+            { id: "wallpaper",   icon: "gallery",   label: "Change Wallpaper",   sub: "",     tint: String(deskMenuRoot.accentBCol), pillKind: "", sep: false },
+            { id: "display",     icon: "monitor",   label: "Display Settings",   sub: "",     tint: "#60A5FA", pillKind: "", sep: (SystemControl.gpuControlPanelLabel === "") }
         ]
         const gpuLbl = SystemControl.gpuControlPanelLabel || ""
         if (gpuLbl !== "")
-            items.push({ id: "gpuPanel", icon: "settings", label: gpuLbl, sub: "", sep: true })
-        items.push({ id: "winMenu", icon: "global", label: "Show more options", sub: "Shift+RMB", sep: false })
+            items.push({ id: "gpuPanel", icon: "settings", label: gpuLbl, sub: "", tint: "#2DD4BF", pillKind: "", sep: true })
+        items.push({ id: "winMenu", icon: "global", label: "Show more options", sub: "Shift+RMB", tint: "#94A3B8", pillKind: "key", sep: false })
         return items
     }
 
@@ -215,8 +225,8 @@ Item {
             y: deskMenuRoot.shadow
             width: deskMenuRoot.cardW
             height: cardRect.height
-            radius: 15
-            color: "#1A1B2E"
+            radius: 17
+            color: deskMenuRoot.inkCol
         }
 
         Rectangle {
@@ -224,18 +234,54 @@ Item {
             x: 0
             y: 0
             width: deskMenuRoot.cardW
-            height: menuCol.implicitHeight + 16
-            radius: 15
-            color: deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneCardBg : "#F8FAFC"
+            height: menuCol.implicitHeight + 22
+            radius: 17
+            color: deskMenuRoot.cardBgCol
             border.width: 2.5
-            border.color: "#1A1B2E"
+            border.color: deskMenuRoot.inkCol
+            clip: true
+
+            // Subtle SekaiPop halftone background
+            Canvas {
+                anchors.fill: parent
+                anchors.margins: 3
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.fillStyle = deskMenuRoot.darkBg ? "#FFFFFF" : String(deskMenuRoot.inkCol)
+                    ctx.globalAlpha = deskMenuRoot.darkBg ? 0.045 : 0.04
+                    const step = 11
+                    for (let y = 6; y < height; y += step) {
+                        for (let x = 6; x < width; x += step) {
+                            ctx.beginPath()
+                            ctx.arc(x, y, 1.2, 0, Math.PI * 2)
+                            ctx.fill()
+                        }
+                    }
+                }
+            }
+
+            // Slim SekaiPop top gradient accent strip (no awkward header banner)
+            Rectangle {
+                id: menuAccentBar
+                x: 10
+                y: 7
+                width: parent.width - 20
+                height: 4
+                radius: 2
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: deskMenuRoot.accentACol }
+                    GradientStop { position: 1.0; color: deskMenuRoot.accentBCol }
+                }
+            }
 
             Column {
                 id: menuCol
                 x: 8
-                y: 8
+                y: menuAccentBar.y + menuAccentBar.height + 5
                 width: deskMenuRoot.cardW - 16
-                spacing: 2
+                spacing: 3
 
                 Repeater {
                     model: deskMenuRoot.menuItems
@@ -243,7 +289,7 @@ Item {
                         id: rowWrap
                         required property var modelData
                         width: menuCol.width
-                        spacing: 2
+                        spacing: 3
 
                         onYChanged: {
                             if (modelData.id === "newMenu")
@@ -257,49 +303,83 @@ Item {
                         Rectangle {
                             id: menuRowRect
                             readonly property bool rowActive: itemMa.containsMouse || (modelData.id === "newMenu" && deskMenuRoot.newSubOpen)
+                            readonly property color rowTint: modelData.tint || String(deskMenuRoot.accentACol)
                             width: parent.width
-                            height: 30
-                            radius: 8
-                            color: rowActive
-                                ? (deskMenuRoot.themeHub ? deskMenuRoot.themeHub.hoverTint : "#D9FFF6")
-                                : "transparent"
-                            border.width: rowActive ? 1.5 : 0
-                            border.color: "#1A1B2E"
+                            height: 31
+                            radius: 9
+                            color: rowActive ? deskMenuRoot.hoverBgCol : "transparent"
+                            border.width: rowActive ? 2 : 0
+                            border.color: deskMenuRoot.inkCol
 
                             Row {
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 7
                                 spacing: 8
 
-                                Image {
+                                // Pastel SekaiPop Icon Chip
+                                Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 14
-                                    height: 14
-                                    sourceSize.width: 24
-                                    sourceSize.height: 24
-                                    smooth: true
-                                    source: deskMenuRoot.iconUrl(modelData.icon, menuRowRect.rowActive)
+                                    width: 21; height: 21; radius: 6
+                                    color: menuRowRect.rowActive
+                                        ? menuRowRect.rowTint
+                                        : Qt.rgba(menuRowRect.rowTint.r, menuRowRect.rowTint.g, menuRowRect.rowTint.b, deskMenuRoot.darkBg ? 0.24 : 0.20)
+                                    border.width: menuRowRect.rowActive ? 1.5 : 1
+                                    border.color: menuRowRect.rowActive
+                                        ? deskMenuRoot.inkCol
+                                        : Qt.rgba(menuRowRect.rowTint.r, menuRowRect.rowTint.g, menuRowRect.rowTint.b, 0.55)
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 12
+                                        height: 12
+                                        sourceSize.width: 22
+                                        sourceSize.height: 22
+                                        smooth: true
+                                        source: deskMenuRoot.iconUrl(modelData.icon, menuRowRect.rowActive)
+                                    }
                                 }
+
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.max(60, parent.width - 22 - (subLbl.visible ? subLbl.implicitWidth + 6 : 0))
+                                    width: Math.max(60, parent.width - 30 - (subBadge.visible ? subBadge.width + 6 : 0))
                                     elide: Text.ElideRight
                                     text: modelData.label
                                     font.family: "Segoe UI"
                                     font.pixelSize: 12
-                                    font.weight: menuRowRect.rowActive ? Font.Bold : Font.DemiBold
-                                    color: menuRowRect.rowActive ? "#1A1B2E" : (deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneInk : "#1A1B2E")
+                                    font.weight: menuRowRect.rowActive ? Font.Black : Font.DemiBold
+                                    color: (menuRowRect.rowActive && !deskMenuRoot.darkBg)
+                                        ? deskMenuRoot.inkCol
+                                        : (deskMenuRoot.darkBg ? "#F1F5F9" : deskMenuRoot.inkCol)
                                 }
-                                Text {
-                                    id: subLbl
+
+                                // Styled Keycap / Status Pill
+                                Rectangle {
+                                    id: subBadge
                                     visible: modelData.sub !== ""
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.sub
-                                    font.family: "Consolas"
-                                    font.pixelSize: modelData.id === "newMenu" ? 11 : 9
-                                    font.weight: Font.Bold
-                                    color: menuRowRect.rowActive ? "#1A1B2E" : (deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneMutedInk : "#64748B")
+                                    width: subLbl.implicitWidth + 10
+                                    height: 18
+                                    radius: 6
+                                    color: {
+                                        if (modelData.pillKind === "on") return "#7AE0B8"
+                                        if (modelData.pillKind === "off") return "#FFE4EA"
+                                        if (modelData.pillKind === "accentB") return deskMenuRoot.accentBCol
+                                        if (modelData.pillKind === "arrow") return Qt.rgba(menuRowRect.rowTint.r, menuRowRect.rowTint.g, menuRowRect.rowTint.b, 0.28)
+                                        return deskMenuRoot.darkBg ? "#252B44" : "#FFFFFF"
+                                    }
+                                    border.width: 1.5
+                                    border.color: deskMenuRoot.inkCol
+
+                                    Text {
+                                        id: subLbl
+                                        anchors.centerIn: parent
+                                        text: modelData.sub
+                                        font.family: "Consolas"
+                                        font.pixelSize: modelData.id === "newMenu" ? 10 : 9
+                                        font.weight: Font.Bold
+                                        color: (modelData.pillKind === "key" && deskMenuRoot.darkBg) ? "#F1F5F9" : deskMenuRoot.inkCol
+                                    }
                                 }
                             }
 
@@ -326,13 +406,39 @@ Item {
                             }
                         }
 
-                        Rectangle {
+                        // Decorated divider with center mini diamond
+                        Item {
                             visible: !!modelData.sep
                             width: parent.width - 8
                             anchors.horizontalCenter: parent.horizontalCenter
-                            height: 1
-                            color: deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneBorder : "#CBD5E1"
-                            opacity: 0.45
+                            height: 6
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: sepDiamond.left
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1.5
+                                radius: 1
+                                color: deskMenuRoot.accentACol
+                                opacity: 0.45
+                            }
+                            Rectangle {
+                                id: sepDiamond
+                                anchors.centerIn: parent
+                                width: 5; height: 5; rotation: 45; radius: 1
+                                color: deskMenuRoot.accentBCol
+                                border.width: 1; border.color: deskMenuRoot.inkCol
+                            }
+                            Rectangle {
+                                anchors.left: sepDiamond.right
+                                anchors.leftMargin: 6
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1.5
+                                radius: 1
+                                color: deskMenuRoot.accentBCol
+                                opacity: 0.45
+                            }
                         }
                     }
                 }
@@ -373,8 +479,8 @@ Item {
             y: deskMenuRoot.shadow
             width: deskMenuRoot.subW
             height: subCard.height
-            radius: 13
-            color: "#1A1B2E"
+            radius: 15
+            color: deskMenuRoot.inkCol
         }
 
         Rectangle {
@@ -382,11 +488,22 @@ Item {
             x: 0
             y: 0
             width: deskMenuRoot.subW
-            height: subCol.implicitHeight + 14
-            radius: 13
-            color: deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneCardBg : "#F8FAFC"
+            height: subCol.implicitHeight + 21
+            radius: 15
+            color: deskMenuRoot.cardBgCol
             border.width: 2.5
-            border.color: "#1A1B2E"
+            border.color: deskMenuRoot.inkCol
+            clip: true
+
+            Rectangle {
+                x: 6; y: 5
+                width: parent.width - 12; height: 4; radius: 2
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: deskMenuRoot.accentACol }
+                    GradientStop { position: 1.0; color: deskMenuRoot.accentBCol }
+                }
+            }
 
             HoverHandler {
                 onHoveredChanged: {
@@ -400,49 +517,62 @@ Item {
             Column {
                 id: subCol
                 x: 7
-                y: 7
+                y: 13
                 width: deskMenuRoot.subW - 14
-                spacing: 2
+                spacing: 3
 
                 Repeater {
                     model: deskMenuRoot.newSubItems
                     delegate: Column {
                         required property var modelData
                         width: subCol.width
-                        spacing: 2
+                        spacing: 3
 
                         Rectangle {
+                            id: subRowRect
+                            readonly property color subTint: modelData.tint || String(deskMenuRoot.accentACol)
                             width: parent.width
-                            height: 29
-                            radius: 8
-                            color: subItemMa.containsMouse
-                                ? (deskMenuRoot.themeHub ? deskMenuRoot.themeHub.hoverTint : "#D9FFF6")
-                                : "transparent"
-                            border.width: subItemMa.containsMouse ? 1.5 : 0
-                            border.color: "#1A1B2E"
+                            height: 30
+                            radius: 9
+                            color: subItemMa.containsMouse ? deskMenuRoot.hoverBgCol : "transparent"
+                            border.width: subItemMa.containsMouse ? 2 : 0
+                            border.color: deskMenuRoot.inkCol
 
                             Row {
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
+                                anchors.leftMargin: 6
                                 anchors.rightMargin: 8
                                 spacing: 8
 
-                                Image {
+                                Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 14
-                                    height: 14
-                                    sourceSize.width: 22
-                                    sourceSize.height: 22
-                                    smooth: true
-                                    source: deskMenuRoot.iconUrl(modelData.icon, subItemMa.containsMouse)
+                                    width: 20; height: 20; radius: 6
+                                    color: subItemMa.containsMouse
+                                        ? subRowRect.subTint
+                                        : Qt.rgba(subRowRect.subTint.r, subRowRect.subTint.g, subRowRect.subTint.b, deskMenuRoot.darkBg ? 0.24 : 0.20)
+                                    border.width: subItemMa.containsMouse ? 1.5 : 1
+                                    border.color: subItemMa.containsMouse
+                                        ? deskMenuRoot.inkCol
+                                        : Qt.rgba(subRowRect.subTint.r, subRowRect.subTint.g, subRowRect.subTint.b, 0.55)
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 12
+                                        height: 12
+                                        sourceSize.width: 22
+                                        sourceSize.height: 22
+                                        smooth: true
+                                        source: deskMenuRoot.iconUrl(modelData.icon, subItemMa.containsMouse)
+                                    }
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.label
                                     font.family: "Segoe UI"
                                     font.pixelSize: 12
-                                    font.weight: subItemMa.containsMouse ? Font.Bold : Font.DemiBold
-                                    color: subItemMa.containsMouse ? "#1A1B2E" : (deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneInk : "#1A1B2E")
+                                    font.weight: subItemMa.containsMouse ? Font.Black : Font.DemiBold
+                                    color: (subItemMa.containsMouse && !deskMenuRoot.darkBg)
+                                        ? deskMenuRoot.inkCol
+                                        : (deskMenuRoot.darkBg ? "#F1F5F9" : deskMenuRoot.inkCol)
                                 }
                             }
 
@@ -458,10 +588,11 @@ Item {
 
                         Rectangle {
                             visible: !!modelData.sep
-                            width: parent.width - 8
+                            width: parent.width - 10
                             anchors.horizontalCenter: parent.horizontalCenter
-                            height: 1
-                            color: deskMenuRoot.themeHub ? deskMenuRoot.themeHub.phoneBorder : "#CBD5E1"
+                            height: 1.5
+                            radius: 1
+                            color: deskMenuRoot.accentACol
                             opacity: 0.45
                         }
                     }

@@ -175,11 +175,68 @@ Item {
         function onLivePaletteChanged(pal) {
             if (!pal || !pal.accentA)
                 return
-            const m3Synced = (ThemeStore.activePresetId === "material-you")
+            const m3Synced = (hub._currentPresetId() === "material-you")
                 && ConfigStore.boolValue("m3.color.useSynced", true)
             if (hub.useCustomPalette || m3Synced)
                 hub.applyWallpaperPalette(pal)
         }
+    }
+
+    Connections {
+        target: ThemeStore
+        function onActivePresetChanged() {
+            hub.reloadPresetLayout()
+        }
+    }
+
+    function _currentPresetId() {
+        const id = (typeof ThemeStore !== "undefined" && ThemeStore.activePreset)
+            ? String(ThemeStore.activePreset)
+            : "pjsk"
+        return id !== "" ? id : "pjsk"
+    }
+    function _layoutConfigKey(baseKey) {
+        const pid = _currentPresetId()
+        return pid === "pjsk" ? baseKey : ("preset." + pid + "." + baseKey)
+    }
+    function _defaultBarEdge(pid) { return pid === "material-you" ? "left" : "top" }
+    function _defaultDockEdge(pid) { return pid === "material-you" ? "left" : "bottom" }
+    function _defaultBarAutoHide(pid) { return false }
+    function _defaultDockAutoHide(pid) { return pid === "material-you" ? false : true }
+    function _readBarEdge() {
+        const pid = _currentPresetId()
+        const v = ConfigStore.stringValue(_layoutConfigKey("bar.edge"), _defaultBarEdge(pid))
+        return (v === "bottom" || v === "left" || v === "right" || v === "top") ? v : _defaultBarEdge(pid)
+    }
+    function _readDockEdge() {
+        const pid = _currentPresetId()
+        const v = ConfigStore.stringValue(_layoutConfigKey("dock.edge"), _defaultDockEdge(pid))
+        return (v === "top" || v === "left" || v === "right" || v === "bottom") ? v : _defaultDockEdge(pid)
+    }
+    function _readBarAutoHide() {
+        const pid = _currentPresetId()
+        return ConfigStore.boolValue(_layoutConfigKey("bar.autoHide"), _defaultBarAutoHide(pid))
+    }
+    function _readDockAutoHide() {
+        const pid = _currentPresetId()
+        return ConfigStore.boolValue(_layoutConfigKey("dock.autoHide"), _defaultDockAutoHide(pid))
+    }
+    function reloadPresetLayout() {
+        barMotionSwapTimer.stop()
+        barMotionReleaseTimer.stop()
+        dockMotionSwapTimer.stop()
+        dockMotionReleaseTimer.stop()
+        motionBarOut = false
+        motionDockOut = false
+
+        const be = _readBarEdge()
+        const de = _readDockEdge()
+        _targetBarEdge = be
+        barEdge = be
+        _targetDockEdge = de
+        dockEdge = de
+        barAutoHide = _readBarAutoHide()
+        dockAutoHide = _readDockAutoHide()
     }
 
     Timer {
@@ -194,13 +251,13 @@ Item {
     }
 
     onAccentAChanged: {
-        if (ThemeStore.activePresetId !== "material-you")
+        if (_currentPresetId() !== "material-you")
             termSyncTimer.restart()
     }
 
     // Shell / UI toggles
     property bool screenRoundEnabled: ConfigStore.boolValue("ui.screenRound", true)
-    property bool dockAutoHide: ConfigStore.boolValue("dock.autoHide", true)
+    property bool dockAutoHide: _readDockAutoHide()
     property bool phoneMode: ConfigStore.boolValue("quickPanel.phoneMode", true)
     property bool phoneDarkMode: ConfigStore.boolValue("quickPanel.darkMode", false)
     readonly property color phoneScreenBg: phoneDarkMode ? "#121524" : "#F3F6FD"
@@ -246,14 +303,14 @@ Item {
         SystemControl.setSuppressStockOsd(osdEnabled)
     }
 
-    // Bar customization
-    property string barEdge: ConfigStore.stringValue("bar.edge", "top")
+    // Bar customization (per-preset layout edge & auto-hide)
+    property string barEdge: _readBarEdge()
     readonly property bool barVertical: barEdge === "left" || barEdge === "right"
     property string barStyle: {
         const s = ConfigStore.stringValue("bar.style", "blur")
         return (s === "transparent" || s === "blur" || s === "straight") ? s : "blur"
     }
-    property bool barAutoHide: ConfigStore.boolValue("bar.autoHide", false)
+    property bool barAutoHide: _readBarAutoHide()
     property bool barShowActiveWindow: ConfigStore.boolValue("bar.showActiveWindow", true)
     property bool barShowMedia: ConfigStore.boolValue("bar.showMedia", true)
     property bool barShowWeather: ConfigStore.boolValue("bar.showWeather", true)
@@ -265,9 +322,10 @@ Item {
         return (s === "wave" || s === "off") ? s : "bars"
     }
     property bool barShowBattery: ConfigStore.boolValue("bar.showBattery", true)
-    readonly property int barStripThickness: barVertical
-        ? 44
-        : (barStyle === "transparent" ? 36 : 30)
+    readonly property bool unifiedBarDock: barEdge === dockEdge
+    readonly property int barStripThickness: unifiedBarDock
+        ? (barVertical ? Math.max(54, Math.round(dockTileSize * 0.84) + 12) : Math.max(50, Math.round(dockTileSize * 0.84) + 10))
+        : (barVertical ? 44 : (barStyle === "transparent" ? 36 : 30))
 
     // PresetMotion-style 3-beat choreography (slide out -> swap style/edge -> bounce in)
     property bool motionBarOut: false
@@ -324,7 +382,7 @@ Item {
         if (s === _targetBarEdge && s === barEdge)
             return
         _targetBarEdge = s
-        ConfigStore.set("bar.edge", s)
+        ConfigStore.set(_layoutConfigKey("bar.edge"), s)
         scheduleBarTransition()
     }
     function setBarStyle(v) {
@@ -335,7 +393,10 @@ Item {
         ConfigStore.set("bar.style", s)
         scheduleBarTransition()
     }
-    function setBarAutoHide(v) { barAutoHide = !!v; ConfigStore.set("bar.autoHide", barAutoHide) }
+    function setBarAutoHide(v) {
+        barAutoHide = !!v
+        ConfigStore.set(_layoutConfigKey("bar.autoHide"), barAutoHide)
+    }
     function setBarShowActiveWindow(v) { barShowActiveWindow = !!v; ConfigStore.set("bar.showActiveWindow", barShowActiveWindow) }
     function setBarShowMedia(v) { barShowMedia = !!v; ConfigStore.set("bar.showMedia", barShowMedia) }
     function setBarShowWeather(v) { barShowWeather = !!v; ConfigStore.set("bar.showWeather", barShowWeather) }
@@ -350,7 +411,7 @@ Item {
     function setBarShowBattery(v) { barShowBattery = !!v; ConfigStore.set("bar.showBattery", barShowBattery) }
 
     // Dock customization
-    property string dockEdge: ConfigStore.stringValue("dock.edge", "bottom")
+    property string dockEdge: _readDockEdge()
     readonly property bool dockVertical: dockEdge === "left" || dockEdge === "right"
     property string dockStyle: ConfigStore.stringValue("dock.style", "transparent")
     property string dockIconShape: ConfigStore.stringValue("dock.iconShape", "square")
@@ -369,7 +430,7 @@ Item {
         if (s === _targetDockEdge && s === dockEdge)
             return
         _targetDockEdge = s
-        ConfigStore.set("dock.edge", s)
+        ConfigStore.set(_layoutConfigKey("dock.edge"), s)
         scheduleDockTransition()
     }
 
@@ -382,7 +443,9 @@ Item {
             ConfigStore.set("dock.toolsMigratedV6", true)
         }
         if (!ConfigStore.boolValue("dock.autoHideMigratedV8", false)) {
-            setDockAutoHide(true)
+            ConfigStore.set("dock.autoHide", true)
+            if (_currentPresetId() === "pjsk")
+                dockAutoHide = true
             ConfigStore.set("dock.autoHideMigratedV8", true)
         }
         SystemControl.setSuppressStockOsd(osdEnabled)
@@ -431,7 +494,7 @@ Item {
 
     function setDockAutoHide(v) {
         dockAutoHide = !!v
-        ConfigStore.set("dock.autoHide", dockAutoHide)
+        ConfigStore.set(_layoutConfigKey("dock.autoHide"), dockAutoHide)
     }
 
     function setTaskbarHideMode(v) {
@@ -1023,6 +1086,7 @@ Item {
     property string profileStatus: ConfigStore.stringValue("widgets.profile.status", "Wonderhoy Desktop Shell")
     property string profileAvatarUrl: ConfigStore.stringValue("widgets.profile.avatar", "")
     property string profileBannerUrl: ConfigStore.stringValue("widgets.profile.banner", "")
+    property string profileAccentHex: ConfigStore.stringValue("widgets.profile.accentHex", "")
     property string quickPanelBannerUrl: ConfigStore.stringValue("quickPanel.banner", "")
     property string quickPanelAvatarUrl: ConfigStore.stringValue("quickPanel.avatar", "")
 
@@ -1031,6 +1095,13 @@ Item {
         profileStatus = status.trim() !== "" ? status.trim() : "SekaiDesk"
         ConfigStore.set("widgets.profile.name", profileName)
         ConfigStore.set("widgets.profile.status", profileStatus)
+    }
+
+    function setProfileAccent(hexStr) {
+        const trimmed = String(hexStr || "").trim()
+        const clean = /^#[0-9A-Fa-f]{6}$/.test(trimmed) ? trimmed.toUpperCase() : ""
+        profileAccentHex = clean
+        ConfigStore.set("widgets.profile.accentHex", clean)
     }
 
     function setProfileAvatar(url) {
