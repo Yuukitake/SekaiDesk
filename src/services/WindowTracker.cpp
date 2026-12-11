@@ -528,6 +528,20 @@ void WindowTracker::setPaused(bool paused)
             if (elapsed > 25)
                 qInfo("WindowTracker: wake refresh slow=%lld ms", elapsed);
         });
+        // Windows minimized via Win+D are still visible/non-iconic for a few
+        // hundred ms during the animation, so the first overlap scan above
+        // can still report the game/maximized window covering every edge.
+        // Re-scan twice more (forced, bypassing the sub-tick throttle) so
+        // edge auto-hide releases promptly instead of waiting out the
+        // ~480ms scan cadence — bottom-edge docks felt this most.
+        for (int delayMs : { 300, 750 }) {
+            QTimer::singleShot(delayMs, this, [this]() {
+                if (m_paused || !m_edgePollingNeeded)
+                    return;
+                m_overlapSubTick = 0;
+                pollEdgeAndOverlap();
+            });
+        }
     }
 #endif
 }

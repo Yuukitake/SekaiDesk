@@ -1815,7 +1815,7 @@ void PanelWindow::registerOrUpdateAppBar()
     const HMONITOR mon = (hwnd && IsWindow(hwnd))
         ? MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)
         : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    const int physT = qMax(24, qRound(m_reserveHeight * devicePixelRatio()));
+    int physT = qMax(24, qRound(m_reserveHeight * devicePixelRatio()));
     UINT uEdge = ABE_TOP;
     if (m_reserveEdge == QLatin1String("bottom"))
         uEdge = ABE_BOTTOM;
@@ -1823,6 +1823,20 @@ void PanelWindow::registerOrUpdateAppBar()
         uEdge = ABE_LEFT;
     else if (m_reserveEdge == QLatin1String("right"))
         uEdge = ABE_RIGHT;
+    // Reserve exactly the panel's physical extent along the edge. Deriving
+    // thickness from logical reserveHeight * dpr can be a few px off the
+    // window's real size at fractional DPI, leaving a visible gap (or
+    // overlap) between the maximized app and the dock/bar.
+    if (hwnd && IsWindow(hwnd)) {
+        RECT rc{};
+        if (GetWindowRect(hwnd, &rc)) {
+            const int actual = (uEdge == ABE_TOP || uEdge == ABE_BOTTOM)
+                ? (rc.bottom - rc.top)
+                : (rc.right - rc.left);
+            if (actual > 0)
+                physT = actual;
+        }
+    }
 
     AppBarWorker::PendingReq req;
     req.owner = this;
@@ -1957,6 +1971,11 @@ void PanelWindow::applyOverlayZOrder()
         return;
     if (s_globalHibernated || m_fullscreenActive) {
         s_overlayTopmostHwnds.remove(hwnd);
+        // HWND_BOTTOM alone only moves a topmost window to the bottom of the
+        // topmost band — still above every normal window. Demote the band
+        // first so the panel really sinks below borderless-game windows.
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
         SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
     } else {
