@@ -3,6 +3,7 @@
 #include "core/SettingsStore.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QMetaObject>
 #include <QTimer>
 
@@ -473,7 +474,7 @@ void TaskbarManager::setPaused(bool paused)
     } else if (isActive()) {
         if (m_watchdogTimer && !m_watchdogTimer->isActive())
             m_watchdogTimer->start();
-        QTimer::singleShot(350, this, [this]() {
+        QTimer::singleShot(120, this, [this]() {
             if (!m_paused && isActive())
                 applySuppressionPass(true);
         });
@@ -711,6 +712,8 @@ void TaskbarManager::applySuppressionPass(bool allowWorkAreaTimer)
 {
     if (m_paused || m_hideMode == QStringLiteral("off") || m_temporarilyShown)
         return;
+    QElapsedTimer passTimer;
+    passTimer.start();
 
     HWND hPrimary = findRealExplorerTrayWnd();
     if (!hPrimary || !IsWindow(hPrimary))
@@ -788,6 +791,9 @@ void TaskbarManager::applySuppressionPass(bool allowWorkAreaTimer)
 
     if (allowWorkAreaTimer)
         m_reclaimTimer->start();
+    const qint64 passMs = passTimer.elapsed();
+    if (passMs > 25)
+        qInfo("TaskbarManager: applySuppressionPass slow=%lld ms", passMs);
 }
 
 void TaskbarManager::suppressSingleTray(HWND hwnd, bool isPrimary, bool strictHide)

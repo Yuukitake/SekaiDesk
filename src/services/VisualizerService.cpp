@@ -3,6 +3,7 @@
 #include "core/SettingsStore.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QtMath>
 
 #include <algorithm>
@@ -225,9 +226,14 @@ void VisualizerService::setSuppressed(bool suppressed)
 {
     if (m_suppressed == suppressed)
         return;
+    QElapsedTimer t;
+    t.start();
     m_suppressed = suppressed;
     emit suppressedChanged();
     syncCaptureState();
+    const qint64 elapsed = t.elapsed();
+    if (elapsed > 20)
+        qInfo("VisualizerService: setSuppressed(%d) slow=%lld ms", suppressed ? 1 : 0, elapsed);
 }
 
 void VisualizerService::setPosX(qreal x)

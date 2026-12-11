@@ -1,4 +1,5 @@
 #include "GameModeService.h"
+#include "compat/QsWindow.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -7,8 +8,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaObject>
 #include <QSet>
 #include <QStandardPaths>
+#include <atomic>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -36,7 +39,10 @@ constexpr ULONG kIgnoreTimerRes = 0x4;
 constexpr ULONG kProcessPowerThrottling = 4;
 constexpr int kQunsRunningD3dFullScreen = 3;
 
-void setEcoQosAndPriority(bool eco)
+std::atomic<GameModeService*> s_gmInstance{nullptr};
+std::atomic<bool> s_fgWakeQueued{false};
+
+void setEcoQosAndPriority(bool eco, bool trimWorkingSet)
 {
     HANDLE self = GetCurrentProcess();
     SetPriorityClass(self, eco ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
@@ -63,9 +69,45 @@ void setEcoQosAndPriority(bool eco)
         }
     }
 
-    if (eco) {
+    if (eco && trimWorkingSet) {
         SetProcessWorkingSetSize(self, static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
     }
+}
+
+void CALLBACK foregroundWinEventProc(HWINEVENTHOOK, DWORD event, HWND,
+                                     LONG idObject, LONG idChild, DWORD, DWORD)
+{
+    if (event != 0x0003 /*EVENT_SYSTEM_FOREGROUND*/
+        || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) {
+        return;
+    }
+    if (auto* self = s_gmInstance.load(std::memory_order_acquire)) {
+        if (!s_fgWakeQueued.exchange(true, std::memory_order_acq_rel)) {
+            QMetaObject::invokeMethod(self, "onForegroundChanged", Qt::QueuedConnection);
+        }
+    }
+}
+
+bool isTransientFocusOverlay(const QString& cls, const QString& lowerExe)
+{
+    if (cls == QLatin1String("ForegroundStaging")
+        || cls == QLatin1String("MultitaskingViewFrame")
+        || cls == QLatin1String("TaskSwitchingWnd")
+        || cls == QLatin1String("XamlExplorerHostIslandWindow")
+        || cls == QLatin1String("Windows.UI.Core.CoreWindow")
+        || cls.contains(QStringLiteral("ScreenClipping"), Qt::CaseInsensitive)
+        || cls.contains(QStringLiteral("Snipping"), Qt::CaseInsensitive)) {
+        return true;
+    }
+    return lowerExe == QLatin1String("gamebar.exe")
+        || lowerExe == QLatin1String("gamebarftserver.exe")
+        || lowerExe == QLatin1String("screenclippinghost.exe")
+        || lowerExe == QLatin1String("snippingtool.exe")
+        || lowerExe == QLatin1String("snipandsketch.exe")
+        || lowerExe == QLatin1String("searchhost.exe")
+        || lowerExe == QLatin1String("searchapp.exe")
+        || lowerExe == QLatin1String("credentialuibroker.exe")
+        || lowerExe == QLatin1String("lockapp.exe");
 }
 
 bool isD3dExclusiveFullscreenActive()
@@ -286,13 +328,48 @@ GameModeService::GameModeService(QObject* parent)
     : QObject(parent)
 {
     loadConfig();
+    PanelWindow::setTrimMemoryOnHibernate(m_trimMemoryInHibernate);
     refreshRtssStatus();
 
     m_pollTimer.setInterval(800);
     m_pollTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_pollTimer, &QTimer::timeout, this, &GameModeService::pollForeground);
-    if (m_autoDetect)
+
+    m_enterConfirmTimer.setSingleShot(true);
+    m_enterConfirmTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_enterConfirmTimer, &QTimer::timeout, this, &GameModeService::pollForeground);
+#ifdef Q_OS_WIN
+    s_gmInstance.store(this, std::memory_order_release);
+#endif
+    if (m_autoDetect) {
+        syncForegroundHook(true);
         m_pollTimer.start();
+    }
+}
+
+GameModeService::~GameModeService()
+{
+#ifdef Q_OS_WIN
+    s_gmInstance.store(nullptr, std::memory_order_release);
+#endif
+    syncForegroundHook(false);
+}
+
+void GameModeService::syncForegroundHook(bool enable)
+{
+#ifdef Q_OS_WIN
+    if (enable && !m_fgWinEventHook) {
+        m_fgWinEventHook = reinterpret_cast<void*>(
+            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                            nullptr, foregroundWinEventProc, 0, 0,
+                            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
+    } else if (!enable && m_fgWinEventHook) {
+        UnhookWinEvent(reinterpret_cast<HWINEVENTHOOK>(m_fgWinEventHook));
+        m_fgWinEventHook = nullptr;
+    }
+#else
+    Q_UNUSED(enable)
+#endif
 }
 
 int GameModeService::runWaitGameWatchdog(unsigned long targetPid,
@@ -300,7 +377,7 @@ int GameModeService::runWaitGameWatchdog(unsigned long targetPid,
                                          const QString& instanceTag)
 {
 #ifdef Q_OS_WIN
-    setEcoQosAndPriority(true);
+    setEcoQosAndPriority(true, true);
 
     const QString lowerExe = waitExe.trimmed().toLower();
     DWORD currentPid = static_cast<DWORD>(targetPid);
@@ -496,6 +573,8 @@ void GameModeService::loadConfig()
         m_mode = m;
     if (obj.contains(QStringLiteral("restoreTaskbarInZero")))
         m_restoreTaskbarInZero = obj.value(QStringLiteral("restoreTaskbarInZero")).toBool(true);
+    if (obj.contains(QStringLiteral("trimMemoryInHibernate")))
+        m_trimMemoryInHibernate = obj.value(QStringLiteral("trimMemoryInHibernate")).toBool(false);
 
     auto readStringArray = [](const QJsonObject& o, const QString& key, QStringList& dst) {
         if (!o.contains(key) || !o.value(key).isArray())
@@ -535,6 +614,7 @@ void GameModeService::saveConfig() const
     obj.insert(QStringLiteral("autoDetect"), m_autoDetect);
     obj.insert(QStringLiteral("mode"), m_mode);
     obj.insert(QStringLiteral("restoreTaskbarInZero"), m_restoreTaskbarInZero);
+    obj.insert(QStringLiteral("trimMemoryInHibernate"), m_trimMemoryInHibernate);
 
     QJsonArray games;
     for (const QString& g : m_gameList)
@@ -559,13 +639,19 @@ void GameModeService::setAutoDetect(bool on)
     m_autoDetect = on;
     saveConfig();
     if (on) {
+        syncForegroundHook(true);
+        m_pollTimer.setInterval(m_hibernatedState && m_fgWinEventHook ? 1500 : 800);
         m_pollTimer.start();
     } else {
         m_pollTimer.stop();
+        syncForegroundHook(false);
         m_pendingHits = 0;
         m_clearMisses = 0;
         if (m_autoActive) {
             m_autoActive = false;
+            m_activeGameExe.clear();
+            m_activeGameTitle.clear();
+            m_activeReason.clear();
             applyEffectiveState(QStringLiteral("Auto-Detect Disabled"));
             emit activeChanged();
         }
@@ -596,6 +682,16 @@ void GameModeService::setRestoreTaskbarInZero(bool on)
     emit restoreTaskbarInZeroChanged();
 }
 
+void GameModeService::setTrimMemoryInHibernate(bool on)
+{
+    if (m_trimMemoryInHibernate == on)
+        return;
+    m_trimMemoryInHibernate = on;
+    PanelWindow::setTrimMemoryOnHibernate(on);
+    saveConfig();
+    emit trimMemoryInHibernateChanged();
+}
+
 void GameModeService::toggleManual()
 {
     setManualActive(!m_manualActive);
@@ -610,13 +706,17 @@ void GameModeService::setManualActive(bool on)
         m_activeGameExe = QStringLiteral("Manual");
         m_activeGameTitle = QStringLiteral("Manual Game Mode");
         m_activeReason = QStringLiteral("Ctrl+Alt+G / Manual Toggle");
-    } else if (!m_autoActive) {
-        m_activeGameExe.clear();
-        m_activeGameTitle.clear();
-        m_activeReason.clear();
+        emit activeChanged();
+        applyEffectiveState(QStringLiteral("Manual"));
+    } else {
+        if (!m_autoActive) {
+            m_activeGameExe.clear();
+            m_activeGameTitle.clear();
+            m_activeReason.clear();
+        }
+        applyEffectiveState(QStringLiteral("Manual Off"));
+        emit activeChanged();
     }
-    emit activeChanged();
-    applyEffectiveState(on ? QStringLiteral("Manual") : QStringLiteral("Manual Off"));
 }
 
 void GameModeService::addGameExe(const QString& exeOrPath)
@@ -804,7 +904,7 @@ void GameModeService::setStatus(const QString& msg)
 void GameModeService::applyProcessPowerState(bool eco)
 {
 #ifdef Q_OS_WIN
-    setEcoQosAndPriority(eco);
+    setEcoQosAndPriority(eco, m_trimMemoryInHibernate);
 #else
     Q_UNUSED(eco)
 #endif
@@ -818,8 +918,16 @@ void GameModeService::applyEffectiveState(const QString& reason)
 
     m_hibernatedState = wantHibernated;
     qInfo("GameModeService: %s (%s)", wantHibernated ? "ENTER HIBERNATE" : "EXIT HIBERNATE", qPrintable(reason));
+    // Restore NORMAL_PRIORITY + disable EcoQoS BEFORE waking QML/PanelWindow/services,
+    // and only apply EcoQoS AFTER overlays/timers pause when entering Hibernate.
+    if (!wantHibernated)
+        applyProcessPowerState(false);
     emit hibernateChanged(wantHibernated, reason);
-    applyProcessPowerState(wantHibernated);
+    if (wantHibernated)
+        applyProcessPowerState(true);
+
+    if (m_autoDetect)
+        m_pollTimer.setInterval((wantHibernated && m_fgWinEventHook) ? 1500 : 800);
 }
 
 void GameModeService::setSpotlightOverride(bool open)
@@ -884,6 +992,19 @@ bool GameModeService::launchWaitGameAndExit(unsigned long targetPid, const QStri
 
 void GameModeService::pollForeground()
 {
+    pollForegroundInternal(false);
+}
+
+void GameModeService::onForegroundChanged()
+{
+#ifdef Q_OS_WIN
+    s_fgWakeQueued.store(false, std::memory_order_release);
+#endif
+    pollForegroundInternal(true);
+}
+
+void GameModeService::pollForegroundInternal(bool fromEventHook)
+{
 #ifdef Q_OS_WIN
     if (!m_autoDetect || m_zeroLaunching)
         return;
@@ -893,6 +1014,7 @@ void GameModeService::pollForeground()
     HWND hwnd = GetForegroundWindow();
     DWORD pid = 0;
     QString exe;
+    QString cls;
     QString title;
     QString triggerReason;
     bool matched = false;
@@ -905,7 +1027,7 @@ void GameModeService::pollForeground()
             if (!isExcluded) {
                 wchar_t classBuf[128]{};
                 GetClassNameW(hwnd, classBuf, static_cast<int>(std::size(classBuf)));
-                const QString cls = QString::fromWCharArray(classBuf);
+                cls = QString::fromWCharArray(classBuf);
                 const bool isDesktopShell = isSystemOverlayWindowClass(cls);
 
                 if (!isDesktopShell) {
@@ -924,6 +1046,10 @@ void GameModeService::pollForeground()
                         triggerReason = QStringLiteral("Borderless Fullscreen (%1)").arg(displayExe);
                     }
                 }
+            } else {
+                wchar_t classBuf[128]{};
+                GetClassNameW(hwnd, classBuf, static_cast<int>(std::size(classBuf)));
+                cls = QString::fromWCharArray(classBuf);
             }
         }
     }
@@ -936,8 +1062,10 @@ void GameModeService::pollForeground()
         title = (len > 0) ? QString::fromWCharArray(titleBuf, len).trimmed() : displayExe;
 
         m_clearMisses = 0;
+        m_d3dExitRetries = 0;
         if (m_pendingPid == pid && m_pendingExe == displayExe) {
-            ++m_pendingHits;
+            if (!fromEventHook)
+                ++m_pendingHits;
         } else {
             m_pendingPid = pid;
             m_pendingExe = displayExe;
@@ -946,8 +1074,13 @@ void GameModeService::pollForeground()
             m_pendingHits = 1;
         }
 
-        // Require 2 consecutive ticks (~1.6s) before committing Game Mode.
+        // Require 2 confirmation checks: instant event-hook fires a 160ms follow-up
+        // instead of waiting up to ~2.4s on the coarse 800ms poll timer.
+        if (m_pendingHits == 1 && fromEventHook && !m_autoActive) {
+            m_enterConfirmTimer.start(160);
+        }
         if (m_pendingHits >= 2) {
+            m_enterConfirmTimer.stop();
             if (m_mode == QStringLiteral("zero") && !m_manualActive) {
                 if (launchWaitGameAndExit(pid, exe))
                     return;
@@ -964,14 +1097,39 @@ void GameModeService::pollForeground()
         return;
     }
 
-    // No active game in foreground: keep checking if exclusive D3D fullscreen still holds.
+    // No active game in foreground.
     m_pendingHits = 0;
+    if (!m_autoActive && fromEventHook && hwnd && pid != 0 && pid != GetCurrentProcessId()) {
+        const bool isExcl = (!exe.isEmpty() && (m_excludeList.contains(exe) || isSystemOverlayOrShellExe(exe)));
+        if (!isExcl && !isSystemOverlayWindowClass(cls)) {
+            // Borderless/fullscreen games sometimes finish resizing 100-250ms after focus switch.
+            m_enterConfirmTimer.start(220);
+        } else {
+            m_enterConfirmTimer.stop();
+        }
+    } else if (!fromEventHook) {
+        m_enterConfirmTimer.stop();
+    }
     if (m_autoActive) {
+        const bool transientOverlay = isTransientFocusOverlay(cls, exe);
         if (isD3dExclusiveFullscreenActive()) {
             m_clearMisses = 0;
+            if (fromEventHook && !transientOverlay && m_d3dExitRetries < 3) {
+                ++m_d3dExitRetries;
+                QTimer::singleShot(110, Qt::PreciseTimer, this, [this]() {
+                    if (m_autoActive)
+                        pollForegroundInternal(true);
+                });
+            }
             return;
         }
-        ++m_clearMisses;
+        m_d3dExitRetries = 0;
+        if (fromEventHook && !transientOverlay) {
+            // Instant Alt-Tab wakeup when landing on a real app (Discord, browser, Desktop).
+            m_clearMisses = 2;
+        } else {
+            ++m_clearMisses;
+        }
         if (m_clearMisses >= 2) {
             m_autoActive = false;
             if (!m_manualActive) {
@@ -979,9 +1137,12 @@ void GameModeService::pollForeground()
                 m_activeGameTitle.clear();
                 m_activeReason.clear();
             }
+            applyEffectiveState(fromEventHook ? QStringLiteral("Instant Alt-Tab (%1)").arg(exe.isEmpty() ? cls : exe)
+                                              : QStringLiteral("Game Inactive"));
             emit activeChanged();
-            applyEffectiveState(QStringLiteral("Game Inactive"));
         }
     }
+#else
+    Q_UNUSED(fromEventHook)
 #endif
 }

@@ -186,6 +186,11 @@ int main(int argc, char* argv[])
     // threads per window; still overridable via QSG_RENDER_LOOP env var.
     if (qEnvironmentVariableIsEmpty("QSG_RENDER_LOOP"))
         qputenv("QSG_RENDER_LOOP", "basic");
+    // Disable DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT on D3D11/DComp swapchains
+    // so Qt 6.8 QRhiD3D11::beginFrame() cannot stall 1000ms/frame in WaitForSingleObjectEx
+    // when DirectFlip/borderless games yield focus.
+    if (qEnvironmentVariableIsEmpty("QT_D3D_MAX_FRAME_LATENCY"))
+        qputenv("QT_D3D_MAX_FRAME_LATENCY", "0");
 
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("SekaiDesk"));

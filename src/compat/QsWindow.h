@@ -8,6 +8,7 @@
 //  - Click-through empty zones use WS_EX_TRANSPARENT via `clickThrough`.
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -217,6 +218,7 @@ public:
     Q_INVOKABLE void setPanelGeometry(int x, int y, int width, int height);
     Q_INVOKABLE bool isPointerOutsideAndPressed() const;
     static void setGlobalHibernated(bool hibernated);
+    static void setTrimMemoryOnHibernate(bool on);
     static void scheduleHiddenResourceRelease();
 
 signals:
@@ -245,6 +247,7 @@ private:
     void applyBlurBehind();
     void applyFileDrops();
     void applyDesktopLayer();
+    void applyOverlayZOrder();
     void restackOnDesktop();
     void unregisterDesktopWindow();
     void verifyFullscreenState();
@@ -285,6 +288,13 @@ private:
     bool m_desktopAllowFocus = false;
     bool m_noActivate = false;
     bool m_acceptFileDrops = false;
+    bool m_addedLayeredForClickThrough = false;
+    bool m_awaitingWakeFrame = false;
+    bool m_loggedWakeSync = false;
+    bool m_loggedWakeRender = false;
+    bool m_loggedWakeAfter = false;
+    QElapsedTimer m_wakePaintTimer;
+    QTimer m_wakeTraceTimer;
     bool m_inNativeDrag = false;
     int m_dragStartCursorPxX = 0;
     int m_dragStartCursorPxY = 0;

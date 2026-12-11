@@ -29,6 +29,7 @@ class GameModeService : public QObject
     Q_PROPERTY(bool autoDetect READ autoDetect WRITE setAutoDetect NOTIFY autoDetectChanged)
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(bool restoreTaskbarInZero READ restoreTaskbarInZero WRITE setRestoreTaskbarInZero NOTIFY restoreTaskbarInZeroChanged)
+    Q_PROPERTY(bool trimMemoryInHibernate READ trimMemoryInHibernate WRITE setTrimMemoryInHibernate NOTIFY trimMemoryInHibernateChanged)
 
     Q_PROPERTY(QStringList gameList READ gameList NOTIFY gameListChanged)
     Q_PROPERTY(QStringList excludeList READ excludeList NOTIFY excludeListChanged)
@@ -44,7 +45,7 @@ class GameModeService : public QObject
 
 public:
     explicit GameModeService(QObject* parent = nullptr);
-    ~GameModeService() override = default;
+    ~GameModeService() override;
 
     // Pure-Win32 watchdog run BEFORE QGuiApplication when `--wait-game` is passed.
     static int runWaitGameWatchdog(unsigned long targetPid,
@@ -65,6 +66,9 @@ public:
 
     bool restoreTaskbarInZero() const { return m_restoreTaskbarInZero; }
     void setRestoreTaskbarInZero(bool on);
+
+    bool trimMemoryInHibernate() const { return m_trimMemoryInHibernate; }
+    void setTrimMemoryInHibernate(bool on);
 
     QStringList gameList() const { return m_gameList; }
     QStringList excludeList() const { return m_excludeList; }
@@ -94,6 +98,7 @@ signals:
     void autoDetectChanged();
     void modeChanged();
     void restoreTaskbarInZeroChanged();
+    void trimMemoryInHibernateChanged();
     void gameListChanged();
     void excludeListChanged();
     void rtssStatusChanged();
@@ -105,12 +110,15 @@ signals:
 
 private slots:
     void pollForeground();
+    void onForegroundChanged();
 
 private:
     void loadConfig();
     void saveConfig() const;
     void applyEffectiveState(const QString& reason);
     void applyProcessPowerState(bool eco);
+    void pollForegroundInternal(bool fromEventHook);
+    void syncForegroundHook(bool enable);
     bool launchWaitGameAndExit(unsigned long targetPid, const QString& exeName);
     void setStatus(const QString& msg);
 
@@ -128,6 +136,8 @@ private:
     bool m_autoDetect = true;
     QString m_mode = QStringLiteral("hibernate");
     bool m_restoreTaskbarInZero = true;
+    bool m_trimMemoryInHibernate = false;
+    void* m_fgWinEventHook = nullptr;
 
     QStringList m_gameList;
     QStringList m_excludeList;
@@ -142,6 +152,7 @@ private:
     QString m_pendingReason;
     int m_pendingHits = 0;
     int m_clearMisses = 0;
+    int m_d3dExitRetries = 0;
 
     bool m_rtssDetected = false;
     bool m_rtssExcluded = false;
@@ -150,4 +161,5 @@ private:
     QString m_instanceTag;
 
     QTimer m_pollTimer;
+    QTimer m_enterConfirmTimer;
 };

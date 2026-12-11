@@ -22,7 +22,7 @@ PanelWindow {
     readonly property bool presetHandlesNotifications: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesNotifications
     readonly property bool presetHandlesAltTab: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesAltTab
     readonly property bool presetHandlesDesktopMenu: externalPresetActive && !!externalPresetLoader.item && !!externalPresetLoader.item.handlesDesktopMenu
-    visible: !GameModeService.active && !externalPresetActive && !unifiedMode
+    visible: !externalPresetActive && !unifiedMode && (!dockAutoHideEnabled || !GameModeService.active)
     acceptFileDrops: true
     property bool dropFlash: false
 
@@ -105,18 +105,18 @@ PanelWindow {
             : (isRight ? WindowTracker.rightEdgeHovered : WindowTracker.bottomEdgeHovered))
     readonly property bool barHoverWakesDock: themeHub.barEdge === dockWindow.edge
         && topBarHover.hovered
-    readonly property bool dockShouldHide: topBarWindow.fullscreenActive
-        || (dockAutoHideEnabled
-            && dockEdgeOverlap
-            && !dockEdgeHovered
-            && !dockHovered
-            && !barHoverWakesDock
-            && dragFromSlot < 0
-            && !ctxOpen
-            && !dockExtraCards.timerOpen
-            && !dockExtraCards.filesOpen
-            && activePreviewTarget === ""
-            && !previewCardHovered)
+    readonly property bool dockShouldHide: dockAutoHideEnabled
+        && (topBarWindow.effectiveFullscreen
+            || (dockEdgeOverlap
+                && !dockEdgeHovered
+                && !dockHovered
+                && !barHoverWakesDock
+                && dragFromSlot < 0
+                && !ctxOpen
+                && !dockExtraCards.timerOpen
+                && !dockExtraCards.filesOpen
+                && activePreviewTarget === ""
+                && !previewCardHovered))
     property real hideProgress: dockShouldHide ? 1.0 : 0.0
     Behavior on hideProgress {
         NumberAnimation {
@@ -433,13 +433,11 @@ PanelWindow {
     anchors.margins.right: isRight ? (baseMargin + sameEdgeBarClearance) : 0
     anchors.margins.top: isTop ? (baseMargin + sameEdgeBarClearance) : 0
     anchors.margins.bottom: isBottom ? (baseMargin + sameEdgeBarClearance) : 0
-    clickThrough: topBarWindow.fullscreenActive || dockWindow.hideProgress > 0.5
+    clickThrough: topBarWindow.effectiveFullscreen || dockWindow.hideProgress > 0.5
 
-    // When hidden (or fullscreen active), mask is empty (100% click-through). When idle, mask strictly to the static idle pill rect;
+    // When hidden (or fullscreen active), keep input click-through without wiping SetWindowRgn on persistent docks;
     // when hovered, use a static full-window mask so SetWindowRgn is NOT called per mouse pixel.
-    mask: topBarWindow.fullscreenActive
-        ? []
-        : (dockWindow.hideProgress > 0.95
+    mask: (dockWindow.hideProgress > 0.95
             ? []
             : (dockWindow.dockHovered || dockWindow.waveStrength > 0.02
                 ? [{ x: 0, y: 0, width: dockWindow.width, height: dockWindow.height }]
@@ -2158,7 +2156,7 @@ PanelWindow {
     // =========================================================================
     PanelWindow {
         id: topBarWindow
-        visible: !GameModeService.active && !dockWindow.externalPresetActive
+        visible: !dockWindow.externalPresetActive && (!themeHub.barAutoHide || !GameModeService.active)
         acceptFileDrops: topBarWindow.unifiedBarDock
         onFilesDropped: files => {
             if (!topBarWindow.unifiedBarDock)
@@ -2224,10 +2222,11 @@ PanelWindow {
         onWidthChanged: if (visible && width !== targetW) barGeoGuardTimer.restart()
         onHeightChanged: if (visible && height !== targetH) barGeoGuardTimer.restart()
 
-        reserveTopBar: !themeHub.barAutoHide && !topBarWindow.fullscreenActive && !dockWindow.externalPresetActive
+        // Keep desktop workarea reserved across fullscreen/Game Mode so maximized apps don't resize back on Alt-Tab
+        reserveTopBar: !themeHub.barAutoHide && !dockWindow.externalPresetActive
         reserveEdge: barEdge
-        reserveHeight: (themeHub.barAutoHide || topBarWindow.fullscreenActive || dockWindow.externalPresetActive) ? 0 : stripThickness
-        clickThrough: topBarWindow.fullscreenActive || dockWindow.externalPresetActive
+        reserveHeight: (themeHub.barAutoHide || dockWindow.externalPresetActive) ? 0 : stripThickness
+        clickThrough: topBarWindow.effectiveFullscreen || dockWindow.externalPresetActive
 
         property string timeText: ""
         property string dateText: ""
@@ -2271,7 +2270,7 @@ PanelWindow {
                                                   && !barEdgeHovered
                                                   && !anyPopupOpen
                                                   && !unifiedDockBusy
-        property real topHideProgress: (topBarWindow.fullscreenActive || topBarWindow.autoHideTriggered) ? 1.0 : 0.0
+        property real topHideProgress: ((themeHub.barAutoHide && topBarWindow.effectiveFullscreen) || topBarWindow.autoHideTriggered) ? 1.0 : 0.0
 
         Connections {
             target: SystemControl
@@ -2297,7 +2296,7 @@ PanelWindow {
         Behavior on topHideProgress {
             NumberAnimation {
                 duration: 220
-                easing.type: (topBarWindow.fullscreenActive || topBarWindow.autoHideTriggered) ? Easing.InCubic : Easing.OutCubic
+                easing.type: ((themeHub.barAutoHide && topBarWindow.effectiveFullscreen) || topBarWindow.autoHideTriggered) ? Easing.InCubic : Easing.OutCubic
             }
         }
         property real barPresetSlide: 0
@@ -2352,7 +2351,7 @@ PanelWindow {
             return Math.max(8, Math.min(scrH - popH - 8, anchorY))
         }
 
-        blurBehind: themeHub.barStyle !== "transparent" && !topBarWindow.fullscreenActive && topBarWindow.effectiveTopHide < 0.95
+        blurBehind: themeHub.barStyle !== "transparent" && !topBarWindow.effectiveFullscreen && topBarWindow.effectiveTopHide < 0.95
         blurRadius: 0
         blurInsetX: 0
         blurInsetY: 0
@@ -2363,8 +2362,6 @@ PanelWindow {
                   : Qt.rgba(16/255, 20/255, 36/255, 0.84)
 
         mask: {
-            if (topBarWindow.fullscreenActive)
-                return []
             if (topBarWindow.effectiveTopHide > 0.95) {
                 if (!themeHub.barAutoHide)
                     return []
@@ -5663,71 +5660,62 @@ PanelWindow {
                     color: themeHub.phoneMutedInk
                 }
 
-                Flickable {
+                ListView {
+                    id: trayListView
                     width: parent.width
-                    height: Math.min(360, trayListCol.implicitHeight)
-                    contentWidth: width
-                    contentHeight: trayListCol.implicitHeight
+                    height: Math.min(360, count > 0 ? (count * 36 - 6) : 0)
+                    spacing: 6
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    model: (typeof TrayService.model !== "undefined" && TrayService.model) ? TrayService.model : TrayService.items
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: ListView.view ? ListView.view.width : trayListView.width
+                        height: 30
+                        radius: 9
+                        color: trayRowArea.containsMouse ? themeHub.hoverTint : themeHub.phoneCardBg
+                        border.width: 1.5
+                        border.color: trayRowArea.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
 
-                    Column {
-                        id: trayListCol
-                        width: parent.width
-                        spacing: 6
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 8
 
-                        Repeater {
-                            model: TrayService.items
-                            delegate: Rectangle {
-                                required property var modelData
-                                width: trayListCol.width
-                                height: 30
-                                radius: 9
-                                color: trayRowArea.containsMouse ? themeHub.hoverTint : themeHub.phoneCardBg
-                                border.width: 1.5
-                                border.color: trayRowArea.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
+                            Image {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: 16
+                                source: modelData.iconUrl || ""
+                                smooth: true
+                                mipmap: true
+                            }
 
-                                Row {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
-                                    spacing: 8
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 28
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                                text: (modelData.tip || "Tray App").replace(/\r?\n+/g, " · ")
+                                font.family: "Segoe UI"
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: trayRowArea.containsMouse ? "#1A1B2E" : themeHub.phoneInk
+                            }
+                        }
 
-                                    Image {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 16
-                                        height: 16
-                                        source: modelData.iconUrl || ""
-                                        smooth: true
-                                        mipmap: true
-                                    }
-
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 28
-                                        maximumLineCount: 1
-                                        elide: Text.ElideRight
-                                        text: (modelData.tip || "Tray App").replace(/\r?\n+/g, " · ")
-                                        font.family: "Segoe UI"
-                                        font.pixelSize: 11
-                                        font.weight: Font.DemiBold
-                                        color: trayRowArea.containsMouse ? "#1A1B2E" : themeHub.phoneInk
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: trayRowArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onClicked: mouse => {
-                                        const idx = modelData.index
-                                        const isRight = (mouse.button === Qt.RightButton)
-                                        topBarWindow.trayPopupOpen = false
-                                        Qt.callLater(function() { TrayService.activateItem(idx, isRight) })
-                                    }
-                                }
+                        MouseArea {
+                            id: trayRowArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: mouse => {
+                                const idx = modelData.index
+                                const isRight = (mouse.button === Qt.RightButton)
+                                topBarWindow.trayPopupOpen = false
+                                Qt.callLater(function() { TrayService.activateItem(idx, isRight) })
                             }
                         }
                     }
@@ -10308,8 +10296,42 @@ PanelWindow {
                                                                 width: gmCol.width; wrapMode: Text.WordWrap
                                                                 text: GameModeService.mode === "zero"
                                                                     ? "Exits GUI into pure-Win32 --wait-game (~2MB, 0% CPU/VRAM) until game closes."
-                                                                    : "Hides all overlays, pauses workers, sets Win11 EcoQoS & trims RAM/VRAM instantly."
+                                                                    : (GameModeService.trimMemoryInHibernate
+                                                                        ? "Hides overlays, pauses workers, sets Win11 EcoQoS & purges RAM to ~15MB (1-2s Alt-Tab reload)."
+                                                                        : "Hides overlays, pauses workers & sets Win11 EcoQoS (0% CPU/GPU, <0.2s instant Alt-Tab wake).")
                                                                 font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
+                                                            }
+                                                        }
+
+                                                        // Aggressive Working-Set Trim in Hibernate
+                                                        Rectangle {
+                                                            visible: GameModeService.mode === "hibernate"
+                                                            width: gmCol.width; height: 42; radius: 12
+                                                            color: GameModeService.trimMemoryInHibernate ? (themeHub.phoneDarkMode ? "#17253B" : "#EFF6FF") : themeHub.phoneCardBg
+                                                            border.width: 2; border.color: themeHub.phoneBorder
+                                                            Row {
+                                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                                                                Text {
+                                                                    width: Math.max(80, gmCol.width - 92)
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    text: "ULTRA-LOW RAM TRIM (~15MB)"
+                                                                    font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: themeHub.phoneInk
+                                                                }
+                                                                Rectangle {
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    width: 60; height: 26; radius: 13
+                                                                    color: GameModeService.trimMemoryInHibernate ? themeHub.accentB : "#E2E8F0"
+                                                                    border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text {
+                                                                        anchors.centerIn: parent
+                                                                        text: GameModeService.trimMemoryInHibernate ? "ON" : "OFF"
+                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
+                                                                    }
+                                                                }
+                                                            }
+                                                            MouseArea {
+                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: GameModeService.trimMemoryInHibernate = !GameModeService.trimMemoryInHibernate
                                                             }
                                                         }
 

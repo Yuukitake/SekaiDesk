@@ -161,10 +161,12 @@ void AudioService::setPaused(bool paused)
 #ifdef Q_OS_WIN
     if (paused) {
         m_pollTimer.stop();
-        releaseCachedEndpoints(false);
     } else if (!m_pollTimer.isActive()) {
         m_pollTimer.start();
-        pollMaster();
+        QTimer::singleShot(50, this, [this]() {
+            if (m_pollTimer.isActive())
+                pollMaster();
+        });
     }
 #else
     Q_UNUSED(paused);
@@ -173,10 +175,15 @@ void AudioService::setPaused(bool paused)
 
 void AudioService::pollMaster()
 {
+    QElapsedTimer t;
+    t.start();
     // Cached IAudioEndpointVolume pointers already auto-reacquire in withCachedEndpointVolume
     // if an endpoint disconnects; skip blind 15s teardown/CoCreateInstance thrash on GUI thread.
     readMasterState(true);
     readMicState(true);
+    const qint64 elapsed = t.elapsed();
+    if (elapsed > 25)
+        qInfo("AudioService: pollMaster slow=%lld ms", elapsed);
 }
 
 void AudioService::readMasterState(bool emitOsdIfExternal)

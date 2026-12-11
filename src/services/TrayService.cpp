@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
@@ -430,8 +431,78 @@ void sendTrayCallback(HWND hwnd, uint32_t callbackMsg, uint32_t uID,
     SendNotifyMessageW(hwnd, callbackMsg, wParam, lParam);
 }
 
+uint64_t hashRgbaImage(const QImage& img) noexcept
+{
+    uint64_t h = 14695981039346656037ULL;
+    auto mix = [&h](uint64_t v) noexcept {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    mix(static_cast<uint64_t>(img.width()));
+    mix(static_cast<uint64_t>(img.height()));
+    const int wBytes = img.width() * 4;
+    for (int y = 0; y < img.height(); ++y) {
+        const uchar* row = img.constScanLine(y);
+        for (int x = 0; x < wBytes; ++x)
+            mix(row[x]);
+    }
+    return h;
+}
+
 } // namespace
 #endif // Q_OS_WIN
+
+TrayListModel::TrayListModel(QObject* parent)
+    : QAbstractListModel(parent)
+{
+}
+
+int TrayListModel::rowCount(const QModelIndex& parent) const
+{
+    return parent.isValid() ? 0 : m_rows.size();
+}
+
+QVariant TrayListModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        return {};
+    if (role == ItemRole || role == Qt::DisplayRole)
+        return m_rows.at(index.row());
+    return {};
+}
+
+QHash<int, QByteArray> TrayListModel::roleNames() const
+{
+    return {{ ItemRole, QByteArrayLiteral("trayItem") }};
+}
+
+void TrayListModel::syncItems(const QVariantList& nextItems)
+{
+    const int oldCount = m_rows.size();
+    const int newCount = nextItems.size();
+    const int common = qMin(oldCount, newCount);
+
+    if (newCount < oldCount) {
+        beginRemoveRows(QModelIndex(), newCount, oldCount - 1);
+        m_rows.resize(newCount);
+        endRemoveRows();
+    }
+
+    for (int i = 0; i < common; ++i) {
+        if (m_rows.at(i) != nextItems.at(i)) {
+            m_rows[i] = nextItems.at(i);
+            const QModelIndex idx = index(i, 0);
+            emit dataChanged(idx, idx);
+        }
+    }
+
+    if (newCount > oldCount) {
+        beginInsertRows(QModelIndex(), oldCount, newCount - 1);
+        for (int i = oldCount; i < newCount; ++i)
+            m_rows.append(nextItems.at(i));
+        endInsertRows();
+    }
+}
 
 TrayService::TrayService(QObject* parent)
     : QObject(parent)
@@ -1085,11 +1156,15 @@ void TrayService::applyIconUpdate(const CapturedIconUpdate& upd)
     }
 
     if (!upd.iconImage.isNull()) {
-        const QString file = writeTempIconPng(upd.iconImage);
-        if (!file.isEmpty()) {
-            removeTempIconFile(*target);
-            target->iconFilePath = file;
-            target->iconUrl = QUrl::fromLocalFile(file).toString();
+        const uint64_t newHash = hashRgbaImage(upd.iconImage);
+        if (target->iconFilePath.isEmpty() || newHash != target->iconHash) {
+            const QString file = writeTempIconPng(upd.iconImage);
+            if (!file.isEmpty()) {
+                removeTempIconFile(*target);
+                target->iconFilePath = file;
+                target->iconUrl = QUrl::fromLocalFile(file).toString();
+                target->iconHash = newHash;
+            }
         }
     }
 
@@ -1281,6 +1356,7 @@ void TrayService::rebuildVisibleItems()
     m_visibleIndices = nextIndices;
     if (m_items != nextItems) {
         m_items = nextItems;
+        m_model.syncItems(m_items);
         emit itemsChanged();
     }
 }
@@ -1292,9 +1368,14 @@ void TrayService::refresh()
     if (m_stopping.load(std::memory_order_acquire))
         return;
 
+    QElapsedTimer t;
+    t.start();
     pruneDeadItems();
     scanExplorerToolbars();
     rebuildVisibleItems();
+    const qint64 elapsed = t.elapsed();
+    if (elapsed > 25)
+        qInfo("TrayService: refresh slow=%lld ms", elapsed);
 
     if (m_items.isEmpty() &&
         m_hookReady.load(std::memory_order_acquire) &&

@@ -6,6 +6,7 @@
 // with AppBar workarea reservation. Also scans legacy ToolbarWindow32 on
 // Windows 10 and supports NOTIFYICON_VERSION_4 click activation.
 
+#include <QAbstractListModel>
 #include <QImage>
 #include <QObject>
 #include <QString>
@@ -26,9 +27,29 @@
 #include <windows.h>
 #endif
 
+class TrayListModel : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Roles {
+        ItemRole = Qt::UserRole + 1
+    };
+
+    explicit TrayListModel(QObject* parent = nullptr);
+
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void syncItems(const QVariantList& nextItems);
+
+private:
+    QVariantList m_rows;
+};
+
 class TrayService : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    Q_PROPERTY(QAbstractListModel* model READ model CONSTANT)
 
 public:
     struct CapturedIconUpdate {
@@ -50,6 +71,7 @@ public:
     ~TrayService() override;
 
     QVariantList items() const { return m_items; }
+    QAbstractListModel* model() { return &m_model; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void activateItem(int index, bool rightClick);
@@ -72,6 +94,7 @@ private:
         QString exePath;
         QString iconUrl;
         QString iconFilePath;
+        uint64_t iconHash = 0;
         bool hidden = false;
         bool fromLegacyToolbar = false;
     };
@@ -109,5 +132,6 @@ private:
 
     QVector<InternalItem> m_tracked;
     QVariantList m_items;
+    TrayListModel m_model{this};
     QString m_iconDir;
 };

@@ -511,9 +511,19 @@ void WindowTracker::setPaused(bool paused)
             m_pollTimer.start();
         if (m_edgePollingNeeded && !m_edgeTimer.isActive())
             m_edgeTimer.start();
-        refresh();
-        if (m_edgePollingNeeded)
-            pollEdgeAndOverlap();
+        // Defer refresh briefly so QML exposes/renders the woken Bar/Dock frame first.
+        QTimer::singleShot(60, this, [this]() {
+            if (m_paused)
+                return;
+            QElapsedTimer t;
+            t.start();
+            refresh();
+            if (m_edgePollingNeeded)
+                pollEdgeAndOverlap();
+            const qint64 elapsed = t.elapsed();
+            if (elapsed > 25)
+                qInfo("WindowTracker: wake refresh slow=%lld ms", elapsed);
+        });
     }
 #endif
 }
