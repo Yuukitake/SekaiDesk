@@ -1995,6 +1995,15 @@ void PanelWindow::verifyFullscreenState()
         qInfo("PanelWindow: fsChange -> %d %dx%d visible=%d", fs ? 1 : 0, width(), height(), isVisible() ? 1 : 0);
         emit fullscreenActiveChanged();
         applyOverlayZOrder();
+    } else if (!fs && !m_desktopLayer && isVisible() && hwnd && IsWindow(hwnd)) {
+        // Self-heal a lost raise: if the TOPMOST raise was missed at the
+        // fs->false transition (handle/visibility not ready that instant),
+        // fs no longer changes afterwards, so nothing would ever re-raise
+        // this panel and it stays buried under normal windows forever.
+        if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+            qInfo("PanelWindow: self-heal topmost %dx%d", width(), height());
+            applyOverlayZOrder();
+        }
     }
 #endif
 }
