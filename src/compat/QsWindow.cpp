@@ -2003,6 +2003,20 @@ void PanelWindow::verifyFullscreenState()
         if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
             qInfo("PanelWindow: self-heal topmost %dx%d", width(), height());
             applyOverlayZOrder();
+            const LONG_PTR after = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            qInfo("PanelWindow: self-heal result topmost=%d ex=0x%llX",
+                  (after & WS_EX_TOPMOST) != 0 ? 1 : 0,
+                  static_cast<unsigned long long>(after));
+            if ((after & WS_EX_TOPMOST) == 0) {
+                // Plain TOPMOST raise did not stick for this window; retry
+                // with FRAMECHANGED (the form used when leaving desktop layer).
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                const LONG_PTR after2 = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                qInfo("PanelWindow: self-heal retry topmost=%d ex=0x%llX",
+                      (after2 & WS_EX_TOPMOST) != 0 ? 1 : 0,
+                      static_cast<unsigned long long>(after2));
+            }
         }
     }
 #endif

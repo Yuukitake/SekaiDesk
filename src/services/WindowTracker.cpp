@@ -420,7 +420,7 @@ WindowTracker::WindowTracker(QObject* parent)
     connect(&m_pollTimer, &QTimer::timeout, this, &WindowTracker::refresh);
     m_pollTimer.start();
 
-    m_edgeTimer.setInterval(80);
+    m_edgeTimer.setInterval(30);
     connect(&m_edgeTimer, &QTimer::timeout, this, &WindowTracker::pollEdgeAndOverlap);
     if (m_edgePollingNeeded)
         m_edgeTimer.start();
