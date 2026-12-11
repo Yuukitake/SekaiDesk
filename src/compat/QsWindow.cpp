@@ -1971,11 +1971,8 @@ void PanelWindow::applyOverlayZOrder()
         return;
     if (s_globalHibernated || m_fullscreenActive) {
         s_overlayTopmostHwnds.remove(hwnd);
-        // HWND_BOTTOM alone only moves a topmost window to the bottom of the
-        // topmost band — still above every normal window. Demote the band
-        // first so the panel really sinks below borderless-game windows.
-        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
+        qInfo("PanelWindow: bury %dx%d fs=%d hib=%d", width(), height(),
+              m_fullscreenActive ? 1 : 0, s_globalHibernated ? 1 : 0);
         SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
     } else {
