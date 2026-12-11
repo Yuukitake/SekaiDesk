@@ -133,6 +133,7 @@ private:
     bool m_manualActive = false;
     bool m_manualSuspended = false;
     bool m_fgWasDesktopShell = false;
+    QString m_lastFgLogKey;
     bool m_autoActive = false;
     bool m_hibernatedState = false;
     bool m_spotlightOverride = false;

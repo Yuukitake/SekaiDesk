@@ -41,6 +41,7 @@ constexpr int kQunsRunningD3dFullScreen = 3;
 
 std::atomic<GameModeService*> s_gmInstance{nullptr};
 std::atomic<bool> s_fgWakeQueued{false};
+std::atomic<bool> s_fgWakeAgain{false};
 
 void setEcoQosAndPriority(bool eco, bool trimWorkingSet)
 {
@@ -84,6 +85,12 @@ void CALLBACK foregroundWinEventProc(HWINEVENTHOOK, DWORD event, HWND,
     if (auto* self = s_gmInstance.load(std::memory_order_acquire)) {
         if (!s_fgWakeQueued.exchange(true, std::memory_order_acq_rel)) {
             QMetaObject::invokeMethod(self, "onForegroundChanged", Qt::QueuedConnection);
+        } else {
+            // A wakeup is already queued but has not run yet: remember that
+            // foreground moved again meanwhile (e.g. the decisive "desktop"
+            // step in a Win+D burst) so onForegroundChanged re-polls once
+            // more after the queued one instead of dropping this event.
+            s_fgWakeAgain.store(true, std::memory_order_release);
         }
     }
 }
@@ -1006,8 +1013,21 @@ void GameModeService::onForegroundChanged()
 {
 #ifdef Q_OS_WIN
     s_fgWakeQueued.store(false, std::memory_order_release);
+    // While hibernated this process runs at IDLE_PRIORITY_CLASS + EcoQoS,
+    // which can delay the queued poll by seconds under game load — exactly
+    // when Win+D responsiveness matters. Lift throttling for the poll, then
+    // re-apply it if we are still hibernated afterwards.
+    const bool wasHibernated = m_hibernatedState;
+    if (wasHibernated)
+        applyProcessPowerState(false);
 #endif
     pollForegroundInternal(true);
+#ifdef Q_OS_WIN
+    if (wasHibernated && m_hibernatedState)
+        applyProcessPowerState(true);
+    if (s_fgWakeAgain.exchange(false, std::memory_order_acq_rel))
+        QMetaObject::invokeMethod(this, "onForegroundChanged", Qt::QueuedConnection);
+#endif
 }
 
 void GameModeService::pollForegroundInternal(bool fromEventHook)
@@ -1092,6 +1112,19 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
     }
     if (fgKnown)
         m_fgWasDesktopShell = fgIsDesktopShell;
+
+    // Transition-only foreground log while Game Mode is engaged: pinpoints
+    // Win+D detection latency (press -> first poll seeing the desktop)
+    // without spamming a line per poll tick.
+    if (fgKnown && (m_manualActive || m_autoActive || m_hibernatedState)) {
+        const QString fgKey = cls + QLatin1Char('|') + exe + (fgIconic ? QLatin1String("|iconic") : QString());
+        if (fgKey != m_lastFgLogKey) {
+            m_lastFgLogKey = fgKey;
+            qInfo("GameModeService: fg change cls=%s exe=%s iconic=%d desktop=%d transient=%d fromHook=%d",
+                  qPrintable(cls), qPrintable(exe), fgIconic ? 1 : 0, fgIsDesktopShell ? 1 : 0,
+                  fgIsTransient ? 1 : 0, fromEventHook ? 1 : 0);
+        }
+    }
 
     const QString displayExe = exe.isEmpty() ? QStringLiteral("protected-game") : exe;
 
