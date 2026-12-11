@@ -647,11 +647,16 @@ void GameModeService::setAutoDetect(bool on)
         syncForegroundHook(false);
         m_pendingHits = 0;
         m_clearMisses = 0;
+        const bool wasManualSuspended = m_manualSuspended;
+        m_manualSuspended = false;
         if (m_autoActive) {
             m_autoActive = false;
             m_activeGameExe.clear();
             m_activeGameTitle.clear();
             m_activeReason.clear();
+            applyEffectiveState(QStringLiteral("Auto-Detect Disabled"));
+            emit activeChanged();
+        } else if (m_manualActive && wasManualSuspended) {
             applyEffectiveState(QStringLiteral("Auto-Detect Disabled"));
             emit activeChanged();
         }
@@ -702,6 +707,7 @@ void GameModeService::setManualActive(bool on)
     if (m_manualActive == on)
         return;
     m_manualActive = on;
+    m_manualSuspended = false;
     if (on) {
         m_activeGameExe = QStringLiteral("Manual");
         m_activeGameTitle = QStringLiteral("Manual Game Mode");
@@ -912,7 +918,8 @@ void GameModeService::applyProcessPowerState(bool eco)
 
 void GameModeService::applyEffectiveState(const QString& reason)
 {
-    const bool wantHibernated = m_manualActive || (m_autoActive && m_mode == QStringLiteral("hibernate"));
+    const bool wantHibernated = (m_manualActive && !m_manualSuspended)
+        || (m_autoActive && m_mode == QStringLiteral("hibernate"));
     if (wantHibernated == m_hibernatedState)
         return;
 
@@ -1038,7 +1045,7 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
                         && IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
                         matched = true;
                         triggerReason = QStringLiteral("Game List (%1)").arg(displayExe);
-                    } else if (isD3dExclusiveFullscreenActive()) {
+                    } else if (IsWindowVisible(hwnd) && !IsIconic(hwnd) && isD3dExclusiveFullscreenActive()) {
                         matched = true;
                         triggerReason = QStringLiteral("D3D Fullscreen (%1)").arg(displayExe);
                     } else if (isWindowGenuineBorderlessFullscreen(hwnd)) {
@@ -1053,6 +1060,38 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
             }
         }
     }
+
+    // Foreground descriptors used by the Win+D / desktop exit paths below.
+    const bool fgIconic = (hwnd && IsIconic(hwnd));
+    const bool fgIsDesktopShell = (cls == QStringLiteral("Progman")
+        || cls == QStringLiteral("WorkerW")
+        || cls == QStringLiteral("Shell_TrayWnd")
+        || cls == QStringLiteral("Shell_SecondaryTrayWnd")
+        || exe == QStringLiteral("explorer.exe"));
+    const bool fgIsTransient = isTransientFocusOverlay(cls, exe);
+
+    // Manual Game Mode is sticky by design, except: when the foreground
+    // transitions onto the desktop shell (Win+D "show desktop"), suspend it
+    // so the desktop layer (dock/widgets) comes back. Leaving the desktop for
+    // a real window (game or app) resumes manual hibernate. Edge-triggered on
+    // entering the desktop, so toggling manual ON while already sitting on
+    // the desktop still hides the shell as intended. Only meaningful while
+    // auto-detect polling runs; this function already bails out without it.
+    const bool fgKnown = (hwnd && pid != 0 && pid != GetCurrentProcessId());
+    const bool fgBecameDesktop = fgKnown && fgIsDesktopShell && !m_fgWasDesktopShell;
+    if (m_manualActive && fgKnown) {
+        if (!m_manualSuspended && fgBecameDesktop) {
+            m_manualSuspended = true;
+            applyEffectiveState(QStringLiteral("Manual suspended: desktop foreground (Win+D)"));
+            emit activeChanged();
+        } else if (m_manualSuspended && !fgIsDesktopShell && !fgIsTransient) {
+            m_manualSuspended = false;
+            applyEffectiveState(QStringLiteral("Manual resumed: foreground left desktop"));
+            emit activeChanged();
+        }
+    }
+    if (fgKnown)
+        m_fgWasDesktopShell = fgIsDesktopShell;
 
     const QString displayExe = exe.isEmpty() ? QStringLiteral("protected-game") : exe;
 
@@ -1111,8 +1150,23 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
         m_enterConfirmTimer.stop();
     }
     if (m_autoActive) {
-        const bool transientOverlay = isTransientFocusOverlay(cls, exe);
-        if (isD3dExclusiveFullscreenActive()) {
+        const bool transientOverlay = fgIsTransient;
+        // The D3D-exclusive veto only applies while the fullscreen app itself
+        // still owns the foreground. After Win+D (or minimizing the game) the
+        // foreground is the desktop shell / an iconic window / another app,
+        // even though SHQueryUserNotificationState may keep reporting
+        // QUNS_RUNNING_D3D_FULL_SCREEN for the minimized exclusive app —
+        // vetoing there would keep the shell hibernated on the desktop forever.
+        const bool fgIsActiveGame = !fgIconic && !fgIsDesktopShell
+            && (exe.isEmpty() || exe == m_activeGameExe);
+        const bool d3dActive = isD3dExclusiveFullscreenActive();
+        const bool d3dBlocksExit = d3dActive && fgIsActiveGame;
+        qInfo("GameModeService: exit-path poll fgCls=%s fgExe=%s iconic=%d desktop=%d transient=%d d3d=%d d3dBlocks=%d fromHook=%d misses=%d manual=%d manualSusp=%d",
+              qPrintable(cls), qPrintable(exe), fgIconic ? 1 : 0, fgIsDesktopShell ? 1 : 0,
+              transientOverlay ? 1 : 0, d3dActive ? 1 : 0, d3dBlocksExit ? 1 : 0,
+              fromEventHook ? 1 : 0, m_clearMisses, m_manualActive ? 1 : 0,
+              m_manualSuspended ? 1 : 0);
+        if (d3dBlocksExit) {
             m_clearMisses = 0;
             if (fromEventHook && !transientOverlay && m_d3dExitRetries < 3) {
                 ++m_d3dExitRetries;
@@ -1124,8 +1178,12 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
             return;
         }
         m_d3dExitRetries = 0;
-        if (fromEventHook && !transientOverlay) {
-            // Instant Alt-Tab wakeup when landing on a real app (Discord, browser, Desktop).
+        if (fgIsDesktopShell || fgIconic || (fromEventHook && !transientOverlay)) {
+            // Instant wakeup when landing on the desktop (Win+D), a minimized
+            // game, or a real app. Desktop/iconic count on the timer path too:
+            // the foreground event for "desktop" is easy to lose in the Win+D
+            // burst (coalesced wakeups), and the next poll must not need a
+            // second miss to notice the user is sitting on the desktop.
             m_clearMisses = 2;
         } else {
             ++m_clearMisses;

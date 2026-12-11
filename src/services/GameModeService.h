@@ -54,7 +54,10 @@ public:
 
     void setInstanceTag(const QString& tag) { m_instanceTag = tag; }
 
-    bool active() const { return m_manualActive || m_autoActive; }
+    // Manual hibernate is temporarily suspended while the desktop shell is
+    // in the foreground (e.g. after Win+D "show desktop") so the desktop
+    // layer (dock/widgets) comes back; see pollForegroundInternal.
+    bool active() const { return (m_manualActive && !m_manualSuspended) || m_autoActive; }
     bool manualActive() const { return m_manualActive; }
     bool autoActive() const { return m_autoActive; }
 
@@ -128,6 +131,8 @@ private:
     static QString configFilePath();
 
     bool m_manualActive = false;
+    bool m_manualSuspended = false;
+    bool m_fgWasDesktopShell = false;
     bool m_autoActive = false;
     bool m_hibernatedState = false;
     bool m_spotlightOverride = false;
