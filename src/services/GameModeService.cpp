@@ -42,6 +42,7 @@ constexpr int kQunsRunningD3dFullScreen = 3;
 std::atomic<GameModeService*> s_gmInstance{nullptr};
 std::atomic<bool> s_fgWakeQueued{false};
 std::atomic<bool> s_fgWakeAgain{false};
+std::atomic<bool> s_gmHibernatedMirror{false};
 
 void setEcoQosAndPriority(bool eco, bool trimWorkingSet)
 {
@@ -75,12 +76,19 @@ void setEcoQosAndPriority(bool eco, bool trimWorkingSet)
     }
 }
 
-void CALLBACK foregroundWinEventProc(HWINEVENTHOOK, DWORD event, HWND,
+void CALLBACK foregroundWinEventProc(HWINEVENTHOOK, DWORD event, HWND fgHwnd,
                                      LONG idObject, LONG idChild, DWORD, DWORD)
 {
     if (event != 0x0003 /*EVENT_SYSTEM_FOREGROUND*/
         || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) {
         return;
+    }
+    if (s_gmHibernatedMirror.load(std::memory_order_acquire)) {
+        wchar_t clsBuf[128]{};
+        const QString cls = (fgHwnd && GetClassNameW(fgHwnd, clsBuf, static_cast<int>(std::size(clsBuf))) > 0)
+            ? QString::fromWCharArray(clsBuf)
+            : QStringLiteral("?");
+        qInfo("GameModeService: WinEvent FOREGROUND cls=%s (hibernated)", qPrintable(cls));
     }
     if (auto* self = s_gmInstance.load(std::memory_order_acquire)) {
         if (!s_fgWakeQueued.exchange(true, std::memory_order_acq_rel)) {
@@ -358,6 +366,7 @@ GameModeService::~GameModeService()
 {
 #ifdef Q_OS_WIN
     s_gmInstance.store(nullptr, std::memory_order_release);
+    s_gmHibernatedMirror.store(false, std::memory_order_release);
 #endif
     syncForegroundHook(false);
 }
@@ -931,6 +940,7 @@ void GameModeService::applyEffectiveState(const QString& reason)
         return;
 
     m_hibernatedState = wantHibernated;
+    s_gmHibernatedMirror.store(wantHibernated, std::memory_order_release);
     qInfo("GameModeService: %s (%s)", wantHibernated ? "ENTER HIBERNATE" : "EXIT HIBERNATE", qPrintable(reason));
     // Restore NORMAL_PRIORITY + disable EcoQoS BEFORE waking QML/PanelWindow/services,
     // and only apply EcoQoS AFTER overlays/timers pause when entering Hibernate.

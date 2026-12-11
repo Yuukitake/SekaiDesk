@@ -520,6 +520,10 @@ void WindowTracker::setPaused(bool paused)
             refresh();
             if (m_edgePollingNeeded)
                 pollEdgeAndOverlap();
+            qInfo("WindowTracker: wake overlap dock=%d top=%d left=%d right=%d occluded=%d",
+                  m_dockOverlap ? 1 : 0, m_topOverlap ? 1 : 0,
+                  m_leftOverlap ? 1 : 0, m_rightOverlap ? 1 : 0,
+                  m_desktopOccluded ? 1 : 0);
             const qint64 elapsed = t.elapsed();
             if (elapsed > 25)
                 qInfo("WindowTracker: wake refresh slow=%lld ms", elapsed);
@@ -1343,21 +1347,31 @@ void WindowTracker::pollEdgeAndOverlap()
         return (c->dockOverlap && c->topOverlap && c->leftOverlap && c->rightOverlap) ? FALSE : TRUE;
     }, reinterpret_cast<LPARAM>(&ctx));
 
+    bool overlapChanged = false;
     if (ctx.dockOverlap != m_dockOverlap) {
         m_dockOverlap = ctx.dockOverlap;
         emit dockOverlapChanged();
+        overlapChanged = true;
     }
     if (ctx.topOverlap != m_topOverlap) {
         m_topOverlap = ctx.topOverlap;
         emit topOverlapChanged();
+        overlapChanged = true;
     }
     if (ctx.leftOverlap != m_leftOverlap) {
         m_leftOverlap = ctx.leftOverlap;
         emit leftOverlapChanged();
+        overlapChanged = true;
     }
     if (ctx.rightOverlap != m_rightOverlap) {
         m_rightOverlap = ctx.rightOverlap;
         emit rightOverlapChanged();
+        overlapChanged = true;
+    }
+    if (overlapChanged) {
+        qInfo("WindowTracker: overlap -> dock=%d top=%d left=%d right=%d",
+              m_dockOverlap ? 1 : 0, m_topOverlap ? 1 : 0,
+              m_leftOverlap ? 1 : 0, m_rightOverlap ? 1 : 0);
     }
 #endif
 }

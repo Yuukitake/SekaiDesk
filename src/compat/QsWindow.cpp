@@ -1976,6 +1976,7 @@ void PanelWindow::verifyFullscreenState()
                         : false;
     if (m_fullscreenActive != fs) {
         m_fullscreenActive = fs;
+        qInfo("PanelWindow: fsChange -> %d %dx%d visible=%d", fs ? 1 : 0, width(), height(), isVisible() ? 1 : 0);
         emit fullscreenActiveChanged();
         applyOverlayZOrder();
     }
@@ -2007,6 +2008,7 @@ void PanelWindow::handleAppBarFullscreenHint(bool fsHint)
                         && isGenuineFullscreenForeground(selfHwnd);
     if (m_fullscreenActive != fs) {
         m_fullscreenActive = fs;
+        qInfo("PanelWindow: fsChange -> %d %dx%d visible=%d", fs ? 1 : 0, width(), height(), isVisible() ? 1 : 0);
         emit fullscreenActiveChanged();
         applyOverlayZOrder();
     }
