@@ -538,7 +538,7 @@ void ThemeStoreService::seedBundledPresets()
         }
 
         bool ok = true;
-        QDirIterator it(fi.absoluteFilePath(), QDir::Files | QDir::Subdirectories, QDirIterator::Subdirectories);
+        QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QString src = it.next();
             const QString rel = QDir(fi.absoluteFilePath()).relativeFilePath(src);
