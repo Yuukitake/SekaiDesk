@@ -1207,7 +1207,7 @@ Item {
                 setPanelGeometry(targetX, targetY, targetW, targetH)
         }
 
-        visible: !m3Root.fullscreenActive && isShown
+        visible: isShown
         desktopLayer: true
         desktopAllowFocus: allowFocus
         clickThrough: isClickThrough && !m3Root.widgetEditMode && !resizingNow
@@ -1636,13 +1636,13 @@ Item {
         property real uniDragStartAxis: 0
         property real uniDragDelta: 0
         property bool uniDragActive: false
-        readonly property bool barShouldHide: m3Root.fullscreenActive
-            || (m3Root.barAutoHide
-                && barEdgeOverlap
-                && !barEdgeHovered
-                && !m3BarHover.hovered
-                && !anyBarPopupOpen
-                && !m3BarWin.uniDragActive)
+        readonly property bool barShouldHide: m3Root.barAutoHide
+            && (m3Root.fullscreenActive
+                || (barEdgeOverlap
+                    && !barEdgeHovered
+                    && !m3BarHover.hovered
+                    && !anyBarPopupOpen
+                    && !m3BarWin.uniDragActive))
         readonly property bool motionOut: m3Root.themeHub ? m3Root.themeHub.motionBarOut : false
 
         property real barHideK: (barShouldHide || motionOut) ? 1.0 : 0.0
@@ -1658,13 +1658,14 @@ Item {
 
         function syncGeo() { setPanelGeometry(targetX, targetY, targetW, targetH) }
 
-        visible: !m3Root.fullscreenActive && (!barShouldHide || barHideK < 0.99 || barEdgeHovered)
+        visible: !m3Root.barAutoHide || (!m3Root.fullscreenActive && (!barShouldHide || barHideK < 0.99 || barEdgeHovered))
         acceptFileDrops: unified
         x: targetX; y: targetY; width: targetW; height: targetH
-        reserveTopBar: !m3Root.barAutoHide && !m3Root.fullscreenActive
+        // Keep AppBar workarea reserved across fullscreen/Game Mode so maximized apps stay fitted on Alt-Tab
+        reserveTopBar: !m3Root.barAutoHide
         reserveEdge: edge
-        reserveHeight: (m3Root.barAutoHide || m3Root.fullscreenActive) ? 0 : thick
-        clickThrough: m3Root.fullscreenActive || barHideK > 0.85
+        reserveHeight: m3Root.barAutoHide ? 0 : thick
+        clickThrough: m3Root.fullscreenActive || (m3Root.barAutoHide && barHideK > 0.85)
         blurBehind: false
         color: "transparent"
 

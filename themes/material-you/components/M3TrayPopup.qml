@@ -134,12 +134,13 @@ PanelWindow {
                 }
 
                 ListView {
+                    id: trayListView
                     visible: m3TrayWin.itemCount > 0
                     anchors.fill: parent
                     spacing: 6
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: m3TrayWin.trayList
+                    model: (typeof TrayService.model !== "undefined" && TrayService.model) ? TrayService.model : m3TrayWin.trayList
 
                     delegate: Rectangle {
                         required property var modelData
@@ -165,7 +166,7 @@ PanelWindow {
                                     fillMode: Image.PreserveAspectFit
                                     smooth: true
                                     asynchronous: true
-                                    cache: false
+                                    cache: true
                                 }
 
                                 Rectangle {
