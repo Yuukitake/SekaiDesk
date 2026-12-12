@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -41,7 +42,7 @@
 namespace {
 
 constexpr char kDefaultRegistryUrl[] =
-    "https://raw.githubusercontent.com/Yuukitake/sekaidesk-theme/main/registry.json";
+    "https://raw.githubusercontent.com/Yuukitake/SekaiDesk/main/registry.json";
 
 QString stripVersionPrefix(const QString& ver)
 {
@@ -361,6 +362,7 @@ ThemeStoreService::ThemeStoreService(SettingsStore* settings, QObject* parent)
     const QString baseDir = genericData.isEmpty() ? QCoreApplication::applicationDirPath() : genericData;
     m_themesDir = QDir(baseDir).absoluteFilePath(QStringLiteral("SekaiDesk/themes"));
     QDir().mkpath(m_themesDir);
+    seedBundledPresets();
 
     m_registryUrl = m_settings
         ? m_settings->stringValue(QStringLiteral("theme.registryUrl"), QString::fromLatin1(kDefaultRegistryUrl)).trimmed()
@@ -391,6 +393,11 @@ ThemeStoreService::ThemeStoreService(SettingsStore* settings, QObject* parent)
     m_statusMessage = (m_activePreset == QLatin1String("pjsk"))
         ? QStringLiteral("Built-in PJSK active")
         : QStringLiteral("Active preset: %1").arg(m_activePreset);
+
+    // Background catalog check so a bundled preset can self-update to the
+    // latest pack from the registry without the user opening the store.
+    if (QFileInfo::exists(QDir(m_themesDir).absoluteFilePath(QStringLiteral("material-you/PresetShell.qml"))))
+        refreshCatalog();
 }
 
 ThemeStoreService::~ThemeStoreService()
@@ -496,6 +503,78 @@ QVariantMap ThemeStoreService::scanLocalPreset(const QString& dirPath, const QSt
         }
     }
     return out;
+}
+
+void ThemeStoreService::seedBundledPresets()
+{
+    // Presets shipped next to the executable (<exeDir>/themes/<id>) are
+    // copied into the per-user themes dir on first run / version upgrade,
+    // so users get material-you preinstalled without downloading anything.
+    // Later updates flow through the normal registry pack download.
+    const QString bundledRoot = QDir(QCoreApplication::applicationDirPath())
+                                    .absoluteFilePath(QStringLiteral("themes"));
+    QDir bundled(bundledRoot);
+    if (!bundled.exists())
+        return;
+
+    const QFileInfoList dirs = bundled.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo& fi : dirs) {
+        const QString id = sanitizePresetId(fi.fileName());
+        if (id.isEmpty() || id == QLatin1String("pjsk") || id != fi.fileName().toLower())
+            continue;
+        if (!QFileInfo::exists(QDir(fi.absoluteFilePath()).absoluteFilePath(QStringLiteral("PresetShell.qml"))))
+            continue;
+
+        const QString bundledVer = scanLocalPreset(fi.absoluteFilePath(), id)
+                                       .value(QStringLiteral("installedVersion")).toString();
+        const QString destDir = QDir(m_themesDir).absoluteFilePath(id);
+        const QString destEntry = QDir(destDir).absoluteFilePath(QStringLiteral("PresetShell.qml"));
+        QString installedVer;
+        if (QFileInfo::exists(destEntry)) {
+            installedVer = scanLocalPreset(destDir, id)
+                               .value(QStringLiteral("installedVersion")).toString();
+            if (!isVersionNewer(bundledVer, installedVer))
+                continue;
+        }
+
+        bool ok = true;
+        QDirIterator it(fi.absoluteFilePath(), QDir::Files | QDir::Subdirectories, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString src = it.next();
+            const QString rel = QDir(fi.absoluteFilePath()).relativeFilePath(src);
+            const QString dst = QDir(destDir).absoluteFilePath(rel);
+            QDir().mkpath(QFileInfo(dst).absolutePath());
+            QFile::remove(dst);
+            if (!QFile::copy(src, dst)) {
+                ok = false;
+                break;
+            }
+        }
+        qInfo("ThemeStoreService: %s bundled preset %s v%s -> %s",
+              ok ? "seeded" : "FAILED seeding", qPrintable(id),
+              qPrintable(bundledVer), qPrintable(destDir));
+    }
+}
+
+void ThemeStoreService::maybeAutoUpdatePresets()
+{
+    // Called on the GUI thread after a successful registry sync. Downloads
+    // the first installed preset that has a newer registry version using
+    // the normal install worker; new files take effect on next launch
+    // (the running QML is already loaded in memory).
+    if (m_autoUpdateAttempted || m_workerBusy.load())
+        return;
+    m_autoUpdateAttempted = true;
+    for (const QVariant& itemVar : m_presets) {
+        const QVariantMap item = itemVar.toMap();
+        if (item.value(QStringLiteral("installed")).toBool()
+            && item.value(QStringLiteral("updateAvailable")).toBool()) {
+            const QString id = item.value(QStringLiteral("id")).toString();
+            qInfo("ThemeStoreService: auto-update available for %s, downloading", qPrintable(id));
+            installPreset(id);
+            break;
+        }
+    }
 }
 
 void ThemeStoreService::rescanAndRebuild()
@@ -644,6 +723,7 @@ void ThemeStoreService::refreshCatalog()
                 guard->m_errorMessage.clear();
                 guard->m_statusMessage = QStringLiteral("Store synced · %1 downloadable preset(s)").arg(parsed.size());
                 guard->rescanAndRebuild();
+                guard->maybeAutoUpdatePresets();
             }
             emit guard->stateChanged();
         }, Qt::QueuedConnection);

@@ -64,6 +64,8 @@ signals:
 
 private:
     void joinWorkerIfFinished();
+    void seedBundledPresets();
+    void maybeAutoUpdatePresets();
     void rescanAndRebuild();
     QVariantMap scanLocalPreset(const QString& dirPath, const QString& folderId) const;
     static QString sanitizePresetId(const QString& id);
@@ -77,6 +79,7 @@ private:
     QVariantList m_presets;
 
     bool m_refreshing = false;
+    bool m_autoUpdateAttempted = false;
     QString m_busyPresetId;
     double m_downloadProgress = 0.0;
     QString m_statusMessage = QStringLiteral("Built-in PJSK active · Ready");
