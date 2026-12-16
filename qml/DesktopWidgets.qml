@@ -58,8 +58,8 @@ Item {
         readonly property bool hasCustomSize: freeResize
             ? (cardWidth !== defaultCardWidth || cardHeight !== defaultCardHeight)
             : (Math.abs(effectiveScale - 1.0) > 0.015)
-        property int padOffset: 7
-        property int shadowOffset: Math.max(16, Math.round(6 * effectiveScale) + padOffset + 5)
+        property int padOffset: 13
+        property int shadowOffset: Math.max(22, Math.round(6 * effectiveScale) + padOffset + 5)
         default property alias content: innerContainer.data
 
         color: "transparent"
@@ -270,7 +270,6 @@ Item {
                         border.color: widgetsRoot.themeHub.darkInk
                         border.width: 2
                         antialiasing: true
-                        Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
                     }
 
                     MouseArea {
@@ -416,10 +415,12 @@ Item {
                         return
                     }
                     const hub = widgetsRoot.themeHub
-                    const maxW = Math.max(hub.virtMinX + 100, hub.virtMaxX - 80)
-                    const maxH = Math.max(hub.virtMinY + 100, hub.virtMaxY - 60)
+                    const minX = hub.virtMinX + 8
+                    const minY = hub.widgetMinYAt(wShell.x, wShell.y)
+                    const maxW = Math.max(minX + 100, hub.virtMaxX - 80)
+                    const maxH = Math.max(minY + 100, hub.virtMaxY - 60)
                     wShell.nativeDragging = true
-                    wShell.beginNativeDrag(hub.virtMinX + 8, hub.virtMinY + 8, maxW, maxH)
+                    wShell.beginNativeDrag(minX, minY, maxW, maxH)
                 }
                 onPositionChanged: {
                     if (wShell.nativeDragging)
@@ -582,7 +583,7 @@ Item {
             if (hubRef && hubRef.widgetsLocked && !hubRef.editMode)
                 return
             const minX = hubRef ? (hubRef.virtMinX + 8) : 8
-            const minY = hubRef ? (hubRef.virtMinY + 8) : 52
+            const minY = hubRef ? hubRef.widgetMinYAt(shellWin.x, shellWin.y) : 52
             const maxW = hubRef ? Math.max(minX + 100, hubRef.virtMaxX - 80) : 1840
             const maxH = hubRef ? Math.max(minY + 100, hubRef.virtMaxY - 60) : 1020
             dragging = true
@@ -822,9 +823,6 @@ Item {
             border.width: pillRoot.borderWidth
             clip: pillRoot.clipContent
             antialiasing: true
-
-            Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
-            Behavior on y { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
 
             gradient: Gradient {
                 GradientStop { position: 0.0; color: pillRoot.useGradient ? pillRoot.gradientTop : pillRoot.color }
@@ -5213,7 +5211,7 @@ Item {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "EDIT DESKTOP"
+                            text: themeHub.tr("EDIT DESKTOP", "CHỈNH SỬA NỀN")
                             font.family: "Segoe UI"
                             font.pixelSize: 13
                             font.weight: Font.Black
@@ -5227,14 +5225,15 @@ Item {
                             spacing: 4
                             Repeater {
                                 model: [
-                                    { id: "widgets", label: "WIDGETS" },
-                                    { id: "bar",     label: "BAR" },
-                                    { id: "dock",    label: "DOCK" },
-                                    { id: "views",   label: "VIEWS" },
-                                    { id: "themes",  label: "THEMES" },
-                                    { id: "presets", label: "PRESETS" }
+                                    { id: "widgets", en: "WIDGETS", vi: "WIDGET" },
+                                    { id: "bar",     en: "BAR",     vi: "THANH BAR" },
+                                    { id: "dock",    en: "DOCK",    vi: "THANH DOCK" },
+                                    { id: "views",   en: "VIEWS",   vi: "HIỂN THỊ" },
+                                    { id: "themes",  en: "THEMES",  vi: "CHỦ ĐỀ" },
+                                    { id: "presets", en: "PRESETS", vi: "MẪU LƯU" }
                                 ]
                                 delegate: Rectangle {
+                                    id: editTabPill
                                     required property var modelData
                                     readonly property bool active: widgetsRoot.themeHub.editTab === modelData.id
                                         || (modelData.id === "themes" && widgetsRoot.themeHub.editTab === "theme")
@@ -5248,7 +5247,7 @@ Item {
                                     Text {
                                         id: tabLbl
                                         anchors.centerIn: parent
-                                        text: modelData.label
+                                        text: themeHub.tr(modelData.en, modelData.vi)
                                         font.family: "Segoe UI"
                                         font.pixelSize: 10
                                         font.weight: Font.Black
@@ -5289,7 +5288,7 @@ Item {
                             Text {
                                 id: resetPosLbl
                                 anchors.centerIn: parent
-                                text: "↺ RESET"
+                                text: themeHub.tr("↺ RESET", "↺ ĐẶT LẠI")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.weight: Font.Black
@@ -5320,7 +5319,7 @@ Item {
                             Text {
                                 id: lockAllLbl
                                 anchors.centerIn: parent
-                                text: widgetsRoot.themeHub.widgetsLocked ? "LOCK ALL: ON" : "LOCK ALL"
+                                text: widgetsRoot.themeHub.widgetsLocked ? themeHub.tr("LOCK ALL: ON", "KHÓA VỊ TRÍ: BẬT") : themeHub.tr("LOCK ALL", "KHÓA VỊ TRÍ")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.weight: Font.Black
@@ -5347,7 +5346,7 @@ Item {
                             pressedState: doneBtnMa.pressed
                             Text {
                                 anchors.centerIn: parent
-                                text: "DONE"
+                                text: themeHub.tr("DONE", "XONG")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 11
                                 font.weight: Font.Black
@@ -5389,14 +5388,14 @@ Item {
 
                             Repeater {
                                 model: [
-                                    { key: "clock",      label: "Clock",      tag: "TIME" },
-                                    { key: "weather",    label: "Weather",    tag: "WX" },
-                                    { key: "calendar",   label: "Calendar",   tag: "PLAN" },
-                                    { key: "profile",    label: "Profile",    tag: "USER" },
-                                    { key: "todo",       label: "To-Do",      tag: "LIST" },
-                                    { key: "notes",      label: "Notes",      tag: "NOTE" },
-                                    { key: "lyrics",     label: "Lyrics",     tag: "SYNC" },
-                                    { key: "visualizer", label: "Visualizer", tag: "AUDIO" }
+                                    { key: "clock",      en: "Clock",      vi: "Đồng hồ",   tag: "TIME" },
+                                    { key: "weather",    en: "Weather",    vi: "Thời tiết", tag: "WX" },
+                                    { key: "calendar",   en: "Calendar",   vi: "Lịch",      tag: "PLAN" },
+                                    { key: "profile",    en: "Profile",    vi: "Hồ sơ",     tag: "USER" },
+                                    { key: "todo",       en: "To-Do",      vi: "Việc làm",  tag: "LIST" },
+                                    { key: "notes",      en: "Notes",      vi: "Ghi chú",   tag: "NOTE" },
+                                    { key: "lyrics",     en: "Lyrics",     vi: "Lời nhạc",  tag: "SYNC" },
+                                    { key: "visualizer", en: "Visualizer", vi: "Sóng nhạc", tag: "AUDIO" }
                                 ]
                                 delegate: Item {
                                     id: slotItem
@@ -5570,7 +5569,7 @@ Item {
                                                 anchors.bottom: parent.bottom
                                                 anchors.bottomMargin: 8
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                text: slotItem.modelData.label
+                                                text: themeHub.tr(slotItem.modelData.en, slotItem.modelData.vi)
                                                 font.family: "Segoe UI"
                                                 font.pixelSize: 11
                                                 font.weight: Font.Black
@@ -5645,7 +5644,7 @@ Item {
                                         }
                                         Text {
                                             anchors.bottom: parent.bottom; anchors.bottomMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
-                                            text: "Photo (" + (widgetsRoot.themeHub.imageFrames ? widgetsRoot.themeHub.imageFrames.length : 0) + ")"
+                                            text: themeHub.tr("Photo (", "Ảnh (") + (widgetsRoot.themeHub.imageFrames ? widgetsRoot.themeHub.imageFrames.length : 0) + ")"
                                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk
                                         }
                                     }
@@ -5658,7 +5657,7 @@ Item {
                                         id: addPhotoMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            const picked = SystemControl.pickImageFile("Add Polaroid Photo Frame")
+                                            const picked = SystemControl.pickImageFile(themeHub.tr("Add Polaroid Photo Frame", "Thêm khung ảnh Polaroid"))
                                             if (picked !== "")
                                                 widgetsRoot.themeHub.addImageFrame(picked)
                                         }
@@ -5688,23 +5687,24 @@ Item {
                                 width: 256; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "BAR STYLE"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("BAR STYLE", "KIỂU THANH BAR"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Grid {
                                         columns: 2; spacing: 6; width: parent.width
                                         Repeater {
                                             model: [
-                                                { id: "float",       label: "Float" },
-                                                { id: "straight",    label: "Straight" },
-                                                { id: "capsule",     label: "Capsule" },
-                                                { id: "transparent", label: "Clear" }
+                                                { id: "float",       en: "Float",    vi: "Nổi" },
+                                                { id: "straight",    en: "Straight", vi: "Thẳng" },
+                                                { id: "capsule",     en: "Capsule",  vi: "Viên thuốc" },
+                                                { id: "transparent", en: "Clear",    vi: "Trong suốt" }
                                             ]
                                             delegate: Rectangle {
+                                                id: barStyleBtn
                                                 required property var modelData
                                                 readonly property bool act: widgetsRoot.themeHub.barStyle === modelData.id
                                                 width: 114; height: 34; radius: 10
                                                 color: act ? themeHub.accentA : (bsMa.containsMouse ? themeHub.hoverTint : "#F1F5F9")
                                                 border.width: act ? 2 : 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: (act ? "● " : "") + modelData.label; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: (act ? "● " : "") + themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
                                                 MouseArea { id: bsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setBarStyle(modelData.id) }
                                             }
                                         }
@@ -5717,23 +5717,24 @@ Item {
                                 width: 224; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "EDGE & VISIBILITY"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("EDGE & VISIBILITY", "VỊ TRÍ & ẨN HIỆN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Row {
                                         width: parent.width; spacing: 5
                                         Repeater {
                                             model: [
-                                                { id: "top",    l: "TOP" },
-                                                { id: "bottom", l: "BOT" },
-                                                { id: "left",   l: "LEFT" },
-                                                { id: "right",  l: "RIGHT" }
+                                                { id: "top",    en: "TOP",   vi: "TRÊN" },
+                                                { id: "bottom", en: "BOT",   vi: "DƯỚI" },
+                                                { id: "left",   en: "LEFT",  vi: "TRÁI" },
+                                                { id: "right",  en: "RIGHT", vi: "PHẢI" }
                                             ]
                                             delegate: Rectangle {
+                                                id: barEdgeBtn
                                                 required property var modelData
                                                 readonly property bool act: widgetsRoot.themeHub.barEdge === modelData.id
                                                 width: 47; height: 32; radius: 9
                                                 color: act ? themeHub.accentA : "#F1F5F9"
                                                 border.width: act ? 2 : 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setBarEdge(modelData.id) }
                                             }
                                         }
@@ -5744,14 +5745,14 @@ Item {
                                             width: 98; height: 34; radius: 9
                                             color: widgetsRoot.themeHub.barAutoHide ? themeHub.accentB : "#F1F5F9"
                                             border.width: widgetsRoot.themeHub.barAutoHide ? 2 : 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "AUTO-HIDE"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("AUTO-HIDE", "TỰ ĐỘNG ẨN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setBarAutoHide(true) }
                                         }
                                         Rectangle {
                                             width: 98; height: 34; radius: 9
                                             color: !widgetsRoot.themeHub.barAutoHide ? themeHub.accentA : "#F1F5F9"
                                             border.width: !widgetsRoot.themeHub.barAutoHide ? 2 : 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "NO-HIDE"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("NO-HIDE", "LUÔN HIỆN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setBarAutoHide(false) }
                                         }
                                     }
@@ -5760,29 +5761,30 @@ Item {
 
                             // Card 3: Bar Modules
                             SekaiPill {
-                                width: 420; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
+                                width: themeHub.isVi ? 444 : 420; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "BAR MODULES"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("BAR MODULES", "MODULE THANH BAR"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Flow {
                                         width: parent.width; spacing: 6
                                         Repeater {
                                             model: [
-                                                { key: "active",  label: "Active App", on: widgetsRoot.themeHub.barShowActiveWindow },
-                                                { key: "media",   label: "Media Pill", on: widgetsRoot.themeHub.barShowMedia },
-                                                { key: "weather", label: "Weather",    on: widgetsRoot.themeHub.barShowWeather },
-                                                { key: "stats",   label: "CPU / RAM",  on: widgetsRoot.themeHub.barShowStats },
-                                                { key: "tray",    label: "Sys Tray",   on: widgetsRoot.themeHub.barShowTray },
-                                                { key: "clock",   label: "Clock",      on: widgetsRoot.themeHub.barShowClock }
+                                                { key: "active",  en: "Active App", vi: "App đang mở",   on: widgetsRoot.themeHub.barShowActiveWindow },
+                                                { key: "media",   en: "Media Pill", vi: "Trình phát",    on: widgetsRoot.themeHub.barShowMedia },
+                                                { key: "weather", en: "Weather",    vi: "Thời tiết",     on: widgetsRoot.themeHub.barShowWeather },
+                                                { key: "stats",   en: "CPU / RAM",  vi: "CPU / RAM",     on: widgetsRoot.themeHub.barShowStats },
+                                                { key: "tray",    en: "Sys Tray",   vi: "Khay hệ thống", on: widgetsRoot.themeHub.barShowTray },
+                                                { key: "clock",   en: "Clock",      vi: "Đồng hồ",       on: widgetsRoot.themeHub.barShowClock }
                                             ]
                                             delegate: Rectangle {
+                                                id: barModBtn
                                                 required property var modelData
-                                                width: 128; height: 34; radius: 10
+                                                width: themeHub.isVi ? 136 : 128; height: 34; radius: 10
                                                 color: modelData.on ? themeHub.accentB : "#F1F5F9"
                                                 border.width: modelData.on ? 2 : 1.5; border.color: themeHub.darkInk
                                                 Text {
                                                     anchors.centerIn: parent
-                                                    text: (modelData.on ? "✓ " : "○ ") + modelData.label
+                                                    text: (modelData.on ? "✓ " : "○ ") + themeHub.tr(modelData.en, modelData.vi)
                                                     font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk
                                                 }
                                                 MouseArea {
@@ -5822,24 +5824,29 @@ Item {
 
                             // Card 1: Dock Style
                             SekaiPill {
-                                width: 176; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
+                                width: themeHub.isVi ? 196 : 210; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 6
-                                    Text { text: "DOCK STYLE"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
-                                    Repeater {
-                                        model: [
-                                            { id: "float",       label: "Float Card" },
-                                            { id: "capsule",     label: "Capsule Pill" },
-                                            { id: "transparent", label: "Transparent" }
-                                        ]
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            readonly property bool act: widgetsRoot.themeHub.dockStyle === modelData.id
-                                            width: parent.width; height: 24; radius: 8
-                                            color: act ? themeHub.accentA : "#F1F5F9"
-                                            border.width: act ? 2 : 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: (act ? "● " : "") + modelData.label; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockStyle(modelData.id) }
+                                    Text { text: themeHub.tr("DOCK STYLE", "KIỂU THANH DOCK"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Grid {
+                                        width: parent.width; columns: 2; columnSpacing: 6; rowSpacing: 6
+                                        Repeater {
+                                            model: [
+                                                { id: "float",       en: "Float Card",   vi: "Thẻ nổi" },
+                                                { id: "capsule",     en: "Capsule Pill", vi: "Viên thuốc" },
+                                                { id: "blur",        en: "Blur",         vi: "Kính mờ" },
+                                                { id: "transparent", en: "Transparent",  vi: "Trong suốt" }
+                                            ]
+                                            delegate: Rectangle {
+                                                id: dockStyleBtn
+                                                required property var modelData
+                                                readonly property bool act: widgetsRoot.themeHub.dockStyle === modelData.id
+                                                width: (parent.width - 6) * 0.5; height: 34; radius: 9
+                                                color: act ? themeHub.accentA : "#F1F5F9"
+                                                border.width: act ? 2 : 1.5; border.color: themeHub.darkInk
+                                                Text { anchors.centerIn: parent; text: (act ? "● " : "") + themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockStyle(modelData.id) }
+                                            }
                                         }
                                     }
                                 }
@@ -5850,22 +5857,23 @@ Item {
                                 width: 320; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "SIZE & MOTION"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("SIZE & MOTION", "KÍCH THƯỚC & HIỆU ỨNG"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Row {
                                         spacing: 6
                                         Repeater {
                                             model: [
-                                                { sz: 40, label: "40px S" },
-                                                { sz: 48, label: "48px M" },
-                                                { sz: 56, label: "56px L" }
+                                                { sz: 40, en: "40px S", vi: "40px Nhỏ" },
+                                                { sz: 48, en: "48px M", vi: "48px Vừa" },
+                                                { sz: 56, en: "56px L", vi: "56px Lớn" }
                                             ]
                                             delegate: Rectangle {
+                                                id: dockSizeBtn
                                                 required property var modelData
                                                 readonly property bool act: widgetsRoot.themeHub.dockTileSize === modelData.sz
                                                 width: 96; height: 32; radius: 9
                                                 color: act ? themeHub.accentB : "#F1F5F9"
                                                 border.width: act ? 2 : 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockTileSize(modelData.sz) }
                                             }
                                         }
@@ -5876,21 +5884,21 @@ Item {
                                             width: 110; height: 34; radius: 9
                                             color: widgetsRoot.themeHub.dockMagnify ? themeHub.accentA : "#F1F5F9"
                                             border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "Magnify: " + (widgetsRoot.themeHub.dockMagnify ? "ON" : "OFF"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("Magnify: ", "Phóng to: ") + (widgetsRoot.themeHub.dockMagnify ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockMagnify(!widgetsRoot.themeHub.dockMagnify) }
                                         }
                                         Rectangle {
                                             width: 90; height: 34; radius: 9
                                             color: widgetsRoot.themeHub.dockAutoHide ? themeHub.accentB : "#F1F5F9"
                                             border.width: widgetsRoot.themeHub.dockAutoHide ? 2 : 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "AUTO-HIDE"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("AUTO-HIDE", "TỰ ĐỘNG ẨN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockAutoHide(true) }
                                         }
                                         Rectangle {
                                             width: 90; height: 34; radius: 9
                                             color: !widgetsRoot.themeHub.dockAutoHide ? themeHub.accentA : "#F1F5F9"
                                             border.width: !widgetsRoot.themeHub.dockAutoHide ? 2 : 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "NO-HIDE"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("NO-HIDE", "LUÔN HIỆN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockAutoHide(false) }
                                         }
                                     }
@@ -5902,23 +5910,24 @@ Item {
                                 width: 176; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "DOCK POSITION"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("DOCK POSITION", "VỊ TRÍ DOCK"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Grid {
                                         columns: 2; spacing: 6; width: parent.width
                                         Repeater {
                                             model: [
-                                                { id: "bottom", l: "BOTTOM" },
-                                                { id: "top",    l: "TOP" },
-                                                { id: "left",   l: "LEFT" },
-                                                { id: "right",  l: "RIGHT" }
+                                                { id: "bottom", en: "BOTTOM", vi: "DƯỚI" },
+                                                { id: "top",    en: "TOP",    vi: "TRÊN" },
+                                                { id: "left",   en: "LEFT",   vi: "TRÁI" },
+                                                { id: "right",  en: "RIGHT",  vi: "PHẢI" }
                                             ]
                                             delegate: Rectangle {
+                                                id: dockEdgeBtn
                                                 required property var modelData
                                                 readonly property bool act: widgetsRoot.themeHub.dockEdge === modelData.id
                                                 width: 75; height: 34; radius: 9
                                                 color: act ? themeHub.accentA : "#F1F5F9"
                                                 border.width: act ? 2 : 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setDockEdge(modelData.id) }
                                             }
                                         }
@@ -5928,29 +5937,30 @@ Item {
 
                             // Card 3: Dock Tools
                             SekaiPill {
-                                width: 416; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
+                                width: themeHub.isVi ? 472 : 416; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "DOCK UTILITY KEYS"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("DOCK UTILITY KEYS", "TIỆN ÍCH DOCK"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Grid {
                                         columns: 4; spacing: 6
                                         Repeater {
                                             model: [
-                                                { key: "finder",    label: "Spotlight",  on: widgetsRoot.themeHub.dockShowFinder },
-                                                { key: "clipboard", label: "Clipboard",  on: widgetsRoot.themeHub.dockShowClipboard },
-                                                { key: "dropshelf", label: "Drop Shelf", on: widgetsRoot.themeHub.dockShowDropShelf },
-                                                { key: "trash",     label: "Trash Bin",  on: widgetsRoot.themeHub.dockShowTrash },
-                                                { key: "timer",     label: "Timer",      on: widgetsRoot.themeHub.dockShowTimer },
-                                                { key: "files",     label: "Files",      on: widgetsRoot.themeHub.dockShowFiles },
-                                                { key: "media",     label: "Media Pill", on: widgetsRoot.themeHub.dockShowMedia },
-                                                { key: "iconshape", label: "Icons: " + (widgetsRoot.themeHub.dockIconShape === "circle" ? "Round" : (widgetsRoot.themeHub.dockIconShape === "square" ? "Square" : "Auto")), on: widgetsRoot.themeHub.dockIconShape !== "auto" }
+                                                { key: "finder",    en: "Spotlight",  vi: "Tìm kiếm",   on: widgetsRoot.themeHub.dockShowFinder },
+                                                { key: "clipboard", en: "Clipboard",  vi: "Nhớ tạm",    on: widgetsRoot.themeHub.dockShowClipboard },
+                                                { key: "dropshelf", en: "Drop Shelf", vi: "Kệ thả tệp", on: widgetsRoot.themeHub.dockShowDropShelf },
+                                                { key: "trash",     en: "Trash Bin",  vi: "Thùng rác",  on: widgetsRoot.themeHub.dockShowTrash },
+                                                { key: "timer",     en: "Timer",      vi: "Hẹn giờ",    on: widgetsRoot.themeHub.dockShowTimer },
+                                                { key: "files",     en: "Files",      vi: "Tệp tin",    on: widgetsRoot.themeHub.dockShowFiles },
+                                                { key: "media",     en: "Media Pill", vi: "Trình phát", on: widgetsRoot.themeHub.dockShowMedia },
+                                                { key: "iconshape", en: "Icons: " + (widgetsRoot.themeHub.dockIconShape === "circle" ? "Round" : (widgetsRoot.themeHub.dockIconShape === "square" ? "Square" : "Auto")), vi: "Icon: " + (widgetsRoot.themeHub.dockIconShape === "circle" ? "Tròn" : (widgetsRoot.themeHub.dockIconShape === "square" ? "Vuông" : "Tự động")), on: widgetsRoot.themeHub.dockIconShape !== "auto" }
                                             ]
                                             delegate: Rectangle {
+                                                id: dockToolBtn
                                                 required property var modelData
-                                                width: 94; height: 34; radius: 9
+                                                width: themeHub.isVi ? 108 : 94; height: 34; radius: 9
                                                 color: modelData.on ? themeHub.accentB : "#F1F5F9"
                                                 border.width: modelData.on ? 2 : 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: modelData.key === "iconshape" ? modelData.label : ((modelData.on ? "✓ " : "○ ") + modelData.label); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: modelData.key === "iconshape" ? themeHub.tr(modelData.en, modelData.vi) : ((modelData.on ? "✓ " : "○ ") + themeHub.tr(modelData.en, modelData.vi)); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                                 MouseArea {
                                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
@@ -5996,21 +6006,21 @@ Item {
                                 width: 224; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 7
-                                    Text { text: "SHELL & NOTIFICATIONS"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("SHELL & NOTIFICATIONS", "GIAO DIỆN & THÔNG BÁO"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Row {
                                         spacing: 6
                                         Rectangle {
                                             width: 98; height: 32; radius: 9
                                             color: widgetsRoot.themeHub.phoneMode ? themeHub.accentA : "#F1F5F9"
                                             border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: widgetsRoot.themeHub.phoneMode ? "Phone: 2.5D" : "Phone: 2D"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: widgetsRoot.themeHub.phoneMode ? themeHub.tr("Phone: 2.5D", "ĐT: 2.5D") : themeHub.tr("Phone: 2D", "ĐT: 2D"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setPhoneMode(!widgetsRoot.themeHub.phoneMode) }
                                         }
                                         Rectangle {
                                             width: 98; height: 32; radius: 9
                                             color: widgetsRoot.themeHub.osdEnabled ? themeHub.accentB : "#F1F5F9"
                                             border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "OSD: " + (widgetsRoot.themeHub.osdEnabled ? "ON" : "OFF"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: "OSD: " + (widgetsRoot.themeHub.osdEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setOsdEnabled(!widgetsRoot.themeHub.osdEnabled) }
                                         }
                                     }
@@ -6020,7 +6030,7 @@ Item {
                                             width: 98; height: 32; radius: 9
                                             color: widgetsRoot.themeHub.screenRoundEnabled ? themeHub.accentB : "#F1F5F9"
                                             border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "Corners: " + (widgetsRoot.themeHub.screenRoundEnabled ? "ON" : "OFF"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("Corners: ", "Bo góc: ") + (widgetsRoot.themeHub.screenRoundEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: widgetsRoot.themeHub.setScreenRound(!widgetsRoot.themeHub.screenRoundEnabled) }
                                         }
                                         Rectangle {
@@ -6029,7 +6039,7 @@ Item {
                                             border.width: 1.5; border.color: themeHub.darkInk
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "Alert: " + (widgetsRoot.themeHub.notifyStyle === "peek" ? "PEEK" : (widgetsRoot.themeHub.notifyStyle === "popup" ? "POPUP" : "OFF"))
+                                                text: themeHub.tr("Alert: ", "Thông báo: ") + (widgetsRoot.themeHub.notifyStyle === "peek" ? themeHub.tr("PEEK", "NHÁY") : (widgetsRoot.themeHub.notifyStyle === "popup" ? themeHub.tr("POPUP", "NỔI") : themeHub.tr("OFF", "TẮT")))
                                                 font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk
                                             }
                                             MouseArea {
@@ -6049,12 +6059,20 @@ Item {
                                 width: 220; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 7
-                                    Text { text: "CLOCK & WEATHER"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("CLOCK & WEATHER", "ĐỒNG HỒ & THỜI TIẾT"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Row {
                                         spacing: 6
                                         Rectangle {
                                             width: 122; height: 32; radius: 9; color: themeHub.accentB; border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: themeHub.clockDesignNames[themeHub.clockStyle] + " ↻"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: {
+                                                    const raw = themeHub.clockDesignNames[themeHub.clockStyle]
+                                                    const vi = ({ KEYS: "PHÍM", TOWER: "THÁP", STICKER: "NHÃN DÁN", STACK: "XẾP CHỒNG" })[raw] || raw
+                                                    return themeHub.tr(raw, vi) + " ↻"
+                                                }
+                                                font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk
+                                            }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.cycleClockStyle() }
                                         }
                                         Rectangle {
@@ -6067,12 +6085,12 @@ Item {
                                         spacing: 6
                                         Rectangle {
                                             width: 112; height: 32; radius: 9; color: themeHub.weatherMinimal ? themeHub.accentA : themeHub.accentB; border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: themeHub.weatherMinimal ? "WX: MINIMAL" : "WX: CLASSIC"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.weatherMinimal ? themeHub.tr("WX: MINIMAL", "TT: TỐI GIẢN") : themeHub.tr("WX: CLASSIC", "TT: CỔ ĐIỂN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setWeatherMinimal(!themeHub.weatherMinimal) }
                                         }
                                         Rectangle {
                                             width: 82; height: 32; radius: 9; color: "#F1F5F9"; border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: themeHub.weatherView === "days" ? "3-DAY" : "HOURLY"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text { anchors.centerIn: parent; text: themeHub.weatherView === "days" ? themeHub.tr("3-DAY", "3 NGÀY") : themeHub.tr("HOURLY", "THEO GIỜ"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setWeatherView(themeHub.weatherView === "days" ? "hourly" : "days") }
                                         }
                                     }
@@ -6084,19 +6102,27 @@ Item {
                                 width: 204; height: 118; radius: 16; color: "#FFFFFF"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 7
-                                    Text { text: "AUDIO VISUALIZER"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("AUDIO VISUALIZER", "SÓNG NHẠC"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Rectangle {
                                         width: parent.width; height: 32; radius: 9
                                         color: VisualizerService.enabled ? themeHub.accentA : "#F1F5F9"
                                         border.width: 1.5; border.color: themeHub.darkInk
-                                        Text { anchors.centerIn: parent; text: "Visualizer: " + (VisualizerService.enabled ? "ON" : "OFF"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("Visualizer: ", "Sóng nhạc: ") + (VisualizerService.enabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VisualizerService.enabled = !VisualizerService.enabled }
                                     }
                                     Row {
                                         spacing: 6
                                         Rectangle {
                                             width: 116; height: 32; radius: 9; color: themeHub.accentB; border.width: 1.5; border.color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: VisualizerService.style.toUpperCase() + " ↻"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: {
+                                                    const en = VisualizerService.style.toUpperCase()
+                                                    const vi = ({ tide: "SÓNG TRIỀU", ribbons: "RUY BĂNG", aurora: "CỰC QUANG", pulse: "NHỊP ĐẬP", scope: "DAO ĐỘNG", mirror: "GƯƠNG", ring: "VÒNG TRÒN", dots: "CHẤM", sekai: "SEKAI", bars: "CỘT", wave: "SÓNG" })[VisualizerService.style] || en
+                                                    return themeHub.tr(en, vi) + " ↻"
+                                                }
+                                                font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk
+                                            }
                                             MouseArea {
                                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
@@ -6120,12 +6146,12 @@ Item {
                                 width: 196; height: 118; radius: 16; color: "#FFF8F0"; inkColor: themeHub.darkInk; borderWidth: 2; shadowShift: 3; showInnerRing: false
                                 Column {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                    Text { text: "STUDIO JUMPS"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
+                                    Text { text: themeHub.tr("STUDIO JUMPS", "TRUY CẬP NHANH"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#64748B" }
                                     Rectangle {
                                         width: parent.width; height: 34; radius: 10
                                         color: wpJumpMa.containsMouse ? themeHub.accentA : themeHub.accentB
                                         border.width: 2; border.color: themeHub.darkInk
-                                        Text { anchors.centerIn: parent; text: "🖼 Wallpapers"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("🖼 Wallpapers", "🖼 Hình nền"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
                                         MouseArea {
                                             id: wpJumpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                             onClicked: {
@@ -6138,7 +6164,7 @@ Item {
                                         width: parent.width; height: 34; radius: 10
                                         color: setJumpMa.containsMouse ? themeHub.hoverTint : "#FFFFFF"
                                         border.width: 2; border.color: themeHub.darkInk
-                                        Text { anchors.centerIn: parent; text: "⚙ Full Settings"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("⚙ Full Settings", "⚙ Cài đặt đầy đủ"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.darkInk }
                                         MouseArea {
                                             id: setJumpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                             onClicked: {
@@ -6190,17 +6216,17 @@ Item {
                                             GradientStop { position: 0.0; color: wallMatchTile.previewPal.accentA || themeHub.customAccentA }
                                             GradientStop { position: 1.0; color: wallMatchTile.previewPal.accentB || themeHub.customAccentB }
                                         }
-                                        Text { anchors.centerIn: parent; text: "WALL"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("WALL", "NỀN"); font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                     }
                                     Text {
                                         x: 8; y: 60; width: parent.width - 16; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-                                        text: "Wallpaper Match"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk
+                                        text: themeHub.tr("Wallpaper Match", "Theo hình nền"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk
                                     }
                                     Rectangle {
                                         visible: wallMatchTile.active
                                         anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-                                        width: 50; height: 16; radius: 8; color: themeHub.darkInk
-                                        Text { anchors.centerIn: parent; text: "ACTIVE"; font.pixelSize: 8; font.weight: Font.Black; color: themeHub.accentA }
+                                        width: themeHub.isVi ? 62 : 50; height: 16; radius: 8; color: themeHub.darkInk
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("ACTIVE", "ĐANG DÙNG"); font.pixelSize: 8; font.weight: Font.Black; color: themeHub.accentA }
                                     }
                                     MouseArea {
                                         id: wmTileMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -6266,9 +6292,9 @@ Item {
                                             visible: bandTile.active
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-                                            width: 48; height: 16; radius: 8
+                                            width: themeHub.isVi ? 62 : 48; height: 16; radius: 8
                                             color: themeHub.darkInk
-                                            Text { anchors.centerIn: parent; text: "ACTIVE"; font.pixelSize: 8; font.weight: Font.Black; color: modelData.A }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("ACTIVE", "ĐANG DÙNG"); font.pixelSize: 8; font.weight: Font.Black; color: modelData.A }
                                         }
 
                                         MouseArea {
@@ -6297,7 +6323,7 @@ Item {
                                         }
                                         Text {
                                             anchors.horizontalCenter: parent.horizontalCenter
-                                            text: SystemControl.darkMode ? "OS: DARK" : "OS: LIGHT"
+                                            text: SystemControl.darkMode ? themeHub.tr("OS: DARK", "WIN: TỐI") : themeHub.tr("OS: LIGHT", "WIN: SÁNG")
                                             font.pixelSize: 10; font.weight: Font.Black
                                             color: SystemControl.darkMode ? "#FFFFFF" : themeHub.darkInk
                                         }
@@ -6346,14 +6372,14 @@ Item {
                                             }
                                             Text { anchors.centerIn: parent; text: "+"; font.pixelSize: 20; font.weight: Font.Black; color: themeHub.darkInk }
                                         }
-                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "SAVE THIS LOOK"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
-                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Click to name"; font.family: "Segoe UI"; font.pixelSize: 9; color: "#64748B" }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: themeHub.tr("SAVE THIS LOOK", "LƯU GIAO DIỆN"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: themeHub.tr("Click to name", "Bấm để đặt tên"); font.family: "Segoe UI"; font.pixelSize: 9; color: "#64748B" }
                                     }
 
                                     Column {
                                         visible: editTrayWin.namingPreset
                                         anchors.fill: parent; anchors.margins: 10; spacing: 7
-                                        Text { text: "PRESET NAME"; font.family: "Segoe UI"; font.pixelSize: 9; font.weight: Font.Black; color: "#64748B" }
+                                        Text { text: themeHub.tr("PRESET NAME", "TÊN MẪU LƯU"); font.family: "Segoe UI"; font.pixelSize: 9; font.weight: Font.Black; color: "#64748B" }
                                         Rectangle {
                                             width: parent.width; height: 32; radius: 8
                                             color: "#F8FAFC"; border.width: 2; border.color: themeHub.darkInk
@@ -6364,7 +6390,7 @@ Item {
                                                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.darkInk
                                                 clip: true
                                                 function commitPreset() {
-                                                    const nm = text.trim() || ("Look " + (editTrayWin.presetsList.length + 1))
+                                                    const nm = text.trim() || (themeHub.tr("Look ", "Mẫu ") + (editTrayWin.presetsList.length + 1))
                                                     ConfigStore.savePreset(nm, widgetsRoot.themeHub.captureLookMap(), false)
                                                     editTrayWin.namingPreset = false
                                                     editTrayWin.refreshPresets()
@@ -6381,12 +6407,12 @@ Item {
                                             spacing: 6; width: parent.width
                                             Rectangle {
                                                 width: 60; height: 26; radius: 8; color: themeHub.accentA; border.width: 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: "Save"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr("Save", "Lưu"); font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: presetNameInput.commitPreset() }
                                             }
                                             Rectangle {
                                                 width: 60; height: 26; radius: 8; color: "#F1F5F9"; border.width: 1.5; border.color: themeHub.darkInk
-                                                Text { anchors.centerIn: parent; text: "Cancel"; font.pixelSize: 10; font.weight: Font.Bold; color: themeHub.darkInk }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr("Cancel", "Hủy"); font.pixelSize: 10; font.weight: Font.Bold; color: themeHub.darkInk }
                                                 MouseArea {
                                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                     onClicked: { editTrayWin.namingPreset = false; editEscScope.forceActiveFocus() }
@@ -6401,7 +6427,7 @@ Item {
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             editTrayWin.namingPreset = true
-                                            presetNameInput.text = "Look " + (editTrayWin.presetsList.length + 1)
+                                            presetNameInput.text = themeHub.tr("Look ", "Mẫu ") + (editTrayWin.presetsList.length + 1)
                                             Qt.callLater(function() {
                                                 presetNameInput.forceActiveFocus()
                                                 presetNameInput.selectAll()
@@ -6423,8 +6449,8 @@ Item {
                                     Column {
                                         anchors.centerIn: parent; spacing: 6
                                         Text { anchors.horizontalCenter: parent.horizontalCenter; text: "↶"; font.pixelSize: 24; font.weight: Font.Black; color: "#D97706" }
-                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "UNDO LOOK"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
-                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Restore prev"; font.family: "Segoe UI"; font.pixelSize: 9; color: "#64748B" }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: themeHub.tr("UNDO LOOK", "HOÀN TÁC"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.darkInk }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: themeHub.tr("Restore prev", "Khôi phục trước"); font.family: "Segoe UI"; font.pixelSize: 9; color: "#64748B" }
                                     }
                                     MouseArea {
                                         id: undoMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -6478,14 +6504,14 @@ Item {
                                         Text {
                                             x: 8; y: 64; width: parent.width - 16; elide: Text.ElideRight
                                             horizontalAlignment: Text.AlignHCenter
-                                            text: presetCard.delPending ? "Right-click to delete" : (presetCard.modelData.name || "Preset")
+                                            text: presetCard.delPending ? themeHub.tr("Right-click to delete", "Chuột phải để xóa") : (presetCard.modelData.name || themeHub.tr("Preset", "Mẫu"))
                                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black
                                             color: presetCard.delPending ? "#DC2626" : themeHub.darkInk
                                         }
 
                                         Text {
                                             x: 8; y: 84; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter
-                                            text: presetCard.delPending ? "Confirm delete ×" : "L: Apply · R: Delete"
+                                            text: presetCard.delPending ? themeHub.tr("Confirm delete ×", "Xác nhận xóa ×") : themeHub.tr("L: Apply · R: Delete", "Trái: Dùng · Phải: Xóa")
                                             font.family: "Segoe UI"; font.pixelSize: 9; color: "#64748B"
                                         }
 

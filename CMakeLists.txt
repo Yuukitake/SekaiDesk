@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(SekaiDesk VERSION 0.4.0 LANGUAGES C CXX)
+project(SekaiDesk VERSION 0.4.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ qt_add_executable(SekaiDesk WIN32
     src/core/SettingsStore.h   src/core/SettingsStore.cpp
     src/services/WinIconProvider.h src/services/WinIconProvider.cpp
     src/services/WinPreviewProvider.h src/services/WinPreviewProvider.cpp
+    src/services/DeskGlassProvider.h src/services/DeskGlassProvider.cpp
     src/services/AppLauncher.h     src/services/AppLauncher.cpp
     src/services/WindowTracker.h   src/services/WindowTracker.cpp
     src/services/DwmThumbnailItem.h src/services/DwmThumbnailItem.cpp
@@ -50,6 +51,8 @@ qt_add_resources(SekaiDesk "qml"
     PREFIX "/"
     FILES
         qml/Shell.qml
+        qml/PjskPinnedTrayGroup.qml
+        qml/OnboardingOverlay.qml
         qml/ThemeHub.qml
         qml/ScreenRound.qml
         qml/SettingsModal.qml
@@ -212,6 +215,29 @@ qt_add_resources(SekaiDesk "qml"
         qml/icons/rocket-light.svg
         qml/icons/smartphone-dark.svg
         qml/icons/snowflake-dark.svg
+        qml/onboarding/pjsk-preview.jpg
+        qml/onboarding/m3-preview.jpg
+        qml/icons/ctx-pjsk/chevron-right.png
+        qml/icons/ctx-pjsk/clean-ram.png
+        qml/icons/ctx-pjsk/display-settings.png
+        qml/icons/ctx-pjsk/edit-widget.png
+        qml/icons/ctx-pjsk/eye-off.png
+        qml/icons/ctx-pjsk/eye-on.png
+        qml/icons/ctx-pjsk/gpu-amd.png
+        qml/icons/ctx-pjsk/gpu-intel.png
+        qml/icons/ctx-pjsk/gpu-nvidia.png
+        qml/icons/ctx-pjsk/more-options.png
+        qml/icons/ctx-pjsk/new-folder.png
+        qml/icons/ctx-pjsk/refresh.png
+        qml/icons/ctx-pjsk/terminal.png
+        qml/icons/ctx-pjsk/wallpaper.png
+        qml/icons/dock-pjsk/clipboard.png
+        qml/icons/dock-pjsk/dropshelf.png
+        qml/icons/dock-pjsk/files.png
+        qml/icons/dock-pjsk/finder.png
+        qml/icons/dock-pjsk/media.png
+        qml/icons/dock-pjsk/timer.png
+        qml/icons/dock-pjsk/trash.png
 )
 
 target_link_libraries(SekaiDesk PRIVATE
@@ -243,3 +269,4 @@ install(TARGETS SekaiDesk RUNTIME DESTINATION .)
 if(WIN32)
     install(TARGETS SekaiTrayHook RUNTIME DESTINATION .)
 endif()
+install(DIRECTORY themes/material-you DESTINATION themes)

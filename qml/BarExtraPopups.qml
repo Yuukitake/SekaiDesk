@@ -159,17 +159,17 @@ Item {
                                     }
                                     Text {
                                         anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-                                        text: "Feels " + root.themeHub.formatTemp(WeatherService.feelsLike) + "°"
+                                        text: root.themeHub.tr("Feels ", "Cảm giác ") + root.themeHub.formatTemp(WeatherService.feelsLike) + "°"
                                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: "#334155"
                                     }
                                 }
                                 Text {
                                     width: 176; elide: Text.ElideRight
-                                    text: (WeatherService.city || "Local") + " · " + (WeatherService.conditionText || "")
+                                    text: (WeatherService.city || root.themeHub.tr("Local", "Tại chỗ")) + " · " + (WeatherService.conditionText || "")
                                     font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: "#1A1B2E"
                                 }
                                 Text {
-                                    text: "H " + root.themeHub.formatTemp(WeatherService.tempMax) + "°  ·  L " + root.themeHub.formatTemp(WeatherService.tempMin) + "°  ·  " + WeatherService.sunrise + " / " + WeatherService.sunset
+                                    text: root.themeHub.tr("H ", "Cao ") + root.themeHub.formatTemp(WeatherService.tempMax) + "°  ·  " + root.themeHub.tr("L ", "Thấp ") + root.themeHub.formatTemp(WeatherService.tempMin) + "°  ·  " + WeatherService.sunrise + " / " + WeatherService.sunset
                                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.DemiBold; color: "#1E293B"
                                 }
                             }
@@ -191,17 +191,18 @@ Item {
                         width: parent.width; spacing: 6
                         Repeater {
                             model: [
-                                { k: "HUMIDITY", v: WeatherService.humidity + "%" },
-                                { k: "WIND",     v: WeatherService.windSpeed + " km/h " + (WeatherService.windDirection || "") },
-                                { k: "UV INDEX", v: String(WeatherService.uvIndex) }
+                                { en: "HUMIDITY", vi: "ĐỘ ẨM",     v: WeatherService.humidity + "%" },
+                                { en: "WIND",     vi: "GIÓ",       v: WeatherService.windSpeed + " km/h " + (WeatherService.windDirection || "") },
+                                { en: "UV INDEX", vi: "CHỈ SỐ UV", v: String(WeatherService.uvIndex) }
                             ]
                             delegate: Rectangle {
+                                id: wxStatTile
                                 required property var modelData
                                 width: (parent.width - 12) / 3; height: 42; radius: 10
                                 color: root.themeHub.phoneCardBg; border.width: 1.5; border.color: root.themeHub.phoneBorder
                                 Column {
                                     anchors.centerIn: parent; spacing: 1
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.k; font.family: "Consolas"; font.pixelSize: 8; font.weight: Font.Black; color: root.themeHub.phoneMutedInk }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.themeHub.tr(modelData.en, modelData.vi); font.family: "Consolas"; font.pixelSize: 8; font.weight: Font.Black; color: root.themeHub.phoneMutedInk }
                                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.v; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: root.themeHub.phoneInk }
                                 }
                             }
@@ -212,14 +213,15 @@ Item {
                     Row {
                         width: parent.width; spacing: 6
                         Repeater {
-                            model: [{ id: "hourly", l: "3-HOURLY" }, { id: "daily", l: "3-DAY FORECAST" }]
+                            model: [{ id: "hourly", en: "3-HOURLY", vi: "THEO GIỜ" }, { id: "daily", en: "3-DAY FORECAST", vi: "DỰ BÁO 3 NGÀY" }]
                             delegate: Rectangle {
+                                id: wxTabTile
                                 required property var modelData
                                 readonly property bool sel: weatherPop.tab === modelData.id
                                 width: (parent.width - 6) * 0.5; height: 26; radius: 9
                                 color: sel ? root.themeHub.accentA : root.themeHub.phoneCardBg
                                 border.width: 1.5; border.color: sel ? "#1A1B2E" : root.themeHub.phoneBorder
-                                Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : root.themeHub.phoneInk }
+                                Text { anchors.centerIn: parent; text: root.themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : root.themeHub.phoneInk }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: weatherPop.tab = modelData.id }
                             }
                         }
@@ -360,17 +362,18 @@ Item {
                         width: parent.width; spacing: 6
                         Repeater {
                             model: [
-                                { k: "CPU", v: WindowTracker.cpuUsage + "%", sub: WindowTracker.cpuTemp >= 0 ? (WindowTracker.cpuTemp + "°C") : (WindowTracker.gpuTemp >= 0 ? ("GPU " + WindowTracker.gpuTemp + "°") : "Load"), col: "#E0F2FE" },
-                                { k: "RAM", v: WindowTracker.ramUsage + "%", sub: WindowTracker.ramDetailText || "Memory", col: "#FCE7F3" },
-                                { k: "UPTIME", v: WindowTracker.uptimeText || "0m", sub: "Session", col: "#ECFDF5" }
+                                { kEn: "CPU",    kVi: "CPU",       v: WindowTracker.cpuUsage + "%", sub: WindowTracker.cpuTemp >= 0 ? (WindowTracker.cpuTemp + "°C") : (WindowTracker.gpuTemp >= 0 ? ("GPU " + WindowTracker.gpuTemp + "°") : root.themeHub.tr("Load", "Tải")), col: "#E0F2FE" },
+                                { kEn: "RAM",    kVi: "RAM",       v: WindowTracker.ramUsage + "%", sub: WindowTracker.ramDetailText || root.themeHub.tr("Memory", "Bộ nhớ"), col: "#FCE7F3" },
+                                { kEn: "UPTIME", kVi: "HOẠT ĐỘNG", v: WindowTracker.uptimeText || "0m", sub: root.themeHub.tr("Session", "Phiên"), col: "#ECFDF5" }
                             ]
                             delegate: Rectangle {
+                                id: resKpiTile
                                 required property var modelData
                                 width: (parent.width - 12) / 3; height: 56; radius: 12
                                 color: modelData.col; border.width: 1.5; border.color: "#1A1B2E"
                                 Column {
                                     anchors.centerIn: parent; spacing: 1
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.k; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: "#475569" }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.themeHub.tr(modelData.kEn, modelData.kVi); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: "#475569" }
                                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.v; font.family: "Consolas"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
                                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.sub; font.family: "Segoe UI"; font.pixelSize: 9; font.weight: Font.Bold; color: "#334155" }
                                 }
@@ -385,7 +388,7 @@ Item {
                         Rectangle {
                             width: (parent.width - 8) * 0.5; height: 68; radius: 12
                             color: "#1A1B2E"; border.width: 2; border.color: "#1A1B2E"
-                            Text { x: 8; y: 5; text: "CPU HISTORY"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: root.themeHub.accentA }
+                            Text { x: 8; y: 5; text: root.themeHub.tr("CPU HISTORY", "BIỂU ĐỒ CPU"); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: root.themeHub.accentA }
                             Canvas {
                                 id: cpuChart
                                 x: 6; y: 20; width: parent.width - 12; height: 42
@@ -411,7 +414,7 @@ Item {
                         Rectangle {
                             width: (parent.width - 8) * 0.5; height: 68; radius: 12
                             color: "#1A1B2E"; border.width: 2; border.color: "#1A1B2E"
-                            Text { x: 8; y: 5; text: "RAM HISTORY"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: root.themeHub.accentB }
+                            Text { x: 8; y: 5; text: root.themeHub.tr("RAM HISTORY", "BIỂU ĐỒ RAM"); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: root.themeHub.accentB }
                             Canvas {
                                 id: ramChart
                                 x: 6; y: 20; width: parent.width - 12; height: 42
@@ -437,7 +440,7 @@ Item {
 
                     // Top Memory Processes
                     Text {
-                        text: "TOP MEMORY PROCESSES"
+                        text: root.themeHub.tr("TOP MEMORY PROCESSES", "TIẾN TRÌNH TỐN RAM")
                         font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: root.themeHub.phoneMutedInk
                     }
 
@@ -454,7 +457,7 @@ Item {
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - 78; elide: Text.ElideRight
-                                        text: (modelData.name || "process") + (modelData.instances > 1 ? (" (" + modelData.instances + ")") : "")
+                                        text: (modelData.name || root.themeHub.tr("process", "tiến trình")) + (modelData.instances > 1 ? (" (" + modelData.instances + ")") : "")
                                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: root.themeHub.phoneInk
                                     }
                                     Text {
@@ -480,7 +483,7 @@ Item {
                             border.width: 1.5; border.color: "#1A1B2E"
                             Text {
                                 anchors.centerIn: parent
-                                text: RamCleanerService.cleaning ? "Cleaning..." : "CLEAN RAM (DEEP)"
+                                text: RamCleanerService.cleaning ? root.themeHub.tr("Cleaning...", "Đang dọn...") : root.themeHub.tr("CLEAN RAM (DEEP)", "DỌN RAM SÂU")
                                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E"
                             }
                             MouseArea {
@@ -494,7 +497,7 @@ Item {
                             width: (parent.width - 6) * 0.46; height: 30; radius: 10
                             color: tmBtnMa.containsMouse ? root.themeHub.accentA : root.themeHub.phoneCardBg
                             border.width: 1.5; border.color: tmBtnMa.containsMouse ? "#1A1B2E" : root.themeHub.phoneBorder
-                            Text { anchors.centerIn: parent; text: "Task Manager"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: tmBtnMa.containsMouse ? "#1A1B2E" : root.themeHub.phoneInk }
+                            Text { anchors.centerIn: parent; text: root.themeHub.tr("Task Manager", "Quản lý tác vụ"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: tmBtnMa.containsMouse ? "#1A1B2E" : root.themeHub.phoneInk }
                             MouseArea {
                                 id: tmBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: {
@@ -580,7 +583,7 @@ Item {
                         width: parent.width; height: 34
                         Text {
                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                            text: (WindowTracker.batteryCharging ? "⚡ BATTERY" : "🔋 BATTERY")
+                            text: WindowTracker.batteryCharging ? root.themeHub.tr("⚡ BATTERY", "⚡ PIN (ĐANG SẠC)") : root.themeHub.tr("🔋 BATTERY", "🔋 PIN")
                             font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: root.themeHub.phoneInk
                         }
                         Text {
@@ -603,7 +606,7 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: WindowTracker.batteryTimeText || (WindowTracker.batteryCharging ? "Plugged in" : "On Battery")
+                        text: WindowTracker.batteryTimeText || (WindowTracker.batteryCharging ? root.themeHub.tr("Plugged in", "Đang cắm sạc") : root.themeHub.tr("On Battery", "Đang dùng pin"))
                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: root.themeHub.phoneMutedInk
                     }
 
@@ -611,7 +614,7 @@ Item {
                         width: parent.width; height: 28; radius: 10
                         color: pwrSetMa.containsMouse ? root.themeHub.hoverTint : root.themeHub.phoneCardBg
                         border.width: 1.5; border.color: pwrSetMa.containsMouse ? "#1A1B2E" : root.themeHub.phoneBorder
-                        Text { anchors.centerIn: parent; text: "Power & Battery Settings"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: pwrSetMa.containsMouse ? "#1A1B2E" : root.themeHub.phoneInk }
+                        Text { anchors.centerIn: parent; text: root.themeHub.tr("Power & Battery Settings", "Cài đặt Nguồn & Pin"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: pwrSetMa.containsMouse ? "#1A1B2E" : root.themeHub.phoneInk }
                         MouseArea {
                             id: pwrSetMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: {

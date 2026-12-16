@@ -264,23 +264,23 @@ void RamCleanerService::startCleanWorker(bool deepMode, bool isAuto)
         QString summary;
         if (deepMode) {
             if (diffMb > 0) {
-                summary = QStringLiteral("Deep Clean: +%1 MB free · %2 procs")
+                summary = QStringLiteral("Dọn sâu: giải phóng +%1 MB · %2 tiến trình")
                               .arg(diffMb)
                               .arg(trimmedProcs);
             } else if (standbyOk || modOk || trimmedProcs > 0) {
-                summary = QStringLiteral("Deep Clean: %1 procs & cache trimmed")
+                summary = QStringLiteral("Dọn sâu: đã tối ưu %1 tiến trình & bộ nhớ đệm")
                               .arg(trimmedProcs);
             } else {
-                summary = QStringLiteral("Deep Clean: run as Admin for standby purge");
+                summary = QStringLiteral("Dọn sâu: chạy với quyền Quản trị (Admin) để xóa bộ nhớ chờ");
             }
         } else {
-            const QString prefix = isAuto ? QStringLiteral("Auto P0 Standby") : QStringLiteral("P0 Standby");
+            const QString prefix = isAuto ? QStringLiteral("Tự động dọn RAM (P0)") : QStringLiteral("Dọn nhanh (P0)");
             if (p0Ok && diffMb > 0) {
-                summary = QStringLiteral("%1: +%2 MB free").arg(prefix).arg(diffMb);
+                summary = QStringLiteral("%1: giải phóng +%2 MB").arg(prefix).arg(diffMb);
             } else if (p0Ok) {
-                summary = QStringLiteral("%1: standby cache trimmed").arg(prefix);
+                summary = QStringLiteral("%1: đã dọn bộ nhớ đệm chờ").arg(prefix);
             } else {
-                summary = QStringLiteral("%1: requires Admin privilege").arg(prefix);
+                summary = QStringLiteral("%1: cần quyền Quản trị (Admin)").arg(prefix);
             }
         }
 

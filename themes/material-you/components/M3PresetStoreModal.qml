@@ -142,7 +142,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 0
                         Text {
-                            text: "Presets & Theme Store"
+                            text: m3Root.tr("Presets & Theme Store", "Kho Giao diện & Preset")
                             font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold
                             color: m3Root.colOnLayer0
                         }
@@ -150,7 +150,7 @@ PanelWindow {
                             width: 390; elide: Text.ElideRight
                             text: ThemeStore.errorMessage !== ""
                                   ? ThemeStore.errorMessage
-                                  : (ThemeStore.statusMessage || ("Active: " + ThemeStore.activePreset))
+                                  : (ThemeStore.statusMessage || (m3Root.tr("Active: ", "Đang dùng: ") + ThemeStore.activePreset))
                             font.family: "Segoe UI"; font.pixelSize: 11
                             color: ThemeStore.errorMessage !== "" ? "#FFB4AB" : m3Root.colOnLayer1
                         }
@@ -168,7 +168,7 @@ PanelWindow {
                         Row {
                             id: openDirRow; anchors.centerIn: parent; spacing: 6
                             Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 16; text: m3Root.hasSymbols ? "folder_open" : "📁"; color: m3Root.colOnLayer0 }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Folder"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: m3Root.tr("Folder", "Thư mục"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                         }
                         MouseArea { id: openDirMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Qt.callLater(() => ThemeStore.openThemesFolder()) }
                     }
@@ -189,7 +189,7 @@ PanelWindow {
                                     running: ThemeStore.refreshing
                                 }
                             }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: ThemeStore.refreshing ? "Syncing" : "Refresh"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: ThemeStore.refreshing ? m3Root.tr("Syncing", "Đang đồng bộ") : m3Root.tr("Refresh", "Làm mới"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                         }
                         MouseArea { id: refStoreMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Qt.callLater(() => ThemeStore.refreshCatalog()) }
                     }
@@ -200,7 +200,7 @@ PanelWindow {
                         Row {
                             id: deepSetRow; anchors.centerIn: parent; spacing: 6
                             Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 16; text: m3Root.hasSymbols ? "settings" : "⚙"; color: m3Root.colOnLayer0 }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Settings"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: m3Root.tr("Settings", "Cài đặt"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                         }
                         MouseArea {
                             id: deepSetMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -239,11 +239,11 @@ PanelWindow {
                     Rectangle {
                         height: 22; width: actChipTxt.implicitWidth + 16; radius: 11
                         color: m3Root.colPrimaryContainer
-                        Text { id: actChipTxt; anchors.centerIn: parent; text: "ACTIVE · " + String(ThemeStore.activePreset || "pjsk").toUpperCase(); font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold; color: m3Root.colPrimary }
+                        Text { id: actChipTxt; anchors.centerIn: parent; text: m3Root.tr("ACTIVE · ", "ĐANG DÙNG · ") + String(ThemeStore.activePreset || "pjsk").toUpperCase(); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold; color: m3Root.colPrimary }
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: ((ThemeStore.presets || []).length) + " presets available · Instant live hot-swap"
+                        text: ((ThemeStore.presets || []).length) + " " + m3Root.tr("presets available · Instant live hot-swap", "preset khả dụng · Chuyển đổi tức thì")
                         font.family: "Segoe UI"; font.pixelSize: 11; color: m3Root.colOnLayer1
                     }
                 }
@@ -337,7 +337,7 @@ PanelWindow {
                                     }
                                     Text {
                                         width: parent.width; elide: Text.ElideRight
-                                        text: "by " + (modelData.author || "Yuukitake") + " • " + (modelData.license || "MIT") + (modelData.sizeKb ? (" • " + modelData.sizeKb + " KB") : "")
+                                        text: m3Root.tr("by ", "tác giả ") + (modelData.author || "Yuukitake") + " • " + (modelData.license || "MIT") + (modelData.sizeKb ? (" • " + modelData.sizeKb + " KB") : "")
                                         font.family: "Segoe UI"; font.pixelSize: 10
                                         color: Qt.rgba(1, 1, 1, 0.85)
                                     }
@@ -350,7 +350,7 @@ PanelWindow {
                                         visible: isActive
                                         height: 20; width: actTagTxt.implicitWidth + 12; radius: 10
                                         color: m3Root.colPrimary
-                                        Text { id: actTagTxt; anchors.centerIn: parent; text: "ACTIVE"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold; color: m3Root.colOnPrimary }
+                                        Text { id: actTagTxt; anchors.centerIn: parent; text: m3Root.tr("ACTIVE", "ĐANG DÙNG"); font.family: "Segoe UI"; font.pixelSize: 9; font.weight: Font.Bold; color: m3Root.colOnPrimary }
                                     }
                                     Rectangle {
                                         height: 20; width: verTagTxt.implicitWidth + 12; radius: 10
@@ -378,6 +378,7 @@ PanelWindow {
                                 Repeater {
                                     model: (modelData.tags || []).slice(0, 4)
                                     delegate: Rectangle {
+                                        id: tagChip
                                         required property string modelData
                                         height: 20; width: tagLbl.implicitWidth + 14; radius: 10
                                         color: m3Root.colLayer0
@@ -405,7 +406,7 @@ PanelWindow {
                                     }
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Downloading... " + Math.round(ThemeStore.downloadProgress * 100) + "%"
+                                        text: m3Root.tr("Downloading... ", "Đang tải... ") + Math.round(ThemeStore.downloadProgress * 100) + "%"
                                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                                         color: m3Root.colOnLayer0
                                     }
@@ -433,10 +434,10 @@ PanelWindow {
                                         Text {
                                             anchors.centerIn: parent
                                             text: hasUpdate
-                                                  ? ("Update → v" + (modelData.version || ""))
+                                                  ? (m3Root.tr("Update → v", "Cập nhật → v") + (modelData.version || ""))
                                                   : (isActive
-                                                      ? "✓ Currently Active"
-                                                      : (isInst ? "Apply Preset" : "Download Preset"))
+                                                      ? m3Root.tr("✓ Currently Active", "✓ Đang sử dụng")
+                                                      : (isInst ? m3Root.tr("Apply Preset", "Áp dụng Preset") : m3Root.tr("Download Preset", "Tải xuống Preset")))
                                             font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
                                             color: hasUpdate
                                                    ? (actBtnMa.containsMouse ? m3Root.colOnPrimary : m3Root.colPrimary)

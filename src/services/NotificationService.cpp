@@ -44,17 +44,17 @@ void attachToKillOnCloseJob(qint64 pid)
 QString formatNotifTimeText(qint64 timestampMs)
 {
     if (timestampMs <= 0)
-        return QStringLiteral("now");
+        return QStringLiteral("vừa xong");
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const qint64 diffSec = qMax<qint64>(0, (nowMs - timestampMs) / 1000);
     if (diffSec < 60)
-        return QStringLiteral("now");
+        return QStringLiteral("vừa xong");
     if (diffSec < 3600)
-        return QStringLiteral("%1m").arg(diffSec / 60);
+        return QStringLiteral("%1 phút").arg(diffSec / 60);
     const QDateTime dt = QDateTime::fromMSecsSinceEpoch(timestampMs).toLocalTime();
     if (dt.date() == QDateTime::currentDateTime().date())
         return dt.toString(QStringLiteral("HH:mm"));
-    return dt.toString(QStringLiteral("MMM d"));
+    return dt.toString(QStringLiteral("dd/MM"));
 }
 } // namespace
 
@@ -162,9 +162,9 @@ void NotificationService::emitTestNotification()
     QVariantMap m;
     m.insert(QStringLiteral("id"), 999999u);
     m.insert(QStringLiteral("app"), QStringLiteral("SekaiDesk"));
-    m.insert(QStringLiteral("title"), QStringLiteral("Test Alert"));
-    m.insert(QStringLiteral("body"), QStringLiteral("Notification peek is working!"));
-    m.insert(QStringLiteral("timeText"), QStringLiteral("now"));
+    m.insert(QStringLiteral("title"), QStringLiteral("Thông báo thử"));
+    m.insert(QStringLiteral("body"), QStringLiteral("Xem trước thông báo đang hoạt động!"));
+    m.insert(QStringLiteral("timeText"), QStringLiteral("vừa xong"));
     m.insert(QStringLiteral("iconUrl"), QString());
     emit newNotificationReceived(m);
 }
@@ -267,7 +267,7 @@ void NotificationService::startWorker()
         "$streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType]\n"
         "$logoSize = [Windows.Foundation.Size]::new(64, 64)\n"
         "function FallbackAppName($aumid) {\n"
-        "  if ([string]::IsNullOrWhiteSpace($aumid)) { return 'Notification' }\n"
+        "  if ([string]::IsNullOrWhiteSpace($aumid)) { return 'Thông báo' }\n"
         "  $tail = ($aumid -split '!')[-1] -replace '\\.exe$',''\n"
         "  if ($tail -match '([A-Za-z0-9 _-]+)$') { return $matches[1] }\n"
         "  return $aumid\n"

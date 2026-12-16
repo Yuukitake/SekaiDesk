@@ -288,25 +288,38 @@ PanelWindow {
     x: Math.round((themeHub.screenW - width) * 0.5)
     y: Math.max(24, themeHub.screenH - height)
 
+    function updateClock() {
+        const d = new Date()
+        let h = d.getHours()
+        const ampm = h >= 12 ? themeHub.tr("PM", "CH") : themeHub.tr("AM", "SA")
+        h = h % 12
+        if (h === 0) h = 12
+        const hh = String(h).padStart(2, "0")
+        const mm = String(d.getMinutes()).padStart(2, "0")
+        const days = themeHub.isVi
+            ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
+            : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        const months = themeHub.isVi
+            ? ["Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11", "Th12"]
+            : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        phoneWin.clockText = hh + ":" + mm + ampm
+        phoneWin.dateText = days[d.getDay()] + ", " + d.getDate() + " " + months[d.getMonth()]
+    }
+
+    Connections {
+        target: themeHub
+        function onUiLanguageChanged() {
+            phoneWin.updateClock()
+        }
+    }
+
     // Clock & Date Timer
     Timer {
         interval: 1000
         repeat: true
         running: phoneWin.shown
         triggeredOnStart: true
-        onTriggered: {
-            const d = new Date()
-            let h = d.getHours()
-            const ampm = h >= 12 ? "PM" : "AM"
-            h = h % 12
-            if (h === 0) h = 12
-            const hh = String(h).padStart(2, "0")
-            const mm = String(d.getMinutes()).padStart(2, "0")
-            const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-            const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-            phoneWin.clockText = hh + ":" + mm + ampm
-            phoneWin.dateText = days[d.getDay()] + ", " + d.getDate() + " " + months[d.getMonth()]
-        }
+        onTriggered: phoneWin.updateClock()
     }
 
     function formatRate(bps) {
@@ -373,20 +386,20 @@ PanelWindow {
 
     // Command catalog (system actions, PowerTools commands, widgets, Settings/Panel triggers)
     readonly property var systemCatalog: [
-        { name: "Screenshot region",    sub: "Select an area, saved and copied",          keys: "screenshot snip capture region",     icon: "qrc:/qml/icons/camera-dark.svg",        act: "screenshot", confirm: false },
-        { name: "Quick Panel",          sub: "Open or close the control phone panel",      keys: "quick panel control center",         icon: "qrc:/qml/icons/smartphone-dark.svg",    act: "quickpanel", confirm: false },
-        { name: "SekaiDesk Settings",   sub: "Open Landscape Phone Settings Hub",          keys: "settings control hub config",        icon: "qrc:/qml/icons/settings-dark.svg",      act: "settings",   confirm: false },
-        { name: "Wallpaper Selector",   sub: "Browse wallpapers & sync accent palette",    keys: "wallpaper background gallery",       icon: "qrc:/qml/icons/gallery-dark.svg",       act: "wallpapers", confirm: false },
-        { name: "Drop Shelf",           sub: "Open collectible file & note shelf",         keys: "drop shelf tray files",              icon: "qrc:/qml/icons/folder-2-dark.svg",      act: "dropshelf",  confirm: false },
-        { name: "Edit Desktop",         sub: "Arrange desktop widgets, bar & dock",        keys: "edit desktop widgets layout",        icon: "qrc:/qml/icons/palette-dark.svg",       act: "editdesktop", confirm: false },
-        { name: "Audio Visualizer",     sub: "Toggle desktop audio visualizer",            keys: "visualizer audio spectrum music",    icon: "qrc:/qml/icons/music-note-dark.svg",    act: "visualizer", confirm: false },
-        { name: "Empty Recycle Bin",    sub: "Clear all deleted files in Trash",           keys: "empty recycle bin trash",            icon: "qrc:/qml/icons/trash-bin-trash-dark.svg", act: "emptybin", confirm: true },
-        { name: "Lock Workstation",     sub: "Lock Windows session (Win+L)",               keys: "lock workstation screen",            icon: "qrc:/qml/icons/lock-dark.svg",          act: "lock",       confirm: false },
-        { name: "Sleep Computer",       sub: "Suspend Windows to sleep",                   keys: "sleep suspend",                      icon: "qrc:/qml/icons/moon-sleep-dark.svg",    act: "sleep",      confirm: false },
-        { name: "Restart PC",           sub: "Reboot Windows computer",                    keys: "restart reboot reset",               icon: "qrc:/qml/icons/restart-dark.svg",       act: "restart",    confirm: true },
-        { name: "Shut Down PC",         sub: "Power off Windows computer",                 keys: "shutdown shut down power off",       icon: "qrc:/qml/icons/power-dark.svg",         act: "shutdown",   confirm: true },
-        { name: "Task Manager",         sub: "Inspect processes & CPU/RAM",                keys: "taskmgr task manager processes",     icon: "qrc:/qml/icons/monitor-dark.svg",       target: "taskmgr.exe", confirm: false },
-        { name: "Display Settings",     sub: "Resolution, refresh & scaling",              keys: "display monitor resolution",         icon: "qrc:/qml/icons/monitor-dark.svg",       target: "ms-settings:display", confirm: false }
+        { name: themeHub.tr("Screenshot region",  "Chụp vùng màn hình"),    sub: themeHub.tr("Select an area, saved and copied",       "Chọn vùng, tự lưu và chép vào bảng nhớ tạm"),   keys: "chup man hinh screenshot snip capture region", icon: "qrc:/qml/icons/camera-dark.svg",        act: "screenshot", confirm: false },
+        { name: themeHub.tr("Quick Panel",        "Bảng điều khiển nhanh"), sub: themeHub.tr("Open or close the control phone panel",  "Mở hoặc đóng bảng điều khiển điện thoại"),         keys: "bang dieu khien nhanh quick panel control center", icon: "qrc:/qml/icons/smartphone-dark.svg",    act: "quickpanel", confirm: false },
+        { name: themeHub.tr("SekaiDesk Settings", "Cài đặt SekaiDesk"),     sub: themeHub.tr("Open Landscape Phone Settings Hub",      "Mở Trung tâm Cài đặt SekaiDesk"),                  keys: "cai dat settings control hub config",          icon: "qrc:/qml/icons/settings-dark.svg",      act: "settings",   confirm: false },
+        { name: themeHub.tr("Wallpaper Selector", "Chọn hình nền"),         sub: themeHub.tr("Browse wallpapers & sync accent palette","Duyệt hình nền & đồng bộ bảng màu"),               keys: "hinh nen wallpaper background gallery",        icon: "qrc:/qml/icons/gallery-dark.svg",       act: "wallpapers", confirm: false },
+        { name: themeHub.tr("Drop Shelf",         "Kệ thả tệp"),            sub: themeHub.tr("Open collectible file & note shelf",     "Mở kệ lưu trữ tệp và ghi chú nhanh"),             keys: "ke tha tep drop shelf tray files",             icon: "qrc:/qml/icons/folder-2-dark.svg",      act: "dropshelf",  confirm: false },
+        { name: themeHub.tr("Edit Desktop",       "Chỉnh sửa Widget"),      sub: themeHub.tr("Arrange desktop widgets, bar & dock",    "Sắp xếp widget màn hình, thanh bar & dock"),       keys: "chinh sua edit desktop widgets layout",        icon: "qrc:/qml/icons/palette-dark.svg",       act: "editdesktop", confirm: false },
+        { name: themeHub.tr("Audio Visualizer",   "Sóng nhạc"),             sub: themeHub.tr("Toggle desktop audio visualizer",        "Bật / tắt sóng nhạc trên màn hình nền"),           keys: "song nhac visualizer audio spectrum music",    icon: "qrc:/qml/icons/music-note-dark.svg",    act: "visualizer", confirm: false },
+        { name: themeHub.tr("Empty Recycle Bin",  "Dọn Thùng rác"),         sub: themeHub.tr("Clear all deleted files in Trash",       "Xóa toàn bộ tệp trong Thùng rác"),                 keys: "thung rac empty recycle bin trash",            icon: "qrc:/qml/icons/trash-bin-trash-dark.svg", act: "emptybin", confirm: true },
+        { name: themeHub.tr("Lock Workstation",   "Khóa màn hình"),         sub: themeHub.tr("Lock Windows session (Win+L)",           "Khóa phiên làm việc Windows (Win+L)"),             keys: "khoa man hinh lock workstation screen",        icon: "qrc:/qml/icons/lock-dark.svg",          act: "lock",       confirm: false },
+        { name: themeHub.tr("Sleep Computer",     "Ngủ"),                   sub: themeHub.tr("Suspend Windows to sleep",               "Đưa máy tính vào chế độ ngủ"),                     keys: "ngu sleep suspend",                            icon: "qrc:/qml/icons/moon-sleep-dark.svg",    act: "sleep",      confirm: false },
+        { name: themeHub.tr("Restart PC",         "Khởi động lại"),         sub: themeHub.tr("Reboot Windows computer",                "Khởi động lại máy tính Windows"),                  keys: "khoi dong lai restart reboot reset",           icon: "qrc:/qml/icons/restart-dark.svg",       act: "restart",    confirm: true },
+        { name: themeHub.tr("Shut Down PC",       "Tắt máy"),               sub: themeHub.tr("Power off Windows computer",             "Tắt nguồn máy tính Windows"),                      keys: "tat may shutdown shut down power off",         icon: "qrc:/qml/icons/power-dark.svg",         act: "shutdown",   confirm: true },
+        { name: themeHub.tr("Task Manager",       "Task Manager"),          sub: themeHub.tr("Inspect processes & CPU/RAM",            "Kiểm tra tiến trình, CPU & RAM"),                  keys: "taskmgr task manager processes quan ly tac vu", icon: "qrc:/qml/icons/monitor-dark.svg",       target: "taskmgr.exe", confirm: false },
+        { name: themeHub.tr("Display Settings",   "Cài đặt hiển thị"),      sub: themeHub.tr("Resolution, refresh & scaling",          "Độ phân giải, tần số quét & tỷ lệ"),               keys: "hien thi display monitor resolution",          icon: "qrc:/qml/icons/monitor-dark.svg",       target: "ms-settings:display", confirm: false }
     ]
 
     function scoreCatalog(sc, qLow) {
@@ -442,7 +455,7 @@ PanelWindow {
                 out.push({
                     kind: "shell",
                     name: "PowerShell: " + (psCmd || "..."),
-                    sub: "Run in Windows PowerShell",
+                    sub: themeHub.tr("Run in Windows PowerShell", "Chạy trong Windows PowerShell"),
                     icon: "qrc:/qml/icons/command-dark.svg",
                     target: "powershell.exe",
                     args: psCmd !== "" ? "-NoExit -Command \"" + psCmd.replace(/"/g, "\\\"") + "\"" : "",
@@ -451,8 +464,8 @@ PanelWindow {
             } else {
                 out.push({
                     kind: "shell",
-                    name: "Run: " + (body || "..."),
-                    sub: "Execute via cmd.exe",
+                    name: themeHub.tr("Run: ", "Chạy lệnh: ") + (body || "..."),
+                    sub: themeHub.tr("Execute via cmd.exe", "Thực thi qua cmd.exe"),
                     icon: "qrc:/qml/icons/command-dark.svg",
                     target: "cmd.exe",
                     args: body !== "" ? "/k " + body : "",
@@ -465,7 +478,7 @@ PanelWindow {
         // URLs & web engines
         if (/^https?:\/\/\S+/i.test(q) || /^[a-zA-Z0-9-]+\.(com|org|net|io|dev|vn|jp|gg|ai|edu)(\/\S*)?$/i.test(q)) {
             const fullUrl = /^https?:\/\//i.test(q) ? q : ("https://" + q)
-            out.push({ kind: "url", name: "Open " + fullUrl, sub: "Open in default browser", icon: "qrc:/qml/icons/global-dark.svg", target: fullUrl, confirm: false })
+            out.push({ kind: "url", name: themeHub.tr("Open ", "Mở ") + fullUrl, sub: themeHub.tr("Open in default browser", "Mở bằng trình duyệt mặc định"), icon: "qrc:/qml/icons/global-dark.svg", target: fullUrl, confirm: false })
         } else if (/^(g|gg|yt|gh|wiki|tr)\s+(.+)/i.test(q)) {
             const m = q.match(/^(g|gg|yt|gh|wiki|tr)\s+(.+)/i)
             const prefix = m[1].toLowerCase()
@@ -475,7 +488,7 @@ PanelWindow {
                 : prefix === "wiki" ? ("https://en.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(term))
                 : prefix === "tr" ? ("https://translate.google.com/?sl=auto&tl=vi&text=" + encodeURIComponent(term) + "&op=translate")
                 : ("https://www.google.com/search?q=" + encodeURIComponent(term))
-            out.push({ kind: "url", name: "Web search: \"" + term + "\"", sub: url, icon: "qrc:/qml/icons/global-dark.svg", target: url, confirm: false })
+            out.push({ kind: "url", name: themeHub.tr("Web search: \"", "Tìm trên web: \"") + term + "\"", sub: url, icon: "qrc:/qml/icons/global-dark.svg", target: url, confirm: false })
         }
 
         // Theme bands (`theme ...`)
@@ -486,8 +499,8 @@ PanelWindow {
                 if (tq === "" || band.name.toLowerCase().includes(tq) || band.id.includes(tq)) {
                     out.push({
                         kind: "theme",
-                        name: "Theme: " + band.name,
-                        sub: "Switch SekaiDesk unit palette",
+                        name: themeHub.tr("Theme: ", "Giao diện: ") + band.name,
+                        sub: themeHub.tr("Switch SekaiDesk unit palette", "Chuyển bảng màu SekaiDesk"),
                         icon: "qrc:/qml/icons/palette-dark.svg",
                         bandId: band.id,
                         confirm: false
@@ -508,7 +521,7 @@ PanelWindow {
                 if (uq === "" || hName.toLowerCase().indexOf(uq) >= 0 || hTarget.toLowerCase().indexOf(uq) >= 0) {
                     out.push({
                         kind: "unhide",
-                        name: "Unhide: " + hName,
+                        name: themeHub.tr("Unhide: ", "Hiện lại: ") + hName,
                         sub: hTarget,
                         icon: "qrc:/qml/icons/restart-dark.svg",
                         target: hTarget,
@@ -548,8 +561,8 @@ PanelWindow {
         if (out.length === 0 && appEntries.length === 0) {
             out.push({
                 kind: "url",
-                name: "Search web for \u201c" + q + "\u201d",
-                sub: "Open Google Search in browser",
+                name: themeHub.tr("Search web for \u201c", "Tìm trên web \u201c") + q + "\u201d",
+                sub: themeHub.tr("Open Google Search in browser", "Mở Google Tìm kiếm trên trình duyệt"),
                 icon: "qrc:/qml/icons/global-dark.svg",
                 target: "https://www.google.com/search?q=" + encodeURIComponent(q),
                 confirm: false
@@ -664,7 +677,7 @@ PanelWindow {
                 result.push({
                     kind: "folder",
                     id: String(fld.id),
-                    name: String(fld.name || "Folder"),
+                    name: String(fld.name || themeHub.tr("Folder", "Thư mục")),
                     target: "",
                     args: "",
                     category: "Folder",
@@ -1368,7 +1381,7 @@ PanelWindow {
                     x: 68
                     anchors.verticalCenter: parent.verticalCenter
                     visible: searchInput.text.length === 0
-                    text: "Search apps, clip, calc, #hex..."
+                    text: themeHub.tr("Search apps, clip, calc, #hex...", "Tìm ứng dụng, nhớ tạm, tính toán, #hex...")
                     color: "#94A3B8"
                     font.family: "Segoe UI"
                     font.pixelSize: 22
@@ -1499,10 +1512,10 @@ PanelWindow {
                     anchors.leftMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
                     text: phoneWin.draggingApp
-                        ? ("Drop " + ((phoneWin.draggingTargets || []).length > 1 ? (phoneWin.draggingTargets.length + " apps ") : "") + "onto app/folder")
+                        ? (themeHub.tr("Drop ", "Thả ") + ((phoneWin.draggingTargets || []).length > 1 ? (phoneWin.draggingTargets.length + themeHub.tr(" apps ", " ứng dụng ")) : "") + themeHub.tr("onto app/folder", "vào app/thư mục"))
                         : (phoneWin.selectMode
-                            ? (phoneWin.selectedCount > 0 ? "Drag stack or tap folder" : "Tap apps to select")
-                            : "Hold drag · Ctrl+Click")
+                            ? (phoneWin.selectedCount > 0 ? themeHub.tr("Drag stack or tap folder", "Kéo nhóm hoặc bấm thư mục") : themeHub.tr("Tap apps to select", "Bấm chọn ứng dụng"))
+                            : themeHub.tr("Hold drag · Ctrl+Click", "Nhấn giữ để kéo · Ctrl+Click"))
                     color: phoneScaleBox.lcdOn ? "#FFFFFF" : "#475569"
                     style: phoneScaleBox.lcdOn ? Text.Outline : Text.Normal
                     styleColor: Qt.rgba(0.10, 0.10, 0.22, 0.85)
@@ -1533,7 +1546,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             spacing: 4
                             Text {
-                                text: phoneWin.selectMode ? ("Select (" + phoneWin.selectedCount + ")") : "Select"
+                                text: phoneWin.selectMode ? (themeHub.tr("Select (", "Chọn (") + phoneWin.selectedCount + ")") : themeHub.tr("Select", "Chọn")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 13
                                 font.weight: Font.Black
@@ -1573,7 +1586,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             spacing: 5
                             Text {
-                                text: hiddenAppsBtn.hiddenCount > 0 ? ("Hidden (" + hiddenAppsBtn.hiddenCount + ")") : "Hidden"
+                                text: hiddenAppsBtn.hiddenCount > 0 ? (themeHub.tr("Hidden (", "Đã ẩn (") + hiddenAppsBtn.hiddenCount + ")") : themeHub.tr("Hidden", "Đã ẩn")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 13
                                 font.weight: Font.Black
@@ -1609,7 +1622,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             spacing: 4
                             Text {
-                                text: "+ Add"
+                                text: themeHub.tr("+ Add", "+ Thêm")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 13
                                 font.weight: Font.Black
@@ -1626,7 +1639,7 @@ PanelWindow {
                                 phoneWin.ctxOpen = false
                                 phoneWin.pickingFile = true
                                 Qt.callLater(() => {
-                                    const picked = SystemControl.pickExecutableFile("Add App to Drawer")
+                                    const picked = SystemControl.pickExecutableFile(themeHub.tr("Add App to Drawer", "Thêm ứng dụng vào trình khởi chạy"))
                                     phoneWin.pickingFile = false
                                     phoneWin.focusActivate()
                                     searchInput.forceActiveFocus()
@@ -1697,7 +1710,7 @@ PanelWindow {
                                 Text {
                                     width: parent.width
                                     elide: Text.ElideRight
-                                    text: askConfirm ? ("Press Enter again to " + modelData.name) : modelData.name
+                                    text: askConfirm ? (themeHub.tr("Press Enter again to ", "Nhấn Enter lần nữa để ") + modelData.name) : modelData.name
                                     font.family: "Segoe UI"
                                     font.pixelSize: 17
                                     font.weight: Font.Black
@@ -2087,10 +2100,10 @@ PanelWindow {
                                                     phoneWin.clearSelection()
                                                 if (targets.length > 1) {
                                                     const combined = [dstTarget].concat(targets)
-                                                    Qt.callLater(() => phoneWin.preserveScrollAndRun(() => AppLauncher.createFolderMulti("Folder", combined)))
+                                                    Qt.callLater(() => phoneWin.preserveScrollAndRun(() => AppLauncher.createFolderMulti(themeHub.tr("Folder", "Thư mục"), combined)))
                                                 } else {
                                                     const t0 = targets[0]
-                                                    Qt.callLater(() => phoneWin.preserveScrollAndRun(() => AppLauncher.createFolder("Folder", dstTarget, t0)))
+                                                    Qt.callLater(() => phoneWin.preserveScrollAndRun(() => AppLauncher.createFolder(themeHub.tr("Folder", "Thư mục"), dstTarget, t0)))
                                                 }
                                             }
                                         }
@@ -2157,7 +2170,7 @@ PanelWindow {
                 Text {
                     anchors.centerIn: parent
                     visible: phoneWin.trimmedQuery !== "" && phoneWin.drawerItems.length === 0 && phoneWin.commandRows.length === 0
-                    text: "No apps match"
+                    text: themeHub.tr("No apps match", "Không tìm thấy ứng dụng")
                     color: phoneScaleBox.lcdOn ? "#FFFFFF" : "#475569"
                     style: phoneScaleBox.lcdOn ? Text.Outline : Text.Normal
                     styleColor: Qt.rgba(0.10, 0.10, 0.22, 0.85)
@@ -2189,7 +2202,7 @@ PanelWindow {
                         Text {
                             x: 18
                             anchors.verticalCenter: parent.verticalCenter
-                            text: phoneWin.selectedCount + " selected"
+                            text: phoneWin.selectedCount + themeHub.tr(" selected", " đã chọn")
                             font.family: "Segoe UI"
                             font.pixelSize: 15
                             font.weight: Font.Black
@@ -2214,7 +2227,7 @@ PanelWindow {
                                 border.color: "#1A1B2E"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Group"
+                                    text: themeHub.tr("Group", "Nhóm")
                                     font.family: "Segoe UI"
                                     font.pixelSize: 14
                                     font.weight: Font.Black
@@ -2237,7 +2250,7 @@ PanelWindow {
                                         phoneWin.clearSelection()
                                         if (targets.length >= 2) {
                                             Qt.callLater(() => phoneWin.preserveScrollAndRun(() => {
-                                                const fid = AppLauncher.createFolderMulti("Folder", targets)
+                                                const fid = AppLauncher.createFolderMulti(themeHub.tr("Folder", "Thư mục"), targets)
                                                 if (fid && fid.length > 0) {
                                                     phoneWin.openFolderId = fid
                                                     ctxRenameFocusTimer.restart()
@@ -2260,7 +2273,7 @@ PanelWindow {
                                 border.color: "#1A1B2E"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Hide"
+                                    text: themeHub.tr("Hide", "Ẩn")
                                     font.family: "Segoe UI"
                                     font.pixelSize: 14
                                     font.weight: Font.Black
@@ -2298,7 +2311,7 @@ PanelWindow {
                                 border.color: "#1A1B2E"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Done"
+                                    text: themeHub.tr("Done", "Xong")
                                     font.family: "Segoe UI"
                                     font.pixelSize: 14
                                     font.weight: Font.Black
@@ -2362,7 +2375,7 @@ PanelWindow {
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
-                            text: phoneWin.clipFilter === "" ? "Clipboard" : ("Matching \u201c" + phoneWin.clipFilter + "\u201d")
+                            text: phoneWin.clipFilter === "" ? themeHub.tr("Clipboard", "Bảng nhớ tạm") : (themeHub.tr("Matching \u201c", "Khớp \u201c") + phoneWin.clipFilter + "\u201d")
                             color: phoneScaleBox.lcdOn ? "#FFFFFF" : "#1A1B2E"
                             style: phoneScaleBox.lcdOn ? Text.Outline : Text.Normal
                             styleColor: Qt.rgba(0.10, 0.10, 0.22, 0.85)
@@ -2377,10 +2390,10 @@ PanelWindow {
                             anchors.right: countBadge.left
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 72; height: 32; radius: 16
+                            width: themeHub.isVi ? 84 : 72; height: 32; radius: 16
                             color: clrAllMa.containsMouse ? "#FECDD3" : "#FFFFFF"
                             border.width: 2.5; border.color: "#1A1B2E"; antialiasing: true
-                            Text { anchors.centerIn: parent; text: "Clear"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                            Text { anchors.centerIn: parent; text: themeHub.tr("Clear", "Xóa sạch"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                             MouseArea {
                                 id: clrAllMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: ClipboardService.clearUnpinned()
@@ -2492,8 +2505,8 @@ PanelWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: phoneWin.clipFilter !== ""
-                            ? "Nothing in your clipboard history matches that."
-                            : "Nothing copied yet.\nCopy text or a screenshot and it shows up here."
+                            ? themeHub.tr("Nothing in your clipboard history matches that.", "Không có mục nào khớp trong bảng nhớ tạm.")
+                            : themeHub.tr("Nothing copied yet.\nCopy text or a screenshot and it shows up here.", "Chưa có gì được sao chép.\nHãy sao chép văn bản hoặc ảnh chụp màn hình.")
                         color: phoneScaleBox.lcdOn ? "#FFFFFF" : "#475569"
                         style: phoneScaleBox.lcdOn ? Text.Outline : Text.Normal
                         styleColor: Qt.rgba(0.10, 0.10, 0.22, 0.85)
@@ -2578,7 +2591,7 @@ PanelWindow {
                                 Text {
                                     anchors.centerIn: parent
                                     visible: phoneWin.currentClipEntry === null
-                                    text: "Pick something above"
+                                    text: themeHub.tr("Pick something above", "Chọn một mục ở trên")
                                     font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Bold; color: "#64748B"
                                 }
                             }
@@ -2599,7 +2612,7 @@ PanelWindow {
                                     text: {
                                         const e = phoneWin.currentClipEntry
                                         if (!e) return ""
-                                        return e.isImage ? e.preview : (e.chars + " chars \u00B7 " + e.time)
+                                        return e.isImage ? e.preview : (e.chars + themeHub.tr(" chars \u00B7 ", " ký tự \u00B7 ") + e.time)
                                     }
                                     color: "#475569"
                                     font.family: "Segoe UI"
@@ -2648,14 +2661,14 @@ PanelWindow {
 
                                     // Copy pill
                                     Item {
-                                        width: 96; height: 38
+                                        width: themeHub.isVi ? 104 : 96; height: 38
                                         Rectangle { x: 2; y: 2; width: parent.width; height: parent.height; radius: 19; color: "#1A1B2E"; antialiasing: true }
                                         Rectangle {
                                             x: copyMa.pressed ? 1 : 0; y: copyMa.pressed ? 1 : 0
                                             width: parent.width; height: parent.height; radius: 19
                                             color: copyMa.containsMouse ? themeHub.accentB : "#FDA4AF"
                                             border.width: 2.5; border.color: "#1A1B2E"; antialiasing: true
-                                            Text { anchors.centerIn: parent; text: "Copy"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
+                                            Text { anchors.centerIn: parent; text: themeHub.tr("Copy", "Sao chép"); font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
                                             MouseArea {
                                                 id: copyMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
@@ -2687,20 +2700,20 @@ PanelWindow {
                             Row {
                                 spacing: 10
                                 Image { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; source: "qrc:/qml/icons/calculator-dark.svg" }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Calculator"; font.family: "Segoe UI"; font.pixelSize: 22; font.weight: Font.Black; color: "#1A1B2E" }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("Calculator", "Máy tính"); font.family: "Segoe UI"; font.pixelSize: 22; font.weight: Font.Black; color: "#1A1B2E" }
                             }
                             Text {
                                 width: parent.width; elide: Text.ElideRight
-                                text: phoneWin.calcResult !== "" ? ("= " + phoneWin.calcResult) : "Type an expression (e.g. 24 * 15)"
+                                text: phoneWin.calcResult !== "" ? ("= " + phoneWin.calcResult) : themeHub.tr("Type an expression (e.g. 24 * 15)", "Nhập biểu thức (vd: 24 * 15)")
                                 font.family: "Consolas"; font.pixelSize: phoneWin.calcResult !== "" ? 42 : 20
                                 font.weight: Font.Black; color: phoneWin.calcResult !== "" ? "#1A1B2E" : "#64748B"
                             }
                             Rectangle {
                                 visible: phoneWin.calcResult !== ""
-                                width: 164; height: 42; radius: 21
+                                width: themeHub.isVi ? 176 : 164; height: 42; radius: 21
                                 color: calcCpMa.containsMouse ? themeHub.accentB : themeHub.accentA
                                 border.width: 2.5; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: "Enter \u00B7 Copy"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
+                                Text { anchors.centerIn: parent; text: themeHub.tr("Enter \u00B7 Copy", "Enter \u00B7 Sao chép"); font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea {
                                     id: calcCpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: { ClipboardService.copyText(phoneWin.calcResult); phoneWin.closePhone() }
@@ -2738,7 +2751,7 @@ PanelWindow {
                                     width: 144; height: 40; radius: 20
                                     color: hexCpMa.containsMouse ? themeHub.accentB : themeHub.accentA
                                     border.width: 2.5; border.color: "#1A1B2E"
-                                    Text { anchors.centerIn: parent; text: "Copy HEX"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
+                                    Text { anchors.centerIn: parent; text: themeHub.tr("Copy HEX", "Chép HEX"); font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
                                     MouseArea {
                                         id: hexCpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: { ClipboardService.copyText(phoneWin.colorHexValue); phoneWin.closePhone() }
@@ -2787,7 +2800,7 @@ PanelWindow {
                     Text {
                         id: dragOutHintTxt
                         anchors.centerIn: parent
-                        text: phoneWin.dragOutsideFolder ? "Release to move out of folder" : "Drag outside card to ungroup app"
+                        text: phoneWin.dragOutsideFolder ? themeHub.tr("Release to move out of folder", "Thả ra để đưa khỏi thư mục") : themeHub.tr("Drag outside card to ungroup app", "Kéo ra ngoài thẻ để gỡ khỏi thư mục")
                         font.family: "Segoe UI"
                         font.pixelSize: 14
                         font.weight: Font.Black
@@ -2866,7 +2879,7 @@ PanelWindow {
                                 anchors.right: closeFolderBtn.left
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 96
+                                width: themeHub.isVi ? 104 : 96
                                 height: 38
                                 radius: 19
                                 color: ungroupMa.containsMouse ? "#FDA4AF" : "#F1F5F9"
@@ -2874,7 +2887,7 @@ PanelWindow {
                                 border.color: "#1A1B2E"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Ungroup"
+                                    text: themeHub.tr("Ungroup", "Gỡ nhóm")
                                     font.family: "Segoe UI"
                                     font.pixelSize: 13
                                     font.weight: Font.Black
@@ -3104,7 +3117,7 @@ PanelWindow {
                             Text {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Hidden Apps (" + (AppLauncher.hiddenApps || []).length + ")"
+                                text: themeHub.tr("Hidden Apps (", "Ứng dụng đã ẩn (") + (AppLauncher.hiddenApps || []).length + ")"
                                 font.family: "Segoe UI"
                                 font.pixelSize: 22
                                 font.weight: Font.Black
@@ -3117,7 +3130,7 @@ PanelWindow {
                                 anchors.right: closeHiddenBtn.left
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 108
+                                width: themeHub.isVi ? 134 : 108
                                 height: 36
                                 radius: 18
                                 color: restoreAllMa.containsMouse ? themeHub.accentB : themeHub.accentA
@@ -3125,7 +3138,7 @@ PanelWindow {
                                 border.color: "#1A1B2E"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Restore All"
+                                    text: themeHub.tr("Restore All", "Khôi phục tất cả")
                                     font.family: "Segoe UI"
                                     font.pixelSize: 13
                                     font.weight: Font.Black
@@ -3201,7 +3214,7 @@ PanelWindow {
 
                                 Column {
                                     x: 54
-                                    width: parent.width - 154
+                                    width: parent.width - (themeHub.isVi ? 168 : 154)
                                     anchors.verticalCenter: parent.verticalCenter
                                     Text {
                                         width: parent.width
@@ -3228,7 +3241,7 @@ PanelWindow {
                                     anchors.right: parent.right
                                     anchors.rightMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 82
+                                    width: themeHub.isVi ? 96 : 82
                                     height: 34
                                     radius: 17
                                     color: unhideRowMa.containsMouse ? themeHub.accentB : "#FFFFFF"
@@ -3236,7 +3249,7 @@ PanelWindow {
                                     border.color: "#1A1B2E"
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Restore"
+                                        text: themeHub.tr("Restore", "Khôi phục")
                                         font.family: "Segoe UI"
                                         font.pixelSize: 13
                                         font.weight: Font.Black
@@ -3260,7 +3273,7 @@ PanelWindow {
                         Text {
                             anchors.centerIn: hiddenAppsList
                             visible: (AppLauncher.hiddenApps || []).length === 0
-                            text: "No hidden apps.\nRight-click any app to hide it."
+                            text: themeHub.tr("No hidden apps.\nRight-click any app to hide it.", "Chưa có ứng dụng nào bị ẩn.\nChuột phải vào ứng dụng để ẩn.")
                             horizontalAlignment: Text.AlignHCenter
                             font.family: "Segoe UI"
                             font.pixelSize: 16
@@ -3292,22 +3305,22 @@ PanelWindow {
                         return []
                     if (phoneWin.ctxApp.kind === "folder") {
                         return [
-                            { id: "rename_folder", label: "Rename Folder" },
-                            { id: "delete_folder", label: "Ungroup Folder" }
+                            { id: "rename_folder", en: "Rename Folder",  vi: "Đổi tên thư mục" },
+                            { id: "delete_folder", en: "Ungroup Folder", vi: "Rã thư mục" }
                         ]
                     }
                     const items = []
                     if (phoneWin.ctxFolderId !== "")
-                        items.push({ id: "remove_folder", label: "Remove from Folder" })
-                    items.push({ id: "pin_dock", label: "Pin to Dock" })
-                    items.push({ id: "admin",    label: "Run as Administrator" })
-                    items.push({ id: "folder",   label: "Open App Folder" })
-                    items.push({ id: "hide",     label: "Hide from Drawer" })
+                        items.push({ id: "remove_folder", en: "Remove from Folder", vi: "Gỡ khỏi thư mục" })
+                    items.push({ id: "pin_dock", en: "Pin to Dock",          vi: "Ghim lên Dock" })
+                    items.push({ id: "admin",    en: "Run as Administrator", vi: "Chạy với quyền Admin" })
+                    items.push({ id: "folder",   en: "Open App Folder",      vi: "Mở thư mục ứng dụng" })
+                    items.push({ id: "hide",     en: "Hide from Drawer",     vi: "Ẩn khỏi trình khởi chạy" })
                     return items
                 }
                 x: phoneWin.ctxX
                 y: phoneWin.ctxY
-                width: 214
+                width: themeHub.isVi ? 228 : 214
                 height: 20 + menuItems.length * 42 - (menuItems.length > 0 ? 6 : 0)
                 z: 55
 
@@ -3319,11 +3332,12 @@ PanelWindow {
                         Repeater {
                             model: ctxMenuBox.menuItems
                             delegate: Rectangle {
+                                id: ctxMenuItem
                                 required property var modelData
                                 width: parent.width; height: 36; radius: 10
                                 color: cMenuMa.containsMouse ? themeHub.accentB : "#F8FAFC"
                                 border.width: 2; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                Text { anchors.centerIn: parent; text: themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea {
                                     id: cMenuMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: {

@@ -18,6 +18,7 @@ Item {
     property string num: "01"
     property string title: ""
     property string subtitle: ""
+    property string statusText: ""
     property string iconSource: ""
     property color accent: "#06B6D4"
     property var stripeColors: ["#F43F5E", "#F59E0B", "#8B5CF6"]
@@ -195,6 +196,33 @@ Item {
                     color: root.stripeColors && root.stripeColors.length > 0
                            ? root.stripeColors[index % root.stripeColors.length]
                            : root.accent
+                }
+            }
+
+            // Live state pill (shows what is currently configured inside this category)
+            Rectangle {
+                visible: root.statusText !== ""
+                x: 132
+                y: 66
+                height: 28
+                width: Math.min(root.tileW - 210, hubStatTxt.implicitWidth + 18)
+                radius: 14
+                color: root.litP > 0.5
+                    ? Qt.rgba(249 / 255, 115 / 255, 22 / 255, 0.16)
+                    : (root.darkMode ? "#252B45" : "#F1F5F9")
+                border.width: 1.5
+                border.color: root.litP > 0.5 ? root.accent : root.tileBorderColor
+                Text {
+                    id: hubStatTxt
+                    anchors.centerIn: parent
+                    width: parent.width - 14
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.statusText
+                    font.family: "Segoe UI"
+                    font.pixelSize: 12
+                    font.weight: Font.Black
+                    color: root.litP > 0.5 ? (root.darkMode ? "#FDBA74" : "#C2410C") : root.titleColor
                 }
             }
 

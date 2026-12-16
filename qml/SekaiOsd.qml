@@ -38,11 +38,11 @@ PanelWindow {
     readonly property bool showsRamTrim: (kind === "ram" && value <= 0)
     readonly property bool isOver100: !showsMuted && kind !== "darkmode" && kind !== "ram" && value > 100
     readonly property string labelText: {
-        if (kind === "ram") return "REDUCE MEMORY"
-        if (kind === "mic") return "MICROPHONE"
-        if (kind === "brightness") return "BRIGHTNESS"
-        if (kind === "darkmode") return "APPEARANCE"
-        return "VOLUME"
+        if (kind === "ram") return themeHub.tr("REDUCE MEMORY", "DỌN BỘ NHỚ")
+        if (kind === "mic") return themeHub.tr("MICROPHONE", "MICRO")
+        if (kind === "brightness") return themeHub.tr("BRIGHTNESS", "ĐỘ SÁNG")
+        if (kind === "darkmode") return themeHub.tr("APPEARANCE", "GIAO DIỆN")
+        return themeHub.tr("VOLUME", "ÂM LƯỢNG")
     }
 
     readonly property color plateTop: {
@@ -434,7 +434,7 @@ PanelWindow {
                         anchors.right: parent.right
                         anchors.rightMargin: 12
                         y: 12
-                        width: 74
+                        width: themeHub.isVi ? 88 : 74
                         height: 34
                         rotation: 6
                         scale: osdWin.stampScale
@@ -457,11 +457,11 @@ PanelWindow {
                             Text {
                                 anchors.centerIn: parent
                                 text: osdWin.showsMuted
-                                    ? "MUTE"
-                                    : (osdWin.showsRamTrim ? "TRIM" : (osdWin.darkModeState ? "DARK" : "LIGHT"))
-                                font.pixelSize: 13
+                                    ? themeHub.tr("MUTE", "TẮT TIẾNG")
+                                    : (osdWin.showsRamTrim ? themeHub.tr("TRIM", "TỐI ƯU") : (osdWin.darkModeState ? themeHub.tr("DARK", "TỐI") : themeHub.tr("LIGHT", "SÁNG")))
+                                font.pixelSize: themeHub.isVi ? 12 : 13
                                 font.weight: Font.Black
-                                font.letterSpacing: 1
+                                font.letterSpacing: themeHub.isVi ? 0.6 : 1
                                 color: osdWin.showsMuted ? "#D92652" : themeHub.darkInk
                             }
                         }

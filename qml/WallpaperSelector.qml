@@ -113,9 +113,9 @@ PanelWindow {
             const pal = WallpaperService.extractPalette(it.path)
             if (pal && typeof themeHub.applyWallpaperPalette === "function")
                 themeHub.applyWallpaperPalette(pal)
-            statusBanner = ok ? "Wallpaper + Palette Synced!" : "Apply failed"
+            statusBanner = ok ? themeHub.tr("Wallpaper + Palette Synced!", "Đã đổi hình nền & đồng bộ màu!") : themeHub.tr("Apply failed", "Áp dụng thất bại")
         } else {
-            statusBanner = ok ? "Wallpaper Applied!" : "Apply failed"
+            statusBanner = ok ? themeHub.tr("Wallpaper Applied!", "Đã áp dụng hình nền!") : themeHub.tr("Apply failed", "Áp dụng thất bại")
         }
         bannerTimer.restart()
     }
@@ -256,7 +256,7 @@ PanelWindow {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "WALLPAPERS"
+                            text: themeHub.tr("WALLPAPERS", "HÌNH NỀN")
                             font.pixelSize: 16
                             font.weight: Font.Black
                             font.letterSpacing: 1
@@ -305,7 +305,7 @@ PanelWindow {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(115, implicitWidth)
-                                text: WallpaperService.directoryShort || "Pictures"
+                                text: WallpaperService.directoryShort || themeHub.tr("Pictures", "Hình ảnh")
                                 elide: Text.ElideMiddle
                                 font.pixelSize: 11
                                 font.weight: Font.Bold
@@ -313,7 +313,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Folder"
+                                text: themeHub.tr("Folder", "Thư mục")
                                 font.pixelSize: 11
                                 font.weight: Font.Black
                                 color: "#2563EB"
@@ -360,7 +360,7 @@ PanelWindow {
                     // Search Filter Input
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(130, cardShell.width - 690)
+                        width: themeHub.isVi ? Math.max(120, cardShell.width - 720) : Math.max(130, cardShell.width - 690)
                         height: 32
                         radius: 16
                         color: "#FFFFFF"
@@ -388,7 +388,7 @@ PanelWindow {
                                 height: 22
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Filter..."
+                                    text: themeHub.tr("Filter...", "Tìm nhanh...")
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     color: "#94A3B8"
@@ -422,9 +422,9 @@ PanelWindow {
                             anchors.centerIn: parent
                             text: {
                                 const s = WallpaperService.sortBy || "newest"
-                                if (s === "name") return "Name"
-                                if (s === "oldest") return "Oldest"
-                                return "Newest"
+                                if (s === "name") return themeHub.tr("Name", "Tên")
+                                if (s === "oldest") return themeHub.tr("Oldest", "Cũ nhất")
+                                return themeHub.tr("Newest", "Mới nhất")
                             }
                             font.pixelSize: 11
                             font.weight: Font.ExtraBold
@@ -461,7 +461,7 @@ PanelWindow {
                                 color: wpWin.viewMode === "wheel" ? themeHub.darkInk : "transparent"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Wheel"
+                                    text: themeHub.tr("Wheel", "Vòng")
                                     font.pixelSize: 10
                                     font.weight: Font.Black
                                     color: wpWin.viewMode === "wheel" ? "#FFFFFF" : themeHub.darkInk
@@ -479,7 +479,7 @@ PanelWindow {
                                 color: wpWin.viewMode === "grid" ? themeHub.darkInk : "transparent"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Grid"
+                                    text: themeHub.tr("Grid", "Lưới")
                                     font.pixelSize: 10
                                     font.weight: Font.Black
                                     color: wpWin.viewMode === "grid" ? "#FFFFFF" : themeHub.darkInk
@@ -496,7 +496,7 @@ PanelWindow {
                     // Random Shuffle Button
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 70
+                        width: themeHub.isVi ? 86 : 70
                         height: 32
                         radius: 16
                         color: randMa.containsMouse ? themeHub.hoverTint : "#FFFFFF"
@@ -504,7 +504,7 @@ PanelWindow {
                         border.width: 2
                         Text {
                             anchors.centerIn: parent
-                            text: "Random"
+                            text: themeHub.tr("Random", "Ngẫu nhiên")
                             font.pixelSize: 11
                             font.weight: Font.ExtraBold
                             color: themeHub.darkInk
@@ -555,14 +555,14 @@ PanelWindow {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "No wallpapers found"
+                    text: themeHub.tr("No wallpapers found", "Không tìm thấy hình nền")
                     font.pixelSize: 18
                     font.weight: Font.Black
                     color: themeHub.darkInk
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Pick a folder with PNG, JPG, or WEBP images, or clear the search filter."
+                    text: themeHub.tr("Pick a folder with PNG, JPG, or WEBP images, or clear the search filter.", "Hãy chọn thư mục chứa ảnh PNG, JPG, WEBP hoặc xóa bộ lọc tìm kiếm.")
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                     color: "#64748B"
@@ -667,7 +667,7 @@ PanelWindow {
                                 Text {
                                     id: activeTxt
                                     anchors.centerIn: parent
-                                    text: "✓ ACTIVE"
+                                    text: themeHub.tr("✓ ACTIVE", "✓ ĐANG DÙNG")
                                     font.pixelSize: 10
                                     font.weight: Font.Black
                                     color: themeHub.darkInk
@@ -908,7 +908,7 @@ PanelWindow {
                         spacing: 2
                         Text {
                             width: parent.width
-                            text: wpWin.selectedItem ? (wpWin.selectedItem.name || "") : "No wallpaper selected"
+                            text: wpWin.selectedItem ? (wpWin.selectedItem.name || "") : themeHub.tr("No wallpaper selected", "Chưa chọn hình nền")
                             elide: Text.ElideMiddle
                             font.pixelSize: 13
                             font.weight: Font.Black
@@ -957,7 +957,7 @@ PanelWindow {
 
                     // Apply Wallpaper
                     Item {
-                        width: 150
+                        width: themeHub.isVi ? 158 : 150
                         height: 40
                         enabled: wpWin.selectedItem !== null
 
@@ -977,7 +977,7 @@ PanelWindow {
                             border.width: 2
                             Text {
                                 anchors.centerIn: parent
-                                text: "Apply Wallpaper"
+                                text: themeHub.tr("Apply Wallpaper", "Đặt hình nền")
                                 font.pixelSize: 12
                                 font.weight: Font.Black
                                 color: themeHub.darkInk
@@ -994,7 +994,7 @@ PanelWindow {
 
                     // Apply + Sync Colors
                     Item {
-                        width: 196
+                        width: themeHub.isVi ? 204 : 196
                         height: 40
                         enabled: wpWin.selectedItem !== null
 
@@ -1029,7 +1029,7 @@ PanelWindow {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Apply + Sync Colors"
+                                    text: themeHub.tr("Apply + Sync Colors", "Đặt & Đồng bộ màu")
                                     font.pixelSize: 12
                                     font.weight: Font.Black
                                     color: themeHub.darkInk

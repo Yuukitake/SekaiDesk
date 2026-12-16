@@ -22,7 +22,7 @@ PanelWindow {
     }
 
     visible: m3Root.dockMenuOpen || popK > 0.01
-    readonly property int targetW: 236
+    readonly property int targetW: 256
     readonly property int targetH: isRunning ? 268 : 186
     readonly property int edgeOffset: m3Root.unifiedBarDock ? (m3Root.barThickness + 10) : 84
     readonly property int targetX: m3Root.dockEdge === "left"
@@ -134,9 +134,9 @@ PanelWindow {
                     }
                     Column {
                         width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                        Text { width: parent.width; elide: Text.ElideRight; text: m3DockMenuWin.itemData.name || "App"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
+                        Text { width: parent.width; elide: Text.ElideRight; text: m3DockMenuWin.itemData.name || m3Root.tr("App", "Ứng dụng"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                         Text {
-                            text: (m3DockMenuWin.isPinned ? "Pinned" : "Unpinned") + (m3DockMenuWin.isRunning ? " • Running" : "")
+                            text: (m3DockMenuWin.isPinned ? m3Root.tr("Pinned", "Đã ghim") : m3Root.tr("Unpinned", "Chưa ghim")) + (m3DockMenuWin.isRunning ? (" • " + m3Root.tr("Running", "Đang chạy")) : "")
                             font.family: "Segoe UI"; font.pixelSize: 10; color: m3Root.colPrimary
                         }
                     }
@@ -152,7 +152,7 @@ PanelWindow {
                 Row {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 17; text: m3Root.hasSymbols ? "open_in_new" : "↗"; color: m3Root.colPrimary }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: m3DockMenuWin.isRunning ? "Open New Window" : "Launch"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: m3Root.colOnLayer0 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: m3DockMenuWin.isRunning ? m3Root.tr("Open New Window", "Mở cửa sổ mới") : m3Root.tr("Launch", "Mở ứng dụng"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: m3Root.colOnLayer0 }
                 }
                 MouseArea {
                     id: dmLaunchMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -180,7 +180,7 @@ PanelWindow {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: m3DockMenuWin.isPinned ? "Remove from Taskbar" : "Pin to Taskbar"
+                        text: m3DockMenuWin.isPinned ? m3Root.tr("Remove from Taskbar", "Bỏ ghim khỏi Dock") : m3Root.tr("Pin to Taskbar", "Ghim vào Dock")
                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                         color: m3Root.colOnLayer0
                     }
@@ -210,7 +210,7 @@ PanelWindow {
                 Row {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 17; text: m3Root.hasSymbols ? "folder_open" : "📁"; color: m3Root.colOnLayer1 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Open File Location"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: m3Root.colOnLayer0 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: m3Root.tr("Open File Location", "Mở vị trí tệp"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: m3Root.colOnLayer0 }
                 }
                 MouseArea {
                     id: dmLocMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -235,7 +235,7 @@ PanelWindow {
                 Row {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 17; text: m3Root.hasSymbols ? "minimize" : "—"; color: m3Root.colOnLayer1 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Minimize"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: m3Root.colOnLayer0 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: m3Root.tr("Minimize", "Thu nhỏ"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: m3Root.colOnLayer0 }
                 }
                 MouseArea {
                     id: dmMinMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -260,7 +260,7 @@ PanelWindow {
                 Row {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter; font.family: m3Root.iconFontName; font.pixelSize: 17; text: m3Root.hasSymbols ? "close" : "✕"; color: dmClsMa.containsMouse ? "#FFDAD6" : "#FFB4AB" }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Close Window"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: dmClsMa.containsMouse ? "#FFDAD6" : "#FFB4AB" }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: m3Root.tr("Close Window", "Đóng cửa sổ"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: dmClsMa.containsMouse ? "#FFDAD6" : "#FFB4AB" }
                 }
                 MouseArea {
                     id: dmClsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

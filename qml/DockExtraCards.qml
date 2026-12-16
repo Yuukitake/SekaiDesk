@@ -11,6 +11,20 @@ Item {
     required property var themeHub
     required property var dockWindow
     property bool fullscreenActive: false
+    property int anchorScreenX: -1
+    property int anchorScreenY: -1
+
+    readonly property bool isM3: !!(themeHub && themeHub.activePresetId === "material-you")
+    readonly property color cCard: isM3 ? "#131722" : (themeHub ? themeHub.phoneCardBg : "#FFFFFF")
+    readonly property color cScreen: isM3 ? "#181E2C" : (themeHub ? themeHub.phoneScreenBg : "#F3F6FD")
+    readonly property color cPill: isM3 ? "#222A3B" : (themeHub ? themeHub.phonePillBg : "#F1F5F9")
+    readonly property color cBorder: isM3 ? "#334155" : (themeHub ? themeHub.phoneBorder : "#1A1B2E")
+    readonly property color cInk: isM3 ? "#F8FAFC" : (themeHub ? themeHub.phoneInk : "#1A1B2E")
+    readonly property color cMuted: isM3 ? "#94A3B8" : (themeHub ? themeHub.phoneMutedInk : "#64748B")
+    readonly property color cHover: isM3 ? "#2B354A" : (themeHub ? themeHub.hoverTint : "#E0F2FE")
+    readonly property color cAccentA: themeHub ? themeHub.accentA : "#86EFAC"
+    readonly property color cAccentB: themeHub ? themeHub.accentB : "#7DD3FC"
+    function loc(enTxt, viTxt) { return themeHub ? themeHub.tr(enTxt, viTxt) : enTxt }
 
     property bool timerOpen: false
     property bool filesOpen: false
@@ -129,21 +143,31 @@ Item {
     }
 
     function cardAnchorX(w) {
-        const scrW = cardsRoot.themeHub.screenW
-        if (cardsRoot.dockWindow.isLeft)
-            return Math.min(scrW - w - 12, cardsRoot.dockWindow.x + cardsRoot.dockWindow.width + 6)
-        if (cardsRoot.dockWindow.isRight)
-            return Math.max(12, cardsRoot.dockWindow.x - w - 6)
+        const scrW = (cardsRoot.themeHub && cardsRoot.themeHub.screenW > 0) ? cardsRoot.themeHub.screenW : 1920
+        if (cardsRoot.dockWindow) {
+            if (cardsRoot.dockWindow.isLeft)
+                return Math.min(scrW - w - 12, cardsRoot.dockWindow.x + cardsRoot.dockWindow.width + 8)
+            if (cardsRoot.dockWindow.isRight)
+                return Math.max(12, cardsRoot.dockWindow.x - w - 8)
+        }
+        if (cardsRoot.anchorScreenX >= 0)
+            return Math.max(12, Math.min(scrW - w - 12, Math.round(cardsRoot.anchorScreenX - w * 0.5)))
         return Math.max(12, Math.min(scrW - w - 12, Math.round((scrW - w) * 0.5)))
     }
 
     function cardAnchorY(h) {
-        const scrH = cardsRoot.themeHub.screenH
-        if (cardsRoot.dockWindow.isTop)
-            return Math.min(scrH - h - 12, cardsRoot.dockWindow.y + cardsRoot.dockWindow.height + 6)
-        if (cardsRoot.dockWindow.isVertical)
-            return Math.max(12, Math.min(scrH - h - 12, Math.round((scrH - h) * 0.5)))
-        return Math.max(12, cardsRoot.dockWindow.y - h + 6)
+        const scrH = (cardsRoot.themeHub && cardsRoot.themeHub.screenH > 0) ? cardsRoot.themeHub.screenH : 1080
+        if (cardsRoot.dockWindow) {
+            if (cardsRoot.dockWindow.isTop)
+                return Math.min(scrH - h - 12, cardsRoot.dockWindow.y + cardsRoot.dockWindow.height + 8)
+            if (cardsRoot.dockWindow.isVertical) {
+                if (cardsRoot.anchorScreenY >= 0)
+                    return Math.max(12, Math.min(scrH - h - 12, Math.round(cardsRoot.anchorScreenY - h * 0.5)))
+                return Math.max(12, Math.min(scrH - h - 12, Math.round((scrH - h) * 0.5)))
+            }
+            return Math.max(12, cardsRoot.dockWindow.y - h + (cardsRoot.isM3 ? 12 : 6))
+        }
+        return Math.max(12, Math.min(scrH - h - 12, Math.round((scrH - h) * 0.5)))
     }
 
     // =========================================================================
@@ -155,16 +179,21 @@ Item {
         clickThrough: false
         color: "transparent"
 
-        readonly property int cardShadow: 4
+        readonly property int cardShadow: cardsRoot.isM3 ? 0 : 4
         property double openedAt: 0
 
         width: 356 + cardShadow
         height: 304 + cardShadow
         x: cardsRoot.cardAnchorX(width)
         y: cardsRoot.cardAnchorY(height)
+        function syncGeo() { setPanelGeometry(x, y, width, height) }
+        Component.onCompleted: syncGeo()
+        onXChanged: if (visible) syncGeo()
+        onYChanged: if (visible) syncGeo()
 
         onVisibleChanged: {
             if (visible) {
+                syncGeo()
                 openedAt = Date.now()
                 if (cardsRoot.pomRunning)
                     cardsRoot.timerTab = "pomodoro"
@@ -187,6 +216,7 @@ Item {
         }
 
         Rectangle {
+            visible: timerWin.cardShadow > 0
             x: timerWin.cardShadow; y: timerWin.cardShadow
             width: timerWin.width - timerWin.cardShadow
             height: timerWin.height - timerWin.cardShadow
@@ -196,12 +226,12 @@ Item {
         Rectangle {
             width: timerWin.width - timerWin.cardShadow
             height: timerWin.height - timerWin.cardShadow
-            radius: 18; color: cardsRoot.themeHub.phoneCardBg
-            border.width: 2.5; border.color: cardsRoot.themeHub.phoneBorder
+            radius: 18; color: cardsRoot.cCard
+            border.width: cardsRoot.isM3 ? 1 : 2.5; border.color: cardsRoot.cBorder
 
             Rectangle {
-                anchors.fill: parent; anchors.margins: 3; radius: 15
-                color: cardsRoot.themeHub.phoneScreenBg
+                anchors.fill: parent; anchors.margins: cardsRoot.isM3 ? 1 : 3; radius: 15
+                color: cardsRoot.cScreen
 
                 Column {
                     anchors.fill: parent; anchors.margins: 12; spacing: 10
@@ -211,20 +241,21 @@ Item {
                         width: parent.width; spacing: 6
                         Repeater {
                             model: [
-                                { id: "timer",     label: "Timer" },
-                                { id: "stopwatch", label: "Stopwatch" },
-                                { id: "pomodoro",  label: "Pomodoro" }
+                                { id: "timer",     en: "Timer",     vi: "Hẹn giờ" },
+                                { id: "stopwatch", en: "Stopwatch", vi: "Bấm giờ" },
+                                { id: "pomodoro",  en: "Pomodoro",  vi: "Pomodoro" }
                             ]
                             delegate: Rectangle {
+                                id: timerTabBtn
                                 required property var modelData
                                 readonly property bool sel: cardsRoot.timerTab === modelData.id
                                 width: (parent.width - 12) / 3; height: 32; radius: 10
-                                color: sel ? cardsRoot.themeHub.accentA : (tTabMa.containsMouse ? cardsRoot.themeHub.hoverTint : cardsRoot.themeHub.phoneCardBg)
-                                border.width: 2; border.color: (sel || tTabMa.containsMouse) ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
+                                color: sel ? cardsRoot.cAccentA : (tTabMa.containsMouse ? cardsRoot.cHover : cardsRoot.cCard)
+                                border.width: cardsRoot.isM3 ? 1 : 2; border.color: (sel || tTabMa.containsMouse) ? cardsRoot.cAccentA : cardsRoot.cBorder
                                 Text {
-                                    anchors.centerIn: parent; text: modelData.label
+                                    anchors.centerIn: parent; text: cardsRoot.loc(modelData.en, modelData.vi)
                                     font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black
-                                    color: (sel || tTabMa.containsMouse) ? "#1A1B2E" : cardsRoot.themeHub.phoneInk
+                                    color: (sel || (!cardsRoot.isM3 && tTabMa.containsMouse)) ? "#1A1B2E" : cardsRoot.cInk
                                 }
                                 MouseArea {
                                     id: tTabMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -243,17 +274,17 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: cardsRoot.fmtClock(cardsRoot.timerLeft, false)
                             font.family: "Consolas"; font.pixelSize: 48; font.weight: Font.Black
-                            color: cardsRoot.timerRunning ? cardsRoot.themeHub.phoneInk : cardsRoot.themeHub.phoneMutedInk
+                            color: cardsRoot.timerRunning ? cardsRoot.cInk : cardsRoot.cMuted
                         }
 
                         // Progress Bar
                         Rectangle {
                             width: parent.width; height: 10; radius: 5
-                            color: cardsRoot.themeHub.phonePillBg; border.width: 1.5; border.color: cardsRoot.themeHub.phoneBorder
+                            color: cardsRoot.cPill; border.width: 1; border.color: cardsRoot.cBorder
                             Rectangle {
                                 x: 2; y: 2; height: 6; radius: 3
                                 width: Math.max(0, (parent.width - 4) * Math.min(1, cardsRoot.timerPresetSec > 0 ? (cardsRoot.timerLeft / cardsRoot.timerPresetSec) : 0))
-                                color: cardsRoot.themeHub.accentB
+                                color: cardsRoot.cAccentB
                             }
                         }
 
@@ -266,9 +297,9 @@ Item {
                                     required property int modelData
                                     readonly property bool act: cardsRoot.timerPresetSec === modelData * 60
                                     width: 48; height: 28; radius: 9
-                                    color: act ? cardsRoot.themeHub.accentB : cardsRoot.themeHub.phoneCardBg
-                                    border.width: 1.5; border.color: act ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
-                                    Text { anchors.centerIn: parent; text: modelData + "m"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: act ? "#1A1B2E" : cardsRoot.themeHub.phoneInk }
+                                    color: act ? cardsRoot.cAccentB : cardsRoot.cCard
+                                    border.width: 1; border.color: act ? cardsRoot.cAccentB : cardsRoot.cBorder
+                                    Text { anchors.centerIn: parent; text: modelData + cardsRoot.loc("m", "p"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: act ? "#1A1B2E" : cardsRoot.cInk }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: {
@@ -287,18 +318,20 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                             Rectangle {
                                 width: 126; height: 38; radius: 12
-                                color: cardsRoot.timerRunning ? "#FDE68A" : cardsRoot.themeHub.accentA
-                                border.width: 2; border.color: "#1A1B2E"
+                                color: cardsRoot.timerRunning ? "#FDE68A" : cardsRoot.cAccentA
+                                border.width: cardsRoot.isM3 ? 0 : 2; border.color: "#1A1B2E"
                                 Text {
                                     anchors.centerIn: parent
-                                    text: cardsRoot.timerRunning ? "❚❚ PAUSE" : (cardsRoot.timerPaused ? "▶ RESUME" : "▶ START")
+                                    text: cardsRoot.timerRunning
+                                        ? cardsRoot.loc("❚❚ PAUSE", "❚❚ TẠM DỪNG")
+                                        : (cardsRoot.timerPaused ? cardsRoot.loc("▶ RESUME", "▶ TIẾP TỤC") : cardsRoot.loc("▶ START", "▶ BẮT ĐẦU"))
                                     font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E"
                                 }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cardsRoot.toggleTimer() }
                             }
                             Rectangle {
-                                width: 76; height: 38; radius: 12; color: cardsRoot.themeHub.phoneCardBg; border.width: 2; border.color: cardsRoot.themeHub.phoneBorder
-                                Text { anchors.centerIn: parent; text: "+1m"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: cardsRoot.themeHub.phoneInk }
+                                width: 76; height: 38; radius: 12; color: cardsRoot.cCard; border.width: 1.5; border.color: cardsRoot.cBorder
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc("+1m", "+1p"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: cardsRoot.cInk }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
@@ -309,8 +342,8 @@ Item {
                                 }
                             }
                             Rectangle {
-                                width: 76; height: 38; radius: 12; color: "#FFE4E6"; border.width: 2; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: "RESET"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                width: 76; height: 38; radius: 12; color: "#FFE4E6"; border.width: cardsRoot.isM3 ? 0 : 2; border.color: "#1A1B2E"
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc("RESET", "ĐẶT LẠI"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cardsRoot.resetTimer() }
                             }
                         }
@@ -325,21 +358,21 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: cardsRoot.fmtClock(cardsRoot.swElapsed, true)
                             font.family: "Consolas"; font.pixelSize: 44; font.weight: Font.Black
-                            color: cardsRoot.swRunning ? cardsRoot.themeHub.phoneInk : cardsRoot.themeHub.phoneMutedInk
+                            color: cardsRoot.swRunning ? cardsRoot.cInk : cardsRoot.cMuted
                         }
 
                         Row {
                             anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                             Rectangle {
                                 width: 120; height: 36; radius: 11
-                                color: cardsRoot.swRunning ? "#FDE68A" : cardsRoot.themeHub.accentA
-                                border.width: 2; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: cardsRoot.swRunning ? "❚❚ PAUSE" : "▶ START"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                color: cardsRoot.swRunning ? "#FDE68A" : cardsRoot.cAccentA
+                                border.width: cardsRoot.isM3 ? 0 : 2; border.color: "#1A1B2E"
+                                Text { anchors.centerIn: parent; text: cardsRoot.swRunning ? cardsRoot.loc("❚❚ PAUSE", "❚❚ TẠM DỪNG") : cardsRoot.loc("▶ START", "▶ BẮT ĐẦU"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cardsRoot.swRunning = !cardsRoot.swRunning }
                             }
                             Rectangle {
-                                width: 78; height: 36; radius: 11; color: cardsRoot.themeHub.phoneCardBg; border.width: 2; border.color: cardsRoot.themeHub.phoneBorder
-                                Text { anchors.centerIn: parent; text: "LAP"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: cardsRoot.themeHub.phoneInk }
+                                width: 78; height: 36; radius: 11; color: cardsRoot.cCard; border.width: 1.5; border.color: cardsRoot.cBorder
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc("LAP", "VÒNG"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: cardsRoot.cInk }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
@@ -353,8 +386,8 @@ Item {
                                 }
                             }
                             Rectangle {
-                                width: 78; height: 36; radius: 11; color: "#FFE4E6"; border.width: 2; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: "RESET"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                width: 78; height: 36; radius: 11; color: "#FFE4E6"; border.width: cardsRoot.isM3 ? 0 : 2; border.color: "#1A1B2E"
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc("RESET", "ĐẶT LẠI"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: { cardsRoot.swRunning = false; cardsRoot.swElapsed = 0; cardsRoot.swLaps = [] }
@@ -371,16 +404,16 @@ Item {
                                 Text {
                                     visible: cardsRoot.swLaps.length === 0
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "Press LAP to record split times"
-                                    font.family: "Segoe UI"; font.pixelSize: 11; color: cardsRoot.themeHub.phoneMutedInk
+                                    text: cardsRoot.loc("Press LAP to record split times", "Nhấn VÒNG để ghi lại mốc thời gian")
+                                    font.family: "Segoe UI"; font.pixelSize: 11; color: cardsRoot.cMuted
                                 }
                                 Repeater {
                                     model: cardsRoot.swLaps
                                     delegate: Rectangle {
                                         required property string modelData
                                         width: lapCol.width; height: 24; radius: 8
-                                        color: cardsRoot.themeHub.phoneCardBg; border.width: 1.5; border.color: cardsRoot.themeHub.phoneBorder
-                                        Text { anchors.centerIn: parent; text: modelData; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: cardsRoot.themeHub.phoneInk }
+                                        color: cardsRoot.cCard; border.width: 1; border.color: cardsRoot.cBorder
+                                        Text { anchors.centerIn: parent; text: modelData; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: cardsRoot.cInk }
                                     }
                                 }
                             }
@@ -396,17 +429,18 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
                             Repeater {
                                 model: [
-                                    { id: "focus", label: "Focus 25m" },
-                                    { id: "short", label: "Short 5m" },
-                                    { id: "long",  label: "Long 15m" }
+                                    { id: "focus", en: "Focus 25m", vi: "Tập trung 25p" },
+                                    { id: "short", en: "Short 5m",  vi: "Nghỉ ngắn 5p" },
+                                    { id: "long",  en: "Long 15m",  vi: "Nghỉ dài 15p" }
                                 ]
                                 delegate: Rectangle {
+                                    id: pomPhaseBtn
                                     required property var modelData
                                     readonly property bool sel: cardsRoot.pomPhase === modelData.id
                                     width: 96; height: 26; radius: 9
-                                    color: sel ? cardsRoot.themeHub.accentB : cardsRoot.themeHub.phoneCardBg
-                                    border.width: 1.5; border.color: sel ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
-                                    Text { anchors.centerIn: parent; text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : cardsRoot.themeHub.phoneInk }
+                                    color: sel ? cardsRoot.cAccentB : cardsRoot.cCard
+                                    border.width: 1; border.color: sel ? cardsRoot.cAccentB : cardsRoot.cBorder
+                                    Text { anchors.centerIn: parent; text: cardsRoot.loc(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : cardsRoot.cInk }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: { cardsRoot.pomRunning = false; cardsRoot.setPomPhaseDuration(modelData.id) }
@@ -419,7 +453,7 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: cardsRoot.fmtClock(cardsRoot.pomLeft, false)
                             font.family: "Consolas"; font.pixelSize: 48; font.weight: Font.Black
-                            color: cardsRoot.pomRunning ? cardsRoot.themeHub.phoneInk : cardsRoot.themeHub.phoneMutedInk
+                            color: cardsRoot.pomRunning ? cardsRoot.cInk : cardsRoot.cMuted
                         }
 
                         // Round diamonds
@@ -430,8 +464,8 @@ Item {
                                 delegate: Rectangle {
                                     required property int index
                                     width: 12; height: 12; rotation: 45; radius: 2
-                                    color: (index + 1) <= cardsRoot.pomRound ? cardsRoot.themeHub.accentA : cardsRoot.themeHub.phonePillBg
-                                    border.width: 1.5; border.color: cardsRoot.themeHub.phoneBorder
+                                    color: (index + 1) <= cardsRoot.pomRound ? cardsRoot.cAccentA : cardsRoot.cPill
+                                    border.width: 1; border.color: cardsRoot.cBorder
                                 }
                             }
                         }
@@ -440,14 +474,14 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                             Rectangle {
                                 width: 148; height: 38; radius: 12
-                                color: cardsRoot.pomRunning ? "#FDE68A" : cardsRoot.themeHub.accentA
-                                border.width: 2; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: cardsRoot.pomRunning ? "❚❚ PAUSE FOCUS" : "▶ START FOCUS"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                color: cardsRoot.pomRunning ? "#FDE68A" : cardsRoot.cAccentA
+                                border.width: cardsRoot.isM3 ? 0 : 2; border.color: "#1A1B2E"
+                                Text { anchors.centerIn: parent; text: cardsRoot.pomRunning ? cardsRoot.loc("❚❚ PAUSE FOCUS", "❚❚ TẠM DỪNG") : cardsRoot.loc("▶ START FOCUS", "▶ TẬP TRUNG"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cardsRoot.pomRunning = !cardsRoot.pomRunning }
                             }
                             Rectangle {
-                                width: 92; height: 38; radius: 12; color: "#FFE4E6"; border.width: 2; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: "RESET"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                width: 92; height: 38; radius: 12; color: "#FFE4E6"; border.width: cardsRoot.isM3 ? 0 : 2; border.color: "#1A1B2E"
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc("RESET", "ĐẶT LẠI"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: { cardsRoot.pomRunning = false; cardsRoot.pomRound = 1; cardsRoot.setPomPhaseDuration("focus") }
@@ -469,7 +503,7 @@ Item {
         clickThrough: false
         color: "transparent"
 
-        readonly property int cardShadow: 4
+        readonly property int cardShadow: cardsRoot.isM3 ? 0 : 4
         property double openedAt: 0
         property string activePlace: "downloads"
         property string currentFolderPath: ""
@@ -516,9 +550,14 @@ Item {
         height: 416 + cardShadow
         x: cardsRoot.cardAnchorX(width)
         y: cardsRoot.cardAnchorY(height)
+        function syncGeo() { setPanelGeometry(x, y, width, height) }
+        Component.onCompleted: syncGeo()
+        onXChanged: if (visible) syncGeo()
+        onYChanged: if (visible) syncGeo()
 
         onVisibleChanged: {
             if (visible) {
+                syncGeo()
                 openedAt = Date.now()
                 loadPlace(activePlace)
                 focusActivate()
@@ -536,6 +575,7 @@ Item {
         }
 
         Rectangle {
+            visible: filesWin.cardShadow > 0
             x: filesWin.cardShadow; y: filesWin.cardShadow
             width: filesWin.width - filesWin.cardShadow
             height: filesWin.height - filesWin.cardShadow
@@ -545,12 +585,12 @@ Item {
         Rectangle {
             width: filesWin.width - filesWin.cardShadow
             height: filesWin.height - filesWin.cardShadow
-            radius: 18; color: cardsRoot.themeHub.phoneCardBg
-            border.width: 2.5; border.color: cardsRoot.themeHub.phoneBorder
+            radius: 18; color: cardsRoot.cCard
+            border.width: cardsRoot.isM3 ? 1 : 2.5; border.color: cardsRoot.cBorder
 
             Rectangle {
-                anchors.fill: parent; anchors.margins: 3; radius: 15
-                color: cardsRoot.themeHub.phoneScreenBg
+                anchors.fill: parent; anchors.margins: cardsRoot.isM3 ? 1 : 3; radius: 15
+                color: cardsRoot.cScreen
 
                 Column {
                     anchors.fill: parent; anchors.margins: 12; spacing: 8
@@ -562,32 +602,32 @@ Item {
                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                             Rectangle {
                                 visible: filesWin.trail.length > 0
-                                width: 54; height: 26; radius: 9; color: cardsRoot.themeHub.phoneCardBg; border.width: 1.5; border.color: cardsRoot.themeHub.phoneBorder
-                                Text { anchors.centerIn: parent; text: "← Back"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: cardsRoot.themeHub.phoneInk }
+                                width: (cardsRoot.themeHub && cardsRoot.themeHub.isVi) ? 72 : 54; height: 26; radius: 9; color: cardsRoot.cCard; border.width: 1; border.color: cardsRoot.cBorder
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc("← Back", "← Quay lại"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: cardsRoot.cInk }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: filesWin.goBack() }
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 250; elide: Text.ElideMiddle
-                                text: filesWin.currentFolderPath !== "" ? filesWin.currentFolderPath : "Files"
-                                font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: cardsRoot.themeHub.phoneInk
+                                width: (cardsRoot.themeHub && cardsRoot.themeHub.isVi) ? 224 : 250; elide: Text.ElideMiddle
+                                text: filesWin.currentFolderPath !== "" ? filesWin.currentFolderPath : cardsRoot.loc("Files", "Tệp tin")
+                                font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: cardsRoot.cInk
                             }
                         }
 
                         Row {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                             Rectangle {
-                                width: 52; height: 26; radius: 9
-                                color: cardsRoot.themeHub.accentB; border.width: 1.5; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: filesWin.viewMode === "grid" ? "GRID" : "LIST"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                width: (cardsRoot.themeHub && cardsRoot.themeHub.isVi) ? 72 : 52; height: 26; radius: 9
+                                color: cardsRoot.cAccentB; border.width: cardsRoot.isM3 ? 0 : 1.5; border.color: "#1A1B2E"
+                                Text { anchors.centerIn: parent; text: filesWin.viewMode === "grid" ? cardsRoot.loc("GRID", "LƯỚI") : cardsRoot.loc("LIST", "DANH SÁCH"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: filesWin.viewMode = (filesWin.viewMode === "grid" ? "list" : "grid")
                                 }
                             }
                             Rectangle {
-                                width: 28; height: 26; radius: 9; color: cardsRoot.themeHub.phoneCardBg; border.width: 1.5; border.color: cardsRoot.themeHub.phoneBorder
-                                Text { anchors.centerIn: parent; text: "↻"; font.pixelSize: 13; font.weight: Font.Black; color: cardsRoot.themeHub.phoneInk }
+                                width: 28; height: 26; radius: 9; color: cardsRoot.cCard; border.width: 1; border.color: cardsRoot.cBorder
+                                Text { anchors.centerIn: parent; text: "↻"; font.pixelSize: 13; font.weight: Font.Black; color: cardsRoot.cInk }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: filesWin.allFiles = WindowTracker.listFolderFiles(filesWin.currentFolderPath, 60)
@@ -601,35 +641,36 @@ Item {
                         width: parent.width; spacing: 6
                         Repeater {
                             model: [
-                                { k: "downloads", l: "Downloads" },
-                                { k: "desktop",   l: "Desktop" },
-                                { k: "pictures",  l: "Pictures" },
-                                { k: "documents", l: "Docs" }
+                                { k: "downloads", en: "Downloads", vi: "Tải xuống" },
+                                { k: "desktop",   en: "Desktop",   vi: "Màn hình" },
+                                { k: "pictures",  en: "Pictures",  vi: "Hình ảnh" },
+                                { k: "documents", en: "Docs",      vi: "Tài liệu" }
                             ]
                             delegate: Rectangle {
+                                id: placePillBtn
                                 required property var modelData
                                 readonly property bool sel: filesWin.activePlace === modelData.k && filesWin.trail.length === 0
                                 width: (parent.width - 134) / 4; height: 28; radius: 9
-                                color: sel ? cardsRoot.themeHub.accentA : cardsRoot.themeHub.phoneCardBg
-                                border.width: 1.5; border.color: sel ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
-                                Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : cardsRoot.themeHub.phoneInk }
+                                color: sel ? cardsRoot.cAccentA : cardsRoot.cCard
+                                border.width: 1; border.color: sel ? cardsRoot.cAccentA : cardsRoot.cBorder
+                                Text { anchors.centerIn: parent; text: cardsRoot.loc(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : cardsRoot.cInk }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: filesWin.loadPlace(modelData.k) }
                             }
                         }
                         Rectangle {
-                            width: 110; height: 28; radius: 9; color: cardsRoot.themeHub.phoneSubBg; border.width: 1.5; border.color: cardsRoot.themeHub.phoneBorder
+                            width: 110; height: 28; radius: 9; color: cardsRoot.cPill; border.width: 1; border.color: cardsRoot.cBorder
                             clip: true
                             TextInput {
                                 id: filesSearchInput
                                 anchors.fill: parent; anchors.margins: 6
                                 verticalAlignment: TextInput.AlignVCenter
-                                font.family: "Segoe UI"; font.pixelSize: 10; color: cardsRoot.themeHub.phoneInk
+                                font.family: "Segoe UI"; font.pixelSize: 10; color: cardsRoot.cInk
                                 onTextChanged: filesWin.searchQuery = text
                                 Text {
                                     visible: parent.text === ""
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Filter..."
-                                    font.family: "Segoe UI"; font.pixelSize: 10; color: cardsRoot.themeHub.phoneMutedInk
+                                    text: cardsRoot.loc("Filter...", "Lọc tệp...")
+                                    font.family: "Segoe UI"; font.pixelSize: 10; color: cardsRoot.cMuted
                                 }
                             }
                         }
@@ -642,8 +683,8 @@ Item {
                         Text {
                             visible: filesWin.filteredFiles.length === 0
                             anchors.centerIn: parent
-                            text: "Folder is empty"
-                            font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: cardsRoot.themeHub.phoneMutedInk
+                            text: cardsRoot.loc("Folder is empty", "Thư mục trống")
+                            font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: cardsRoot.cMuted
                         }
 
                         GridView {
@@ -659,8 +700,8 @@ Item {
                                 width: 90; height: 92
                                 Rectangle {
                                     anchors.fill: parent; anchors.margins: 2; radius: 12
-                                    color: gTileMa.containsMouse ? cardsRoot.themeHub.hoverTint : cardsRoot.themeHub.phoneCardBg
-                                    border.width: 1.5; border.color: gTileMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
+                                    color: gTileMa.containsMouse ? cardsRoot.cHover : cardsRoot.cCard
+                                    border.width: 1; border.color: gTileMa.containsMouse ? cardsRoot.cAccentA : cardsRoot.cBorder
 
                                     Column {
                                         anchors.fill: parent; anchors.margins: 6; spacing: 4
@@ -668,7 +709,7 @@ Item {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             width: 48; height: 48; radius: 10
                                             color: modelData.isDir ? "#FEF3C7" : "#EFF6FF"
-                                            border.width: 1.5; border.color: "#1A1B2E"
+                                            border.width: 1; border.color: "#1A1B2E"
                                             clip: true
                                             Image {
                                                 anchors.fill: parent
@@ -688,7 +729,7 @@ Item {
                                             Text {
                                                 visible: !modelData.isImage && !modelData.isDir
                                                 anchors.centerIn: parent
-                                                text: String(modelData.ext || "FILE").slice(0, 4)
+                                                text: String(modelData.ext || cardsRoot.loc("FILE", "TỆP")).slice(0, 4)
                                                 font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E"
                                             }
                                         }
@@ -696,7 +737,7 @@ Item {
                                             width: parent.width; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
                                             text: modelData.name || ""
                                             font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
-                                            color: gTileMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneInk
+                                            color: (gTileMa.containsMouse && !cardsRoot.isM3) ? "#1A1B2E" : cardsRoot.cInk
                                         }
                                     }
                                     MouseArea {
@@ -723,30 +764,30 @@ Item {
                             delegate: Rectangle {
                                 required property var modelData
                                 width: ListView.view.width; height: 34; radius: 10
-                                color: lRowMa.containsMouse ? cardsRoot.themeHub.hoverTint : cardsRoot.themeHub.phoneCardBg
-                                border.width: 1.5; border.color: lRowMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
+                                color: lRowMa.containsMouse ? cardsRoot.cHover : cardsRoot.cCard
+                                border.width: 1; border.color: lRowMa.containsMouse ? cardsRoot.cAccentA : cardsRoot.cBorder
                                 Row {
                                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 8
                                     Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 34; height: 22; radius: 6
-                                        color: modelData.isDir ? "#FEF3C7" : cardsRoot.themeHub.accentB
+                                        color: modelData.isDir ? "#FEF3C7" : cardsRoot.cAccentB
                                         border.width: 1; border.color: "#1A1B2E"
-                                        Text { anchors.centerIn: parent; text: String(modelData.ext || "FILE").slice(0, 4); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: "#1A1B2E" }
+                                        Text { anchors.centerIn: parent; text: String(modelData.ext || cardsRoot.loc("FILE", "TỆP")).slice(0, 4); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: "#1A1B2E" }
                                     }
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - 150; elide: Text.ElideRight
                                         text: modelData.name || ""
                                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
-                                        color: lRowMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneInk
+                                        color: (lRowMa.containsMouse && !cardsRoot.isM3) ? "#1A1B2E" : cardsRoot.cInk
                                     }
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 96; horizontalAlignment: Text.AlignRight
                                         text: modelData.sizeText || ""
                                         font.family: "Consolas"; font.pixelSize: 10
-                                        color: lRowMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneMutedInk
+                                        color: (lRowMa.containsMouse && !cardsRoot.isM3) ? "#1A1B2E" : cardsRoot.cMuted
                                     }
                                 }
                                 MouseArea {
@@ -767,9 +808,9 @@ Item {
                     // Footer: Open Folder in Explorer
                     Rectangle {
                         width: parent.width; height: 28; radius: 10
-                        color: expBtnMa.containsMouse ? cardsRoot.themeHub.accentA : cardsRoot.themeHub.phoneCardBg
-                        border.width: 1.5; border.color: expBtnMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneBorder
-                        Text { anchors.centerIn: parent; text: "Open in Explorer"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: expBtnMa.containsMouse ? "#1A1B2E" : cardsRoot.themeHub.phoneInk }
+                        color: expBtnMa.containsMouse ? cardsRoot.cAccentA : cardsRoot.cCard
+                        border.width: 1; border.color: expBtnMa.containsMouse ? cardsRoot.cAccentA : cardsRoot.cBorder
+                        Text { anchors.centerIn: parent; text: cardsRoot.loc("Open in Explorer", "Mở trong Explorer"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: expBtnMa.containsMouse ? "#1A1B2E" : cardsRoot.cInk }
                         MouseArea {
                             id: expBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: {

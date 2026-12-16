@@ -95,7 +95,7 @@ bool openStoreHttpRequest(const QString& urlStr,
 
     const QUrl url(urlStr);
     if (!url.isValid() || url.host().isEmpty()) {
-        outError = QStringLiteral("Invalid theme store URL");
+        outError = QStringLiteral("URL Kho giao diện không hợp lệ");
         return false;
     }
 
@@ -115,7 +115,7 @@ bool openStoreHttpRequest(const QString& urlStr,
         WINHTTP_NO_PROXY_BYPASS,
         0);
     if (!out.hSession) {
-        outError = QStringLiteral("WinHttpOpen failed (%1)").arg(GetLastError());
+        outError = QStringLiteral("Lỗi khởi tạo HTTP (%1)").arg(GetLastError());
         return false;
     }
 
@@ -126,7 +126,7 @@ bool openStoreHttpRequest(const QString& urlStr,
     const std::wstring hostW = url.host().toStdWString();
     out.hConnect = WinHttpConnect(out.hSession, hostW.c_str(), port, 0);
     if (!out.hConnect) {
-        outError = QStringLiteral("Connection failed (%1)").arg(GetLastError());
+        outError = QStringLiteral("Kết nối thất bại (%1)").arg(GetLastError());
         return false;
     }
 
@@ -140,7 +140,7 @@ bool openStoreHttpRequest(const QString& urlStr,
         WINHTTP_DEFAULT_ACCEPT_TYPES,
         isHttps ? WINHTTP_FLAG_SECURE : 0);
     if (!out.hRequest) {
-        outError = QStringLiteral("Request init failed (%1)").arg(GetLastError());
+        outError = QStringLiteral("Khởi tạo yêu cầu thất bại (%1)").arg(GetLastError());
         return false;
     }
 
@@ -154,12 +154,12 @@ bool openStoreHttpRequest(const QString& urlStr,
 
     if (!WinHttpSendRequest(out.hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
-        outError = QStringLiteral("Network error (%1)").arg(GetLastError());
+        outError = QStringLiteral("Lỗi mạng (%1)").arg(GetLastError());
         return false;
     }
 
     if (!WinHttpReceiveResponse(out.hRequest, nullptr)) {
-        outError = QStringLiteral("No server response (%1)").arg(GetLastError());
+        outError = QStringLiteral("Máy chủ không phản hồi (%1)").arg(GetLastError());
         return false;
     }
 
@@ -208,7 +208,7 @@ bool storeHttpGetBytes(const QString& urlStr,
     DWORD avail = 0;
     while (WinHttpQueryDataAvailable(http.hRequest, &avail) && avail > 0) {
         if (cancelFlag.load()) {
-            outError = QStringLiteral("Cancelled");
+            outError = QStringLiteral("Đã hủy");
             return false;
         }
         const DWORD toRead = qMin<DWORD>(avail, 65536);
@@ -219,7 +219,7 @@ bool storeHttpGetBytes(const QString& urlStr,
         chunk.truncate(static_cast<int>(readBytes));
         outBytes.append(chunk);
         if (outBytes.size() > 8 * 1024 * 1024) {
-            outError = QStringLiteral("Catalog response too large");
+            outError = QStringLiteral("Dữ liệu danh mục quá lớn");
             return false;
         }
     }
@@ -241,7 +241,7 @@ bool storeHttpDownloadFile(const QString& urlStr,
 
     QFile outFile(destPath);
     if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        outError = QStringLiteral("Cannot write temporary preset zip");
+        outError = QStringLiteral("Không thể ghi tệp nén preset tạm thời");
         return false;
     }
 
@@ -259,14 +259,14 @@ bool storeHttpDownloadFile(const QString& urlStr,
         if (cancelFlag.load()) {
             outFile.close();
             QFile::remove(destPath);
-            outError = QStringLiteral("Cancelled");
+            outError = QStringLiteral("Đã hủy");
             return false;
         }
         const DWORD toRead = qMin<DWORD>(avail, 65536);
         QByteArray buf(static_cast<int>(toRead), Qt::Uninitialized);
         DWORD readBytes = 0;
         if (!WinHttpReadData(http.hRequest, buf.data(), toRead, &readBytes)) {
-            outError = QStringLiteral("Download stream interrupted (%1)").arg(GetLastError());
+            outError = QStringLiteral("Luồng tải xuống bị gián đoạn (%1)").arg(GetLastError());
             outFile.close();
             QFile::remove(destPath);
             return false;
@@ -276,14 +276,14 @@ bool storeHttpDownloadFile(const QString& urlStr,
 
         const qint64 written = outFile.write(buf.constData(), static_cast<qint64>(readBytes));
         if (written != static_cast<qint64>(readBytes)) {
-            outError = QStringLiteral("Disk write error while downloading preset");
+            outError = QStringLiteral("Lỗi ghi ổ đĩa khi đang tải preset");
             outFile.close();
             QFile::remove(destPath);
             return false;
         }
         downloaded += static_cast<qint64>(readBytes);
         if (downloaded > 128 * 1024 * 1024) {
-            outError = QStringLiteral("Preset archive exceeds 128 MB safety limit");
+            outError = QStringLiteral("Gói preset vượt quá giới hạn an toàn 128 MB");
             outFile.close();
             QFile::remove(destPath);
             return false;
@@ -347,10 +347,70 @@ bool extractZipSilentWin32(const QString& zipPath, const QString& stageDir, QStr
     if (runHiddenCmd(psCmd, psExit) && psExit == 0)
         return true;
 
-    outError = QStringLiteral("Failed to extract theme archive (tar=%1, ps=%2)").arg(exitCode).arg(psExit);
+    outError = QStringLiteral("Giải nén gói giao diện thất bại (tar=%1, ps=%2)").arg(exitCode).arg(psExit);
     return false;
 }
 #endif
+
+bool copyDirRecursive(const QString& srcDir, const QString& dstDir)
+{
+    QDir root(srcDir);
+    if (!root.exists())
+        return false;
+    QDir().mkpath(dstDir);
+    QDirIterator it(srcDir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString src = it.next();
+        const QString rel = root.relativeFilePath(src);
+        const QString dst = QDir(dstDir).absoluteFilePath(rel);
+        QDir().mkpath(QFileInfo(dst).absolutePath());
+        QFile::remove(dst);
+        if (!QFile::copy(src, dst))
+            return false;
+    }
+    return true;
+}
+
+// Atomically replaces destDir with stagedDir via a sibling backup folder so a
+// locked file or partial write never leaves destDir half-deleted/corrupted.
+bool replaceDirSafely(const QString& stagedDir, const QString& destDir)
+{
+    if (!QFileInfo::exists(QDir(stagedDir).absoluteFilePath(QStringLiteral("PresetShell.qml"))))
+        return false;
+
+    const QFileInfo destInfo(destDir);
+    const QString parentDir = destInfo.absolutePath();
+    QDir().mkpath(parentDir);
+
+    const QString bakDir = QDir(parentDir).absoluteFilePath(
+        QStringLiteral("_bak_") + destInfo.fileName());
+    QDir(bakDir).removeRecursively();
+
+    const bool hadDest = QFileInfo::exists(destDir);
+    if (hadDest) {
+        if (!QDir().rename(destDir, bakDir))
+            return false;
+    }
+
+    if (QDir().rename(stagedDir, destDir)) {
+        if (hadDest)
+            QDir(bakDir).removeRecursively();
+        return true;
+    }
+
+    // Fallback copy across directories, restoring backup on failure.
+    QDir(destDir).removeRecursively();
+    if (copyDirRecursive(stagedDir, destDir)) {
+        if (hadDest)
+            QDir(bakDir).removeRecursively();
+        return true;
+    }
+
+    QDir(destDir).removeRecursively();
+    if (hadDest)
+        QDir().rename(bakDir, destDir);
+    return false;
+}
 
 } // namespace
 
@@ -362,6 +422,7 @@ ThemeStoreService::ThemeStoreService(SettingsStore* settings, QObject* parent)
     const QString baseDir = genericData.isEmpty() ? QCoreApplication::applicationDirPath() : genericData;
     m_themesDir = QDir(baseDir).absoluteFilePath(QStringLiteral("SekaiDesk/themes"));
     QDir().mkpath(m_themesDir);
+    applyPendingUpdates();
     seedBundledPresets();
 
     m_registryUrl = m_settings
@@ -391,13 +452,13 @@ ThemeStoreService::ThemeStoreService(SettingsStore* settings, QObject* parent)
     m_activePreset = savedActive;
     rescanAndRebuild();
     m_statusMessage = (m_activePreset == QLatin1String("pjsk"))
-        ? QStringLiteral("Built-in PJSK active")
-        : QStringLiteral("Active preset: %1").arg(m_activePreset);
+        ? QStringLiteral("Đang dùng PJSK mặc định")
+        : QStringLiteral("Preset đang dùng: %1").arg(m_activePreset);
 
     // Background catalog check so a bundled preset can self-update to the
     // latest pack from the registry without the user opening the store.
     if (QFileInfo::exists(QDir(m_themesDir).absoluteFilePath(QStringLiteral("material-you/PresetShell.qml"))))
-        refreshCatalog();
+        startRefreshCatalog(true);
 }
 
 ThemeStoreService::~ThemeStoreService()
@@ -449,15 +510,15 @@ QVariantMap ThemeStoreService::scanLocalPreset(const QString& dirPath, const QSt
     QVariantMap out;
     out.insert(QStringLiteral("id"), folderId);
     out.insert(QStringLiteral("name"), folderId);
-    out.insert(QStringLiteral("author"), QStringLiteral("Community"));
+    out.insert(QStringLiteral("author"), QStringLiteral("Cộng đồng"));
     out.insert(QStringLiteral("version"), QStringLiteral("1.0.0"));
     out.insert(QStringLiteral("installedVersion"), QStringLiteral("1.0.0"));
-    out.insert(QStringLiteral("description"), QStringLiteral("Installed local preset pack."));
-    out.insert(QStringLiteral("tags"), QStringList{QStringLiteral("Local")});
+    out.insert(QStringLiteral("description"), QStringLiteral("Gói preset cài đặt cục bộ."));
+    out.insert(QStringLiteral("tags"), QStringList{QStringLiteral("Cục bộ")});
     out.insert(QStringLiteral("accent"), QStringLiteral("#04FEEE"));
     out.insert(QStringLiteral("previewColorA"), QStringLiteral("#04FEEE"));
     out.insert(QStringLiteral("previewColorB"), QStringLiteral("#1E293B"));
-    out.insert(QStringLiteral("license"), QStringLiteral("Custom"));
+    out.insert(QStringLiteral("license"), QStringLiteral("Tùy chỉnh"));
     out.insert(QStringLiteral("builtIn"), false);
     out.insert(QStringLiteral("installed"), true);
     out.insert(QStringLiteral("updateAvailable"), false);
@@ -505,6 +566,28 @@ QVariantMap ThemeStoreService::scanLocalPreset(const QString& dirPath, const QSt
     return out;
 }
 
+void ThemeStoreService::applyPendingUpdates()
+{
+    QDir root(m_themesDir);
+    const QFileInfoList dirs = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo& fi : dirs) {
+        const QString name = fi.fileName();
+        if (!name.startsWith(QLatin1String("_pending_")))
+            continue;
+        const QString id = sanitizePresetId(name.mid(9));
+        const QString pendingDir = fi.absoluteFilePath();
+        if (id.isEmpty() || id == QLatin1String("pjsk")
+            || !QFileInfo::exists(QDir(pendingDir).absoluteFilePath(QStringLiteral("PresetShell.qml")))) {
+            QDir(pendingDir).removeRecursively();
+            continue;
+        }
+        const QString destDir = QDir(m_themesDir).absoluteFilePath(id);
+        const bool ok = replaceDirSafely(pendingDir, destDir);
+        QDir(pendingDir).removeRecursively();
+        qInfo("ThemeStoreService: %s staged update for %s", ok ? "applied" : "FAILED applying", qPrintable(id));
+    }
+}
+
 void ThemeStoreService::seedBundledPresets()
 {
     // Presets shipped next to the executable (<exeDir>/themes/<id>) are
@@ -529,27 +612,20 @@ void ThemeStoreService::seedBundledPresets()
                                        .value(QStringLiteral("installedVersion")).toString();
         const QString destDir = QDir(m_themesDir).absoluteFilePath(id);
         const QString destEntry = QDir(destDir).absoluteFilePath(QStringLiteral("PresetShell.qml"));
-        QString installedVer;
         if (QFileInfo::exists(destEntry)) {
-            installedVer = scanLocalPreset(destDir, id)
-                               .value(QStringLiteral("installedVersion")).toString();
+            const QString installedVer = scanLocalPreset(destDir, id)
+                                             .value(QStringLiteral("installedVersion")).toString();
             if (!isVersionNewer(bundledVer, installedVer))
                 continue;
         }
 
-        bool ok = true;
-        QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const QString src = it.next();
-            const QString rel = QDir(fi.absoluteFilePath()).relativeFilePath(src);
-            const QString dst = QDir(destDir).absoluteFilePath(rel);
-            QDir().mkpath(QFileInfo(dst).absolutePath());
-            QFile::remove(dst);
-            if (!QFile::copy(src, dst)) {
-                ok = false;
-                break;
-            }
-        }
+        const QString seedDir = QDir(m_themesDir).absoluteFilePath(QStringLiteral("_seed_") + id);
+        QDir(seedDir).removeRecursively();
+        bool ok = copyDirRecursive(fi.absoluteFilePath(), seedDir);
+        if (ok)
+            ok = replaceDirSafely(seedDir, destDir);
+        QDir(seedDir).removeRecursively();
+
         qInfo("ThemeStoreService: %s bundled preset %s v%s -> %s",
               ok ? "seeded" : "FAILED seeding", qPrintable(id),
               qPrintable(bundledVer), qPrintable(destDir));
@@ -559,9 +635,9 @@ void ThemeStoreService::seedBundledPresets()
 void ThemeStoreService::maybeAutoUpdatePresets()
 {
     // Called on the GUI thread after a successful registry sync. Downloads
-    // the first installed preset that has a newer registry version using
-    // the normal install worker; new files take effect on next launch
-    // (the running QML is already loaded in memory).
+    // the first installed preset that has a newer registry version; updates to
+    // the active preset are staged to _pending_<id> and swapped on next launch
+    // so live QML/DirectWrite font handles are never disrupted mid-session.
     if (m_autoUpdateAttempted || m_workerBusy.load())
         return;
     m_autoUpdateAttempted = true;
@@ -571,7 +647,7 @@ void ThemeStoreService::maybeAutoUpdatePresets()
             && item.value(QStringLiteral("updateAvailable")).toBool()) {
             const QString id = item.value(QStringLiteral("id")).toString();
             qInfo("ThemeStoreService: auto-update available for %s, downloading", qPrintable(id));
-            installPreset(id);
+            startInstallPreset(id, true);
             break;
         }
     }
@@ -589,8 +665,8 @@ void ThemeStoreService::rescanAndRebuild()
     pjsk.insert(QStringLiteral("version"), QStringLiteral(SEKAIDESK_VERSION));
     pjsk.insert(QStringLiteral("installedVersion"), QStringLiteral(SEKAIDESK_VERSION));
     pjsk.insert(QStringLiteral("description"),
-                QStringLiteral("Built-in pop-comic desktop shell with animated TopBar, keycap Dock, 2.5D phone Quick Panel & stickers."));
-    pjsk.insert(QStringLiteral("tags"), QStringList{QStringLiteral("Built-in"), QStringLiteral("Pop-Comic"), QStringLiteral("Default")});
+                QStringLiteral("Giao diện desktop pop-comic tích hợp sẵn với thanh trên động, Dock phím bấm, Bảng điều khiển nhanh dạng điện thoại 2.5D & nhãn dán."));
+    pjsk.insert(QStringLiteral("tags"), QStringList{QStringLiteral("Tích hợp sẵn"), QStringLiteral("Pop-Comic"), QStringLiteral("Mặc định")});
     pjsk.insert(QStringLiteral("accent"), QStringLiteral("#04FEEE"));
     pjsk.insert(QStringLiteral("previewColorA"), QStringLiteral("#04FEEE"));
     pjsk.insert(QStringLiteral("previewColorB"), QStringLiteral("#FF5C9A"));
@@ -653,20 +729,27 @@ void ThemeStoreService::rescanAndRebuild()
 
 void ThemeStoreService::refreshCatalog()
 {
+    startRefreshCatalog(false);
+}
+
+void ThemeStoreService::startRefreshCatalog(bool silent)
+{
     if (m_workerBusy.load())
         return;
     joinWorkerIfFinished();
 
     m_workerBusy.store(true);
     m_refreshing = true;
-    m_errorMessage.clear();
-    m_statusMessage = QStringLiteral("Fetching theme catalog...");
+    if (!silent) {
+        m_errorMessage.clear();
+        m_statusMessage = QStringLiteral("Đang tải danh mục giao diện...");
+    }
     emit stateChanged();
 
 #ifdef Q_OS_WIN
     const QString url = m_registryUrl;
     QPointer<ThemeStoreService> guard(this);
-    m_worker = std::thread([this, guard, url]() {
+    m_worker = std::thread([this, guard, url, silent]() {
         QByteArray bytes;
         QString err;
         const bool ok = storeHttpGetBytes(url, bytes, err, m_destroyed);
@@ -706,22 +789,24 @@ void ThemeStoreService::refreshCatalog()
                     parsed.append(m);
                 }
             } else {
-                err = QStringLiteral("Invalid registry.json format");
+                err = QStringLiteral("Định dạng registry.json không hợp lệ");
             }
         }
 
-        QMetaObject::invokeMethod(qApp, [guard, parsed, err]() {
+        QMetaObject::invokeMethod(qApp, [guard, parsed, err, silent]() {
             if (!guard)
                 return;
             guard->m_workerBusy.store(false);
             guard->m_refreshing = false;
             if (!err.isEmpty()) {
-                guard->m_errorMessage = err;
-                guard->m_statusMessage = QStringLiteral("Offline / catalog unavailable (%1)").arg(err);
+                if (!silent) {
+                    guard->m_errorMessage = err;
+                    guard->m_statusMessage = QStringLiteral("Ngoại tuyến / không tải được danh mục (%1)").arg(err);
+                }
             } else {
                 guard->m_remoteCatalog = parsed;
                 guard->m_errorMessage.clear();
-                guard->m_statusMessage = QStringLiteral("Store synced · %1 downloadable preset(s)").arg(parsed.size());
+                guard->m_statusMessage = QStringLiteral("Đã đồng bộ kho · %1 preset có thể tải").arg(parsed.size());
                 guard->rescanAndRebuild();
                 guard->maybeAutoUpdatePresets();
             }
@@ -736,6 +821,11 @@ void ThemeStoreService::refreshCatalog()
 }
 
 void ThemeStoreService::installPreset(const QString& rawId)
+{
+    startInstallPreset(rawId, false);
+}
+
+void ThemeStoreService::startInstallPreset(const QString& rawId, bool silent)
 {
     const QString id = sanitizePresetId(rawId);
     if (id.isEmpty() || id == QLatin1String("pjsk"))
@@ -757,25 +847,32 @@ void ThemeStoreService::installPreset(const QString& rawId)
         }
     }
     if (downloadUrl.isEmpty()) {
-        m_errorMessage = QStringLiteral("No download URL available for '%1'").arg(presetName);
-        emit stateChanged();
+        if (!silent) {
+            m_errorMessage = QStringLiteral("Không có URL tải xuống cho '%1'").arg(presetName);
+            emit stateChanged();
+        }
         return;
     }
+
+    const bool stageForNextLaunch = (m_activePreset == id);
 
     m_workerBusy.store(true);
     m_busyPresetId = id;
     m_downloadProgress = 0.0;
-    m_errorMessage.clear();
-    m_statusMessage = QStringLiteral("Downloading %1...").arg(presetName);
+    if (!silent) {
+        m_errorMessage.clear();
+        m_statusMessage = QStringLiteral("Đang tải xuống %1...").arg(presetName);
+    }
     emit stateChanged();
     emit progressChanged();
 
 #ifdef Q_OS_WIN
     const QString themesDir = m_themesDir;
     QPointer<ThemeStoreService> guard(this);
-    m_worker = std::thread([this, guard, id, presetName, downloadUrl, themesDir]() {
+    m_worker = std::thread([this, guard, id, presetName, downloadUrl, themesDir, stageForNextLaunch, silent]() {
         const QString tmpZip = QDir(themesDir).absoluteFilePath(QStringLiteral("_tmp_") + id + QStringLiteral(".zip"));
         const QString stageDir = QDir(themesDir).absoluteFilePath(QStringLiteral("_stage_") + id);
+        const QString pendingDir = QDir(themesDir).absoluteFilePath(QStringLiteral("_pending_") + id);
         const QString destDir = QDir(themesDir).absoluteFilePath(id);
 
         QFile::remove(tmpZip);
@@ -797,11 +894,12 @@ void ThemeStoreService::installPreset(const QString& rawId)
         bool ok = storeHttpDownloadFile(downloadUrl, tmpZip, onProg, err, m_destroyed);
 
         if (ok && !m_destroyed.load()) {
-            QMetaObject::invokeMethod(qApp, [guard, presetName]() {
+            QMetaObject::invokeMethod(qApp, [guard, presetName, silent]() {
                 if (!guard)
                     return;
                 guard->m_downloadProgress = 0.96;
-                guard->m_statusMessage = QStringLiteral("Extracting %1...").arg(presetName);
+                if (!silent)
+                    guard->m_statusMessage = QStringLiteral("Đang giải nén %1...").arg(presetName);
                 emit guard->progressChanged();
                 emit guard->stateChanged();
             }, Qt::QueuedConnection);
@@ -809,6 +907,7 @@ void ThemeStoreService::installPreset(const QString& rawId)
             ok = extractZipSilentWin32(tmpZip, stageDir, err);
         }
 
+        bool stagedOnly = false;
         if (ok && !m_destroyed.load()) {
             // Locate PresetShell.qml (at root or inside single wrapper subdir)
             QString sourceRoot = stageDir;
@@ -823,37 +922,25 @@ void ThemeStoreService::installPreset(const QString& rawId)
                 }
                 if (found.isEmpty()) {
                     ok = false;
-                    err = QStringLiteral("Invalid preset pack: missing PresetShell.qml");
+                    err = QStringLiteral("Gói preset không hợp lệ: thiếu PresetShell.qml");
                 } else {
                     sourceRoot = found;
                 }
             }
 
             if (ok) {
-                QDir(destDir).removeRecursively();
-                QDir().mkpath(QDir(destDir).absolutePath());
-                if (!QDir().rename(sourceRoot, destDir)) {
-                    // Fallback copy if rename across subdirectories hits any lock
-                    QDir().mkpath(destDir);
-                    auto copyRecursive = [&](auto& self, const QString& src, const QString& dst) -> bool {
-                        QDir d(src);
-                        QDir().mkpath(dst);
-                        for (const QFileInfo& fi : d.entryInfoList(QDir::Files | QDir::NoDotAndDotDot)) {
-                            const QString dstFile = QDir(dst).absoluteFilePath(fi.fileName());
-                            QFile::remove(dstFile);
-                            if (!QFile::copy(fi.absoluteFilePath(), dstFile))
-                                return false;
-                        }
-                        for (const QFileInfo& sub : d.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-                            if (!self(self, sub.absoluteFilePath(), QDir(dst).absoluteFilePath(sub.fileName())))
-                                return false;
-                        }
-                        return true;
-                    };
-                    if (!copyRecursive(copyRecursive, sourceRoot, destDir)) {
+                if (stageForNextLaunch) {
+                    // Active theme fonts/QML may be locked on Windows; stage cleanly for next launch.
+                    QDir(pendingDir).removeRecursively();
+                    if (QDir().rename(sourceRoot, pendingDir) || copyDirRecursive(sourceRoot, pendingDir)) {
+                        stagedOnly = true;
+                    } else {
                         ok = false;
-                        err = QStringLiteral("Failed to move staged preset into themes folder");
+                        err = QStringLiteral("Không thể chuẩn bị bản cập nhật preset chờ áp dụng");
                     }
+                } else if (!replaceDirSafely(sourceRoot, destDir)) {
+                    ok = false;
+                    err = QStringLiteral("Không thể chuyển preset vào thư mục giao diện");
                 }
             }
         }
@@ -864,21 +951,26 @@ void ThemeStoreService::installPreset(const QString& rawId)
         if (m_destroyed.load())
             return;
 
-        QMetaObject::invokeMethod(qApp, [guard, id, presetName, ok, err]() {
+        QMetaObject::invokeMethod(qApp, [guard, id, presetName, ok, err, stagedOnly, silent]() {
             if (!guard)
                 return;
             guard->m_workerBusy.store(false);
             guard->m_busyPresetId.clear();
             guard->m_downloadProgress = ok ? 1.0 : 0.0;
             if (!ok) {
-                guard->m_errorMessage = err;
-                guard->m_statusMessage = QStringLiteral("Install failed: %1").arg(err);
+                if (!silent) {
+                    guard->m_errorMessage = err;
+                    guard->m_statusMessage = QStringLiteral("Cài đặt thất bại: %1").arg(err);
+                }
+            } else if (stagedOnly) {
+                if (!silent)
+                    guard->m_errorMessage.clear();
+                guard->m_statusMessage = QStringLiteral("Bản cập nhật %1 đã sẵn sàng — khởi động lại SekaiDesk để áp dụng.").arg(presetName);
+                emit guard->presetInstalled(id);
             } else {
                 guard->m_errorMessage.clear();
-                guard->m_statusMessage = QStringLiteral("%1 installed! Click Apply to switch.").arg(presetName);
+                guard->m_statusMessage = QStringLiteral("Đã cài %1! Nhấn Áp dụng để chuyển giao diện.").arg(presetName);
                 guard->rescanAndRebuild();
-                if (guard->m_activePreset == id)
-                    emit guard->activePresetChanged();
                 emit guard->presetInstalled(id);
             }
             emit guard->progressChanged();
@@ -901,7 +993,7 @@ bool ThemeStoreService::applyPreset(const QString& rawId)
     if (id != QLatin1String("pjsk")) {
         const QString entryQml = QDir(m_themesDir).absoluteFilePath(id + QStringLiteral("/PresetShell.qml"));
         if (!QFileInfo::exists(entryQml)) {
-            m_errorMessage = QStringLiteral("Preset '%1' is not installed or missing PresetShell.qml").arg(id);
+            m_errorMessage = QStringLiteral("Preset '%1' chưa được cài đặt hoặc thiếu PresetShell.qml").arg(id);
             emit stateChanged();
             return false;
         }
@@ -914,8 +1006,8 @@ bool ThemeStoreService::applyPreset(const QString& rawId)
 
     m_errorMessage.clear();
     m_statusMessage = (id == QLatin1String("pjsk"))
-        ? QStringLiteral("Switched to built-in PJSK preset")
-        : QStringLiteral("Applied preset: %1").arg(id);
+        ? QStringLiteral("Đã chuyển sang preset PJSK mặc định")
+        : QStringLiteral("Đã áp dụng preset: %1").arg(id);
 
     if (prev != m_activePreset)
         emit activePresetChanged();
@@ -938,13 +1030,13 @@ bool ThemeStoreService::removePreset(const QString& rawId)
     const QString dirPath = QDir(m_themesDir).absoluteFilePath(id);
     const bool removed = QDir(dirPath).removeRecursively();
     if (!removed) {
-        m_errorMessage = QStringLiteral("Could not remove folder %1").arg(dirPath);
+        m_errorMessage = QStringLiteral("Không thể xóa thư mục %1").arg(dirPath);
         emit stateChanged();
         return false;
     }
 
     m_errorMessage.clear();
-    m_statusMessage = QStringLiteral("Removed preset '%1'").arg(id);
+    m_statusMessage = QStringLiteral("Đã gỡ preset '%1'").arg(id);
     rescanAndRebuild();
     emit stateChanged();
     return true;
@@ -961,7 +1053,7 @@ void ThemeStoreService::reportPresetLoadError(const QString& rawId, const QStrin
     const QString id = sanitizePresetId(rawId);
     qWarning("ThemeStoreService: preset '%s' failed to load (%s); reverting to pjsk.",
              qPrintable(id), qPrintable(error));
-    m_errorMessage = QStringLiteral("Preset '%1' failed to load: %2. Reverted to PJSK.").arg(id, error);
+    m_errorMessage = QStringLiteral("Không thể tải preset '%1': %2. Đã hoàn nguyên về PJSK.").arg(id, error);
     m_statusMessage = m_errorMessage;
     m_activePreset = QStringLiteral("pjsk");
     if (m_settings)

@@ -95,8 +95,8 @@ public:
     Q_INVOKABLE void restartPc();
     Q_INVOKABLE void hibernatePc();
     Q_INVOKABLE void signOut();
-    Q_INVOKABLE QString pickImageFile(const QString& title = QStringLiteral("Select Image"));
-    Q_INVOKABLE QString pickExecutableFile(const QString& title = QStringLiteral("Select Game Executable"));
+    Q_INVOKABLE QString pickImageFile(const QString& title = QStringLiteral("Chọn hình ảnh"));
+    Q_INVOKABLE QString pickExecutableFile(const QString& title = QStringLiteral("Chọn tệp thực thi game"));
     void setPaused(bool paused);
     Q_INVOKABLE void setSuppressStockOsd(bool on);
     Q_INVOKABLE void hideStockOsdIfActive();
@@ -109,6 +109,8 @@ public:
     Q_INVOKABLE void setCustomDesktopMenuEnabled(bool on);
     Q_INVOKABLE void notifyAltTabClosed();
     Q_INVOKABLE void openNativeDesktopMenu(int logicalX = -1, int logicalY = -1);
+    Q_INVOKABLE int captureGlassRegion(int logicalX, int logicalY, int logicalW, int logicalH,
+                                         int cornerRadius = 20, bool darkMode = true);
     Q_INVOKABLE bool openGpuControlPanel();
     void setBeforeQuitCallback(std::function<void()> cb);
 
@@ -200,7 +202,7 @@ private:
     qint32 m_lastDesktopPhysX = 0;
     qint32 m_lastDesktopPhysY = 0;
     bool m_hasLastDesktopPhys = false;
-    bool m_customAltTabEnabled = true;
+    bool m_customAltTabEnabled = false;
     bool m_customDesktopMenuEnabled = true;
     bool m_gpuProbeDone = false;
     QString m_gpuVendor;

@@ -77,7 +77,7 @@ private:
     QString m_sumsUrl;
 
     QString m_status = QStringLiteral("idle");
-    QString m_statusText = QStringLiteral("Ready to check for updates");
+    QString m_statusText = QStringLiteral("Sẵn sàng kiểm tra cập nhật");
     QString m_errorMessage;
     bool m_updateAvailable = false;
     bool m_toastVisible = false;

@@ -6,9 +6,27 @@ Item {
     id: hub
     visible: false
 
+    // Bilingual UI language: English ("en", original default) or Vietnamese ("vi")
+    property string uiLanguage: ConfigStore.stringValue("ui.language", "en")
+    readonly property bool isVi: uiLanguage === "vi"
+
+    function setUiLanguage(lang) {
+        const norm = (String(lang || "").toLowerCase() === "vi") ? "vi" : "en"
+        if (uiLanguage === norm)
+            return
+        uiLanguage = norm
+        ConfigStore.set("ui.language", norm)
+    }
+
+    function tr(enText, viText) {
+        return isVi ? viText : enText
+    }
+
     // Reference primary screen dimensions passed from Shell.qml
     property int screenW: 1920
     property int screenH: 1080
+    // Dynamic Bar capacity limit for pinned System Tray icons (bound by the active Bar)
+    property int maxPinnedTraySlots: 8
 
     // Unified virtual desktop bounds spanning all connected monitors
     readonly property rect virtualRect: Quickshell.virtualGeometry
@@ -202,7 +220,7 @@ Item {
     function _defaultBarEdge(pid) { return pid === "material-you" ? "left" : "top" }
     function _defaultDockEdge(pid) { return pid === "material-you" ? "left" : "bottom" }
     function _defaultBarAutoHide(pid) { return false }
-    function _defaultDockAutoHide(pid) { return pid === "material-you" ? false : true }
+    function _defaultDockAutoHide(pid) { return true }
     function _readBarEdge() {
         const pid = _currentPresetId()
         const v = ConfigStore.stringValue(_layoutConfigKey("bar.edge"), _defaultBarEdge(pid))
@@ -324,7 +342,7 @@ Item {
     property bool barShowBattery: ConfigStore.boolValue("bar.showBattery", true)
     readonly property bool unifiedBarDock: barEdge === dockEdge
     readonly property int barStripThickness: unifiedBarDock
-        ? (barVertical ? Math.max(54, Math.round(dockTileSize * 0.84) + 12) : Math.max(50, Math.round(dockTileSize * 0.84) + 10))
+        ? (barVertical ? Math.max(48, Math.round(dockTileSize * 0.72) + 12) : Math.max(54, Math.round(dockTileSize * 0.88) + 12))
         : (barVertical ? 44 : (barStyle === "transparent" ? 36 : 30))
 
     // PresetMotion-style 3-beat choreography (slide out -> swap style/edge -> bounce in)
@@ -381,8 +399,11 @@ Item {
         const s = (v === "bottom" || v === "left" || v === "right") ? v : "top"
         if (s === _targetBarEdge && s === barEdge)
             return
+        const wasUnified = (barEdge === dockEdge)
         _targetBarEdge = s
         ConfigStore.set(_layoutConfigKey("bar.edge"), s)
+        if (wasUnified && s !== _targetDockEdge)
+            setDockAutoHide(true)
         scheduleBarTransition()
     }
     function setBarStyle(v) {
@@ -429,8 +450,11 @@ Item {
         const s = (v === "top" || v === "left" || v === "right") ? v : "bottom"
         if (s === _targetDockEdge && s === dockEdge)
             return
+        const wasUnified = (barEdge === dockEdge)
         _targetDockEdge = s
         ConfigStore.set(_layoutConfigKey("dock.edge"), s)
+        if (wasUnified && _targetBarEdge !== s)
+            setDockAutoHide(true)
         scheduleDockTransition()
     }
 
@@ -442,11 +466,12 @@ Item {
             setDockShowTrash(false)
             ConfigStore.set("dock.toolsMigratedV6", true)
         }
-        if (!ConfigStore.boolValue("dock.autoHideMigratedV8", false)) {
+        if (!ConfigStore.boolValue("dock.standaloneAutoHideMigratedV9", false)) {
             ConfigStore.set("dock.autoHide", true)
-            if (_currentPresetId() === "pjsk")
-                dockAutoHide = true
+            ConfigStore.set("preset.material-you.dock.autoHide", true)
+            dockAutoHide = true
             ConfigStore.set("dock.autoHideMigratedV8", true)
+            ConfigStore.set("dock.standaloneAutoHideMigratedV9", true)
         }
         SystemControl.setSuppressStockOsd(osdEnabled)
         taskbarHideMode = TaskbarManager.hideMode
@@ -455,7 +480,7 @@ Item {
     }
 
     function setDockStyle(v) {
-        const s = (v === "float" || v === "capsule" || v === "transparent") ? v : "capsule"
+        const s = (v === "float" || v === "capsule" || v === "transparent" || v === "blur") ? v : "capsule"
         if (s === _targetDockStyle && s === dockStyle)
             return
         _targetDockStyle = s
@@ -921,18 +946,18 @@ Item {
 
     function widgetMinYAt(cx, rawY) {
         const onPrimaryScreen = (cx >= 0 && cx < screenW && rawY >= 0 && rawY < screenH)
-        return (onPrimaryScreen && barEdge === "top" && !barAutoHide) ? 52 : (virtMinY + 8)
+        return (onPrimaryScreen && barEdge === "top" && !barAutoHide) ? (barStripThickness + 6) : (virtMinY + 8)
     }
 
     function clampWidgetX(nx, marginRight) {
-        const mr = (marginRight !== undefined) ? marginRight : 100
+        const mr = (marginRight !== undefined) ? marginRight : 80
         const minX = virtMinX + 8
         const maxX = Math.max(minX, virtMaxX - mr)
         return Math.max(minX, Math.min(maxX, Math.round(nx)))
     }
 
     function clampWidgetY(cx, ny, marginBottom) {
-        const mb = (marginBottom !== undefined) ? marginBottom : 80
+        const mb = (marginBottom !== undefined) ? marginBottom : 60
         const ry = Math.round(ny)
         const minY = widgetMinYAt(cx, ry)
         const maxY = Math.max(minY, virtMaxY - mb)
@@ -987,8 +1012,8 @@ Item {
     }
 
     function saveWidgetPos(key, nx, ny) {
-        const cx = clampWidgetX(nx, 100)
-        const cy = clampWidgetY(cx, ny, 80)
+        const cx = clampWidgetX(nx, 80)
+        const cy = clampWidgetY(cx, ny, 60)
         ConfigStore.set("widgets." + key + ".x", cx)
         ConfigStore.set("widgets." + key + ".y", cy)
         if (key === "clock") { wClockX = cx; wClockY = cy }
@@ -1282,5 +1307,23 @@ Item {
 
     function requestPresetSwitch(presetId) {
         presetSwitchRequested(presetId)
+    }
+
+    signal replayOnboardingRequested()
+
+    function requestReplayOnboarding() {
+        replayOnboardingRequested()
+    }
+
+    signal replayWhatsNewRequested()
+
+    function requestReplayWhatsNew() {
+        replayWhatsNewRequested()
+    }
+
+    signal m3PrefsChanged()
+
+    function notifyM3PrefsChanged() {
+        m3PrefsChanged()
     }
 }

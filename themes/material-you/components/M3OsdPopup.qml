@@ -54,7 +54,7 @@ PanelWindow {
             m3OsdWin.osdKind = "ram"
             m3OsdWin.osdMuted = false
             m3OsdWin.osdValue = freedMb > 0 ? Math.max(15, Math.min(100, Math.round(freedMb / 16))) : 100
-            m3OsdWin.osdCustomText = freedMb > 0 ? ("+" + freedMb + " MB") : "Trimmed"
+            m3OsdWin.osdCustomText = freedMb > 0 ? ("+" + freedMb + " MB") : ""
             m3OsdWin.osdVisible = true
             osdHideTimer.restart()
         }
@@ -92,7 +92,7 @@ PanelWindow {
             }
 
             Rectangle {
-                width: parent.width - (m3OsdWin.osdKind === "ram" ? 114 : 84)
+                width: parent.width - (m3OsdWin.osdKind === "ram" ? 118 : 104)
                 height: 10; radius: 5
                 anchors.verticalCenter: parent.verticalCenter
                 color: m3Root.colSurfaceVariant
@@ -106,9 +106,9 @@ PanelWindow {
             }
 
             Text {
-                width: m3OsdWin.osdKind === "ram" ? 60 : 30; horizontalAlignment: Text.AlignRight
+                width: m3OsdWin.osdKind === "ram" ? 64 : 50; horizontalAlignment: Text.AlignRight
                 anchors.verticalCenter: parent.verticalCenter
-                text: m3OsdWin.osdKind === "ram" ? m3OsdWin.osdCustomText : (m3OsdWin.osdMuted ? "Mute" : (m3OsdWin.osdValue + "%"))
+                text: m3OsdWin.osdKind === "ram" ? (m3OsdWin.osdCustomText !== "" ? m3OsdWin.osdCustomText : m3Root.tr("Trimmed", "Đã dọn")) : (m3OsdWin.osdMuted ? m3Root.tr("Mute", "Tắt tiếng") : (m3OsdWin.osdValue + "%"))
                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                 color: m3Root.colOnLayer0
             }

@@ -306,7 +306,7 @@ PanelWindow {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 242; elide: Text.ElideRight
-                        text: m3ColorWin.editScope === "global" ? "Color · All Theme" : ("Style · " + (m3Root.colorEditTitle || "Widget"))
+                        text: m3ColorWin.editScope === "global" ? m3Root.tr("Color · All Theme", "Màu sắc · Toàn giao diện") : (m3Root.tr("Style · ", "Kiểu dáng · ") + (m3Root.colorEditTitle || "Widget"))
                         font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold
                         color: m3Root.colOnLayer0
                     }
@@ -405,7 +405,7 @@ PanelWindow {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 m3ColorWin.pickingFile = true
-                                const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                                const url = SystemControl.pickImageFile(m3Root.tr("Choose Profile Avatar", "Chọn ảnh đại diện"))
                                 m3ColorWin.pickingFile = false
                                 if (url !== "")
                                     m3Root.setUserAvatar(url)
@@ -423,7 +423,7 @@ PanelWindow {
                             width: parent.width; height: 18
                             Text {
                                 anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                text: "Profile Name & Avatar"
+                                text: m3Root.tr("Profile Name & Avatar", "Tên hiển thị & Ảnh đại diện")
                                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                                 color: m3Root.colOnLayer0
                             }
@@ -433,7 +433,7 @@ PanelWindow {
                                     return ConfigStore.stringValue("widgets.profile.name", "") !== ""
                                 }
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                text: "Reset Name"
+                                text: m3Root.tr("Reset Name", "Đặt lại tên")
                                 font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
                                 color: m3Root.colPrimary
                                 MouseArea {
@@ -483,7 +483,7 @@ PanelWindow {
                                 border.width: 1; border.color: m3Root.colLayer0Border
                                 Text {
                                     anchors.centerIn: parent
-                                    text: m3Root.userAvatarUrl !== "" ? "Change Avatar" : "Choose Avatar Image"
+                                    text: m3Root.userAvatarUrl !== "" ? m3Root.tr("Change Avatar", "Đổi ảnh đại diện") : m3Root.tr("Choose Avatar Image", "Chọn ảnh đại diện")
                                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
                                     color: m3Root.colOnLayer0
                                 }
@@ -491,7 +491,7 @@ PanelWindow {
                                     id: pickModalAvMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         m3ColorWin.pickingFile = true
-                                        const url = SystemControl.pickImageFile("Choose Profile Avatar")
+                                        const url = SystemControl.pickImageFile(m3Root.tr("Choose Profile Avatar", "Chọn ảnh đại diện"))
                                         m3ColorWin.pickingFile = false
                                         if (url !== "")
                                             m3Root.setUserAvatar(url)
@@ -506,7 +506,7 @@ PanelWindow {
                                 border.width: 1; border.color: m3Root.colLayer0Border
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Clear"
+                                    text: m3Root.tr("Clear", "Xóa")
                                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
                                     color: m3Root.colOnLayer1
                                 }
@@ -534,7 +534,7 @@ PanelWindow {
                         color: m3ColorWin.editScope === "widget" ? m3Root.colPrimary : "transparent"
                         Text {
                             anchors.centerIn: parent
-                            text: "This Widget"
+                            text: m3Root.tr("This Widget", "Widget này")
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: m3ColorWin.editScope === "widget" ? m3Root.colOnPrimary : m3Root.colOnLayer1
                         }
@@ -551,7 +551,7 @@ PanelWindow {
                         color: m3ColorWin.editScope === "global" ? m3Root.colPrimary : "transparent"
                         Text {
                             anchors.centerIn: parent
-                            text: "All Theme (Global)"
+                            text: m3Root.tr("All Theme (Global)", "Toàn bộ giao diện")
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: m3ColorWin.editScope === "global" ? m3Root.colOnPrimary : m3Root.colOnLayer1
                         }
@@ -592,13 +592,13 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 1
                         Text {
-                            text: "Use Synced Color"
+                            text: m3Root.tr("Use Synced Color", "Dùng màu đồng bộ")
                             font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold
                             color: m3ColorWin.useSynced ? m3Root.colOnPrimaryContainer : m3Root.colOnLayer0
                         }
                         Text {
                             width: parent.width; elide: Text.ElideRight
-                            text: "Auto-sync with desktop wallpaper palette"
+                            text: m3Root.tr("Auto-sync with desktop wallpaper palette", "Tự động đồng bộ theo bảng màu hình nền")
                             font.family: "Segoe UI"; font.pixelSize: 10
                             color: m3ColorWin.useSynced ? m3Root.colOnPrimaryContainer : m3Root.colOnLayer1
                             opacity: 0.78
@@ -677,6 +677,7 @@ PanelWindow {
                 Repeater {
                     model: m3ColorWin.swatches
                     delegate: Rectangle {
+                        id: swatchRect
                         required property string modelData
                         readonly property bool isSel: !m3ColorWin.useSynced && m3ColorWin.curHex.toUpperCase() === modelData.toUpperCase()
                         width: 36; height: 32; radius: 12
@@ -703,11 +704,11 @@ PanelWindow {
                     width: parent.width; height: 28
                     Text {
                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        text: "Hue"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
+                        text: m3Root.tr("Hue", "Sắc độ"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
                         color: m3Root.colOnLayer1
                     }
                     Item {
-                        anchors.left: parent.left; anchors.leftMargin: 70
+                        anchors.left: parent.left; anchors.leftMargin: 78
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         height: 24
                         Rectangle {
@@ -749,11 +750,11 @@ PanelWindow {
                     width: parent.width; height: 28
                     Text {
                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        text: "Saturation"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
+                        text: m3Root.tr("Saturation", "Độ bão hòa"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
                         color: m3Root.colOnLayer1
                     }
                     Item {
-                        anchors.left: parent.left; anchors.leftMargin: 70
+                        anchors.left: parent.left; anchors.leftMargin: 78
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         height: 24
                         Rectangle {
@@ -790,11 +791,11 @@ PanelWindow {
                     width: parent.width; height: 28
                     Text {
                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        text: "Lightness"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
+                        text: m3Root.tr("Lightness", "Độ sáng"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
                         color: m3Root.colOnLayer1
                     }
                     Item {
-                        anchors.left: parent.left; anchors.leftMargin: 70
+                        anchors.left: parent.left; anchors.leftMargin: 78
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         height: 24
                         Rectangle {
@@ -850,7 +851,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Rotation"
+                                text: m3Root.tr("Rotation", "Xoay góc")
                                 font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
                                 color: m3Root.colOnLayer0
                             }
@@ -867,6 +868,7 @@ PanelWindow {
                             Repeater {
                                 model: [-90, -15, 0, 15, 90]
                                 delegate: Rectangle {
+                                    id: rotChipRect
                                     required property int modelData
                                     readonly property bool isCur: m3ColorWin.curRot === modelData
                                     height: 22; width: rotChipTxt.implicitWidth + 12; radius: 11
@@ -960,7 +962,7 @@ PanelWindow {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Lock Position"
+                            text: m3Root.tr("Lock Position", "Khóa vị trí")
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: m3ColorWin.curLocked ? m3Root.colOnPrimaryContainer : m3Root.colOnLayer0
                         }
@@ -987,7 +989,7 @@ PanelWindow {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Click-Through"
+                            text: m3Root.tr("Click-Through", "Xuyên chuột")
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: m3ColorWin.curClickThrough ? m3Root.colOnPrimaryContainer : m3Root.colOnLayer0
                         }
@@ -1008,11 +1010,11 @@ PanelWindow {
                 height: 36
                 Rectangle {
                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                    width: 146; height: 34; radius: 17
+                    width: 156; height: 34; radius: 17
                     color: resetSyncMa.containsMouse ? m3Root.colPrimaryContainer : m3Root.colLayer2
                     Text {
                         anchors.centerIn: parent
-                        text: "Reset to Synced"
+                        text: m3Root.tr("Reset to Synced", "Khôi phục đồng bộ")
                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                         color: m3Root.colOnLayer0
                     }
@@ -1028,7 +1030,7 @@ PanelWindow {
                     color: m3Root.colPrimary
                     Text {
                         anchors.centerIn: parent
-                        text: "Done"
+                        text: m3Root.tr("Done", "Xong")
                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
                         color: m3Root.colOnPrimary
                     }

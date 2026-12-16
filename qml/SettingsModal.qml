@@ -106,14 +106,14 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 1
                     Text {
-                        text: "SekaiDesk Control Hub"
+                        text: themeHub.tr("SekaiDesk Control Hub", "Trung tâm điều khiển SekaiDesk")
                         font.family: "Segoe UI"
                         font.pixelSize: 14
                         font.weight: Font.Bold
                         color: themeHub.darkInk
                     }
                     Text {
-                        text: "Active Unit: " + themeHub.bandName
+                        text: themeHub.tr("Active Unit: ", "Nhóm đang chọn: ") + themeHub.bandName
                         font.family: "Segoe UI"
                         font.pixelSize: 11
                         font.weight: Font.Medium
@@ -151,7 +151,7 @@ PanelWindow {
 
             // Unit Theme Picker
             Text {
-                text: "PROJECT SEKAI UNIT THEME"
+                text: themeHub.tr("PROJECT SEKAI UNIT THEME", "GIAO DIỆN NHÓM PROJECT SEKAI")
                 font.family: "Segoe UI"
                 font.pixelSize: 10
                 font.weight: Font.Bold
@@ -211,7 +211,7 @@ PanelWindow {
 
             // Shell Behavior Toggles
             Text {
-                text: "SHELL & DISPLAY"
+                text: themeHub.tr("SHELL & DISPLAY", "GIAO DIỆN & HIỂN THỊ")
                 font.family: "Segoe UI"
                 font.pixelSize: 10
                 font.weight: Font.Bold
@@ -231,7 +231,7 @@ PanelWindow {
                     border.color: themeHub.darkInk
                     Text {
                         anchors.centerIn: parent
-                        text: "Screen Corners: " + (themeHub.screenRoundEnabled ? "ON" : "OFF")
+                        text: themeHub.tr("Screen Corners: ", "Bo góc màn hình: ") + (themeHub.screenRoundEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"))
                         font.family: "Segoe UI"
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -253,7 +253,7 @@ PanelWindow {
                     border.color: themeHub.darkInk
                     Text {
                         anchors.centerIn: parent
-                        text: "Dock Dodge: " + (themeHub.dockAutoHide ? "ON" : "OFF")
+                        text: themeHub.tr("Dock Dodge: ", "Tự ẩn Dock: ") + (themeHub.dockAutoHide ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"))
                         font.family: "Segoe UI"
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -272,7 +272,7 @@ PanelWindow {
                 width: parent.width
                 spacing: 6
                 Rectangle {
-                    width: parent.width - 96
+                    width: parent.width - (themeHub.isVi ? 102 : 96)
                     height: 30
                     radius: 8
                     color: "#FFFFFF"
@@ -291,7 +291,7 @@ PanelWindow {
                     }
                 }
                 Rectangle {
-                    width: 90
+                    width: themeHub.isVi ? 96 : 90
                     height: 30
                     radius: 8
                     color: setCityMa.containsMouse ? themeHub.accentA : themeHub.accentB
@@ -299,7 +299,7 @@ PanelWindow {
                     border.color: themeHub.darkInk
                     Text {
                         anchors.centerIn: parent
-                        text: "Set City"
+                        text: themeHub.tr("Set City", "Đặt thành phố")
                         font.family: "Segoe UI"
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -322,16 +322,16 @@ PanelWindow {
                 width: parent.width
                 spacing: 6
                 Text {
-                    width: parent.width - 204
+                    width: parent.width - (themeHub.isVi ? 210 : 204)
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "DESKTOP WIDGETS (DESKTOP LAYER)"
+                    text: themeHub.tr("DESKTOP WIDGETS (DESKTOP LAYER)", "WIDGET MÀN HÌNH NỀN")
                     font.family: "Segoe UI"
                     font.pixelSize: 10
                     font.weight: Font.Bold
                     color: "#64748B"
                 }
                 Rectangle {
-                    width: 90
+                    width: themeHub.isVi ? 96 : 90
                     height: 22
                     radius: 7
                     color: themeHub.editMode ? themeHub.accentA : (editDskMa.containsMouse ? themeHub.hoverTint : themeHub.accentB)
@@ -339,7 +339,7 @@ PanelWindow {
                     border.color: themeHub.darkInk
                     Text {
                         anchors.centerIn: parent
-                        text: themeHub.editMode ? "Editing ✓" : "Edit Desktop"
+                        text: themeHub.editMode ? themeHub.tr("Editing ✓", "Đang sửa ✓") : themeHub.tr("Edit Desktop", "Sửa Widget")
                         font.family: "Segoe UI"
                         font.pixelSize: 10
                         font.weight: Font.Bold
@@ -366,7 +366,7 @@ PanelWindow {
                     border.color: themeHub.darkInk
                     Text {
                         anchors.centerIn: parent
-                        text: "Reset Positions"
+                        text: themeHub.tr("Reset Positions", "Đặt lại vị trí")
                         font.family: "Segoe UI"
                         font.pixelSize: 10
                         font.weight: Font.Bold
@@ -388,15 +388,16 @@ PanelWindow {
 
                 Repeater {
                     model: [
-                        { key: "clock", label: "Clock", active: themeHub.wClockVisible },
-                        { key: "weather", label: "Weather", active: themeHub.wWeatherVisible },
-                        { key: "profile", label: "Profile Card", active: themeHub.wProfileVisible },
-                        { key: "calendar", label: "Calendar", active: themeHub.wCalendarVisible },
-                        { key: "todo", label: "Todo List", active: themeHub.wTodoVisible },
-                        { key: "notes", label: "Sticky Note", active: themeHub.wNotesVisible },
-                        { key: "lyrics", label: "Live Lyrics", active: themeHub.wLyricsVisible }
+                        { key: "clock",    en: "Clock",        vi: "Đồng hồ",   active: themeHub.wClockVisible },
+                        { key: "weather",  en: "Weather",      vi: "Thời tiết", active: themeHub.wWeatherVisible },
+                        { key: "profile",  en: "Profile Card", vi: "Hồ sơ",     active: themeHub.wProfileVisible },
+                        { key: "calendar", en: "Calendar",     vi: "Lịch",      active: themeHub.wCalendarVisible },
+                        { key: "todo",     en: "Todo List",    vi: "Việc làm",  active: themeHub.wTodoVisible },
+                        { key: "notes",    en: "Sticky Note",  vi: "Ghi chú",   active: themeHub.wNotesVisible },
+                        { key: "lyrics",   en: "Live Lyrics",  vi: "Lời nhạc",  active: themeHub.wLyricsVisible }
                     ]
                     delegate: Rectangle {
+                        id: widgetToggleBtn
                         required property var modelData
                         width: Math.floor((mainCol.width - 18) / 4)
                         height: 30
@@ -406,7 +407,7 @@ PanelWindow {
                         border.color: themeHub.darkInk
                         Text {
                             anchors.centerIn: parent
-                            text: (modelData.active ? "● " : "○ ") + modelData.label
+                            text: (modelData.active ? "● " : "○ ") + themeHub.tr(modelData.en, modelData.vi)
                             font.family: "Segoe UI"
                             font.pixelSize: 11
                             font.weight: modelData.active ? Font.Bold : Font.Medium
@@ -442,7 +443,7 @@ PanelWindow {
                         spacing: 4
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Clock:"
+                            text: themeHub.tr("Clock:", "Đồng hồ:")
                             font.family: "Segoe UI"
                             font.pixelSize: 10
                             font.weight: Font.Bold
@@ -457,7 +458,11 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: themeHub.clockDesignNames[themeHub.clockStyle] + " ↻"
+                                text: {
+                                    const raw = themeHub.clockDesignNames[themeHub.clockStyle]
+                                    const vi = ({ KEYS: "PHÍM", TOWER: "THÁP", STICKER: "NHÃN DÁN", STACK: "XẾP CHỒNG" })[raw] || raw
+                                    return themeHub.tr(raw, vi) + " ↻"
+                                }
                                 font.family: "Consolas"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -507,7 +512,7 @@ PanelWindow {
                         spacing: 4
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Weather:"
+                            text: themeHub.tr("Weather:", "Thời tiết:")
                             font.family: "Segoe UI"
                             font.pixelSize: 10
                             font.weight: Font.Bold
@@ -522,7 +527,7 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: themeHub.weatherMinimal ? "MINIMAL" : "CLASSIC"
+                                text: themeHub.weatherMinimal ? themeHub.tr("MINIMAL", "TỐI GIẢN") : themeHub.tr("CLASSIC", "CỔ ĐIỂN")
                                 font.family: "Consolas"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -543,7 +548,7 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: themeHub.weatherView === "days" ? "3-DAY" : "HOURLY"
+                                text: themeHub.weatherView === "days" ? themeHub.tr("3-DAY", "3 NGÀY") : themeHub.tr("HOURLY", "THEO GIỜ")
                                 font.family: "Consolas"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -584,7 +589,9 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: themeHub.profileAvatarUrl !== "" ? "Avatar Set ✓" : "Pick Avatar Image"
+                                text: themeHub.profileAvatarUrl !== ""
+                                    ? themeHub.tr("Avatar Set ✓", "Đã đặt Avatar ✓")
+                                    : themeHub.tr("Pick Avatar Image", "Chọn ảnh đại diện")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -597,7 +604,7 @@ PanelWindow {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     settingsWin.pickingFile = true
-                                    const url = SystemControl.pickImageFile("Select Profile Avatar")
+                                    const url = SystemControl.pickImageFile(themeHub.tr("Select Profile Avatar", "Chọn ảnh đại diện"))
                                     settingsWin.pickingFile = false
                                     if (url !== "")
                                         themeHub.setProfileAvatar(url)
@@ -615,7 +622,7 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: "Reset"
+                                text: themeHub.tr("Reset", "Đặt lại")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -650,7 +657,9 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: themeHub.profileBannerUrl !== "" ? "Banner Set ✓" : "Pick Banner Image"
+                                text: themeHub.profileBannerUrl !== ""
+                                    ? themeHub.tr("Banner Set ✓", "Đã đặt Ảnh bìa ✓")
+                                    : themeHub.tr("Pick Banner Image", "Chọn ảnh bìa")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -663,7 +672,7 @@ PanelWindow {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     settingsWin.pickingFile = true
-                                    const url = SystemControl.pickImageFile("Select Profile Banner")
+                                    const url = SystemControl.pickImageFile(themeHub.tr("Select Profile Banner", "Chọn ảnh bìa hồ sơ"))
                                     settingsWin.pickingFile = false
                                     if (url !== "")
                                         themeHub.setProfileBanner(url)
@@ -681,7 +690,7 @@ PanelWindow {
                             border.color: themeHub.darkInk
                             Text {
                                 anchors.centerIn: parent
-                                text: "Reset"
+                                text: themeHub.tr("Reset", "Đặt lại")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
@@ -711,7 +720,7 @@ PanelWindow {
                     border.color: themeHub.darkInk
                     Text {
                         anchors.centerIn: parent
-                        text: "Alt+Space: Spotlight  •  Ctrl+Alt+V: Clipboard  •  Ctrl+Alt+A: QuickPanel"
+                        text: themeHub.tr("Alt+Space: Spotlight  •  Ctrl+Alt+V: Clipboard  •  Ctrl+Alt+A: QuickPanel", "Alt+Space: Tìm kiếm  •  Ctrl+Alt+V: Bảng nhớ tạm  •  Ctrl+Alt+A: Bảng nhanh")
                         font.family: "Consolas"
                         font.pixelSize: 10
                         font.weight: Font.Bold
@@ -731,7 +740,7 @@ PanelWindow {
                     border.color: "#DC2626"
                     Text {
                         anchors.centerIn: parent
-                        text: "Quit Shell"
+                        text: themeHub.tr("Quit Shell", "Thoát Shell")
                         font.family: "Segoe UI"
                         font.pixelSize: 11
                         font.weight: Font.Bold

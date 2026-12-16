@@ -75,7 +75,7 @@ QString friendlyNameFromExe(const QString& exePath)
         return QStringLiteral("Terminal");
     const QString base = QFileInfo(exePath).completeBaseName();
     if (base.isEmpty())
-        return QStringLiteral("App");
+        return QStringLiteral("Ứng dụng");
     QString out = base;
     out[0] = out[0].toUpper();
     return out;
@@ -212,7 +212,7 @@ static QString queryCpuSpec()
         L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
         L"ProcessorNameString");
     if (raw.isEmpty())
-        return QStringLiteral("Unknown CPU");
+        return QStringLiteral("CPU không xác định");
     raw.replace(QStringLiteral("(R)"), QString(), Qt::CaseInsensitive);
     raw.replace(QStringLiteral("(TM)"), QString(), Qt::CaseInsensitive);
     raw.replace(QStringLiteral(" CPU "), QStringLiteral(" "));
@@ -222,7 +222,7 @@ static QString queryCpuSpec()
     if (atPos > 0)
         raw = raw.left(atPos);
     raw = raw.simplified();
-    return raw.isEmpty() ? QStringLiteral("Unknown CPU") : raw;
+    return raw.isEmpty() ? QStringLiteral("CPU không xác định") : raw;
 }
 
 static QString queryRamSpec()
@@ -237,7 +237,7 @@ static QString queryRamSpec()
         else
             capStr = QStringLiteral("%1 MB").arg(static_cast<qint64>(std::llround(static_cast<double>(ms.ullTotalPhys) / (1024.0 * 1024.0))));
     } else {
-        capStr = QStringLiteral("Unknown RAM");
+        capStr = QStringLiteral("RAM không xác định");
     }
 
     QString ddrType;
@@ -332,7 +332,7 @@ static QString queryGpuSpec()
     }
 
     if (bestName.isEmpty())
-        return QStringLiteral("Unknown GPU");
+        return QStringLiteral("GPU không xác định");
 
     if (bestVram >= static_cast<SIZE_T>(512ULL * 1024ULL * 1024ULL)
         && !bestName.contains(QStringLiteral("GB"), Qt::CaseInsensitive)) {
@@ -405,13 +405,13 @@ WindowTracker::WindowTracker(QObject* parent)
     if (m_machineName.isEmpty())
         m_machineName = QStringLiteral("Windows");
     if (m_userName.isEmpty())
-        m_userName = QStringLiteral("User");
+        m_userName = QStringLiteral("Người dùng");
     if (m_cpuSpec.isEmpty())
-        m_cpuSpec = QStringLiteral("Unknown CPU");
+        m_cpuSpec = QStringLiteral("CPU không xác định");
     if (m_ramSpec.isEmpty())
-        m_ramSpec = QStringLiteral("Unknown RAM");
+        m_ramSpec = QStringLiteral("RAM không xác định");
     if (m_gpuSpec.isEmpty())
-        m_gpuSpec = QStringLiteral("Unknown GPU");
+        m_gpuSpec = QStringLiteral("GPU không xác định");
     if (m_osSpec.isEmpty())
         m_osSpec = QStringLiteral("Windows");
 
@@ -520,10 +520,6 @@ void WindowTracker::setPaused(bool paused)
             refresh();
             if (m_edgePollingNeeded)
                 pollEdgeAndOverlap();
-            qInfo("WindowTracker: wake overlap dock=%d top=%d left=%d right=%d occluded=%d",
-                  m_dockOverlap ? 1 : 0, m_topOverlap ? 1 : 0,
-                  m_leftOverlap ? 1 : 0, m_rightOverlap ? 1 : 0,
-                  m_desktopOccluded ? 1 : 0);
             const qint64 elapsed = t.elapsed();
             if (elapsed > 25)
                 qInfo("WindowTracker: wake refresh slow=%lld ms", elapsed);
@@ -651,11 +647,11 @@ void WindowTracker::refresh()
             QString nextApp = m_activeAppName;
             QString nextTitle = m_activeWindowTitle;
             if (clsName == QStringLiteral("Progman") || clsName == QStringLiteral("WorkerW")) {
-                nextApp = QStringLiteral("Desktop");
+                nextApp = QStringLiteral("Màn hình chính");
                 nextTitle.clear();
             } else if (clsName != QStringLiteral("Shell_TrayWnd") && clsName != QStringLiteral("Shell_SecondaryTrayWnd")) {
                 const QString exe = queryProcessExe(ctx.foreground);
-                nextApp = exe.isEmpty() ? QStringLiteral("Window") : friendlyNameFromExe(exe);
+                nextApp = exe.isEmpty() ? QStringLiteral("Cửa sổ") : friendlyNameFromExe(exe);
                 wchar_t tbuf[256] = {};
                 GetWindowTextW(ctx.foreground, tbuf, 256);
                 nextTitle = QString::fromWCharArray(tbuf).trimmed();
@@ -690,8 +686,8 @@ void WindowTracker::refresh()
             }
         }
     } else if (!ctx.foreground) {
-        if (m_activeAppName != QStringLiteral("Desktop") || !m_activeWindowTitle.isEmpty()) {
-            m_activeAppName = QStringLiteral("Desktop");
+        if (m_activeAppName != QStringLiteral("Màn hình chính") || !m_activeWindowTitle.isEmpty()) {
+            m_activeAppName = QStringLiteral("Màn hình chính");
             m_activeWindowTitle.clear();
             emit activeWindowChanged();
         }
@@ -1057,11 +1053,11 @@ void WindowTracker::startStatsThread()
             const quint64 hrs = (totalMins / 60ULL) % 24ULL;
             const quint64 mins = totalMins % 60ULL;
             if (days > 0)
-                snap.uptimeText = QStringLiteral("%1d %2h").arg(days).arg(hrs);
+                snap.uptimeText = QStringLiteral("%1n %2g").arg(days).arg(hrs);
             else if (hrs > 0)
-                snap.uptimeText = QStringLiteral("%1h %2m").arg(hrs).arg(mins);
+                snap.uptimeText = QStringLiteral("%1g %2p").arg(hrs).arg(mins);
             else
-                snap.uptimeText = QStringLiteral("%1m").arg(mins);
+                snap.uptimeText = QStringLiteral("%1 phút").arg(mins);
 
             const qint64 nowNetMs = QDateTime::currentMSecsSinceEpoch();
             if (prevNetMs == 0 || (nowNetMs - prevNetMs) >= 700) {
@@ -1113,17 +1109,17 @@ void WindowTracker::startStatsThread()
                     snap.batteryCharging = (sps.ACLineStatus == 1) || ((sps.BatteryFlag & 8) != 0);
                     if (snap.batteryCharging) {
                         snap.batteryTimeText = (snap.batteryPercent >= 99)
-                            ? QStringLiteral("Fully Charged")
-                            : QStringLiteral("Plugged in (Charging)");
+                            ? QStringLiteral("Đã sạc đầy")
+                            : QStringLiteral("Đang cắm sạc");
                     } else if (sps.BatteryLifeTime != 0xFFFFFFFF && sps.BatteryLifeTime > 0) {
                         const int bm = static_cast<int>(sps.BatteryLifeTime / 60);
                         const int bh = bm / 60;
                         const int brem = bm % 60;
                         snap.batteryTimeText = bh > 0
-                            ? QStringLiteral("%1h %2m remaining").arg(bh).arg(brem)
-                            : QStringLiteral("%1m remaining").arg(qMax(1, brem));
+                            ? QStringLiteral("Còn %1 giờ %2 phút").arg(bh).arg(brem)
+                            : QStringLiteral("Còn %1 phút").arg(qMax(1, brem));
                     } else {
-                        snap.batteryTimeText = QStringLiteral("On Battery");
+                        snap.batteryTimeText = QStringLiteral("Đang dùng pin");
                     }
                 }
             }
@@ -1139,8 +1135,8 @@ void WindowTracker::startStatsThread()
                     const QString mode = parts.value(1).trimmed().toLower();
                     snap.batteryCharging = (mode == QStringLiteral("charging") || mode == QStringLiteral("ac") || mode == QStringLiteral("1"));
                     snap.batteryTimeText = snap.batteryCharging
-                        ? QStringLiteral("Plugged in (Simulated)")
-                        : QStringLiteral("Simulated Battery");
+                        ? QStringLiteral("Đang cắm sạc (Giả lập)")
+                        : QStringLiteral("Pin giả lập");
                 }
             }
 
@@ -1361,31 +1357,21 @@ void WindowTracker::pollEdgeAndOverlap()
         return (c->dockOverlap && c->topOverlap && c->leftOverlap && c->rightOverlap) ? FALSE : TRUE;
     }, reinterpret_cast<LPARAM>(&ctx));
 
-    bool overlapChanged = false;
     if (ctx.dockOverlap != m_dockOverlap) {
         m_dockOverlap = ctx.dockOverlap;
         emit dockOverlapChanged();
-        overlapChanged = true;
     }
     if (ctx.topOverlap != m_topOverlap) {
         m_topOverlap = ctx.topOverlap;
         emit topOverlapChanged();
-        overlapChanged = true;
     }
     if (ctx.leftOverlap != m_leftOverlap) {
         m_leftOverlap = ctx.leftOverlap;
         emit leftOverlapChanged();
-        overlapChanged = true;
     }
     if (ctx.rightOverlap != m_rightOverlap) {
         m_rightOverlap = ctx.rightOverlap;
         emit rightOverlapChanged();
-        overlapChanged = true;
-    }
-    if (overlapChanged) {
-        qInfo("WindowTracker: overlap -> dock=%d top=%d left=%d right=%d",
-              m_dockOverlap ? 1 : 0, m_topOverlap ? 1 : 0,
-              m_leftOverlap ? 1 : 0, m_rightOverlap ? 1 : 0);
     }
 #endif
 }
@@ -1693,7 +1679,7 @@ QVariantList WindowTracker::altTabWindows(int maxCount)
             const int dash = title.lastIndexOf(QStringLiteral(" - "));
             appName = (dash >= 0) ? title.mid(dash + 3).trimmed() : title;
             if (appName.isEmpty())
-                appName = QStringLiteral("App");
+                appName = QStringLiteral("Ứng dụng");
         }
 
         AltTabEntry e;
@@ -1868,10 +1854,10 @@ QString WindowTracker::createDesktopFolder() const
     if (!d.exists())
         return {};
 
-    QString name = QStringLiteral("New folder");
+    QString name = QStringLiteral("Thư mục mới");
     int idx = 2;
     while (QFileInfo::exists(d.absoluteFilePath(name)) && idx < 999) {
-        name = QStringLiteral("New folder (%1)").arg(idx++);
+        name = QStringLiteral("Thư mục mới (%1)").arg(idx++);
     }
     const QString fullPath = d.absoluteFilePath(name);
     if (!d.mkdir(name))
@@ -1895,10 +1881,10 @@ QString WindowTracker::createDesktopTextFile() const
     if (!d.exists())
         return {};
 
-    QString name = QStringLiteral("New Text Document.txt");
+    QString name = QStringLiteral("Tài liệu văn bản mới.txt");
     int idx = 2;
     while (QFileInfo::exists(d.absoluteFilePath(name)) && idx < 999) {
-        name = QStringLiteral("New Text Document (%1).txt").arg(idx++);
+        name = QStringLiteral("Tài liệu văn bản mới (%1).txt").arg(idx++);
     }
     const QString fullPath = d.absoluteFilePath(name);
     QFile f(fullPath);
@@ -2032,9 +2018,9 @@ QVariantList WindowTracker::listFolderFiles(const QString& kindOrPath, int maxIt
         item.insert(QStringLiteral("path"), cleanPath);
         item.insert(QStringLiteral("fileUrl"), QUrl::fromLocalFile(cleanPath).toString());
         item.insert(QStringLiteral("isDir"), isDir);
-        item.insert(QStringLiteral("ext"), isDir ? QStringLiteral("DIR") : (ext.isEmpty() ? QStringLiteral("FILE") : ext.toUpper()));
+        item.insert(QStringLiteral("ext"), isDir ? QStringLiteral("DIR") : (ext.isEmpty() ? QStringLiteral("TỆP") : ext.toUpper()));
         item.insert(QStringLiteral("isImage"), isImg);
-        item.insert(QStringLiteral("sizeText"), isDir ? QStringLiteral("Folder") : formatSize(fi.size()));
+        item.insert(QStringLiteral("sizeText"), isDir ? QStringLiteral("Thư mục") : formatSize(fi.size()));
         item.insert(QStringLiteral("modifiedText"), fi.lastModified().toString(QStringLiteral("MM/dd HH:mm")));
         out.append(item);
     }

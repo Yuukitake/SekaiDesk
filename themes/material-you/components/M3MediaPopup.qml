@@ -161,12 +161,12 @@ PanelWindow {
                     spacing: 3
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: (MediaService.hasSession && MediaService.title !== "") ? MediaService.title : "No Media Playing"
+                        text: (MediaService.hasSession && MediaService.title !== "") ? MediaService.title : m3Root.tr("No Media Playing", "Không có phương tiện đang phát")
                         font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: m3Root.colOnLayer0
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: (MediaService.artist !== "") ? MediaService.artist : (MediaService.sourceApp || "Idle")
+                        text: (MediaService.artist !== "") ? MediaService.artist : (MediaService.sourceApp || m3Root.tr("Idle", "Chờ phát"))
                         font.family: "Segoe UI"; font.pixelSize: 12; color: m3Root.colOnLayer1
                     }
 
@@ -229,10 +229,11 @@ PanelWindow {
                 Repeater {
                     model: MediaService.players || []
                     delegate: Rectangle {
+                        id: mpPlayerChip
                         required property var modelData
                         height: 22; width: Math.min(110, mpPlTxt.implicitWidth + 16); radius: 11
                         color: modelData.active ? m3Root.colPrimaryContainer : m3Root.colLayer2
-                        Text { id: mpPlTxt; anchors.centerIn: parent; width: Math.min(94, implicitWidth); elide: Text.ElideRight; text: modelData.name || modelData.appId || "Player"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.DemiBold; color: modelData.active ? m3Root.colPrimary : m3Root.colOnLayer1 }
+                        Text { id: mpPlTxt; anchors.centerIn: parent; width: Math.min(94, implicitWidth); elide: Text.ElideRight; text: modelData.name || modelData.appId || m3Root.tr("Player", "Trình phát"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.DemiBold; color: modelData.active ? m3Root.colPrimary : m3Root.colOnLayer1 }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.callLater(() => MediaService.selectSession(modelData.appId || "")) }
                     }
                 }

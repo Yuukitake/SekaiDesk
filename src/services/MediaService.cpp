@@ -179,7 +179,7 @@ void MediaService::startWorker()
         "  return $tsk.Result\n"
         "}\n"
         "function AppLabel($raw) {\n"
-        "  if ([string]::IsNullOrEmpty($raw)) { return 'Media' }\n"
+        "  if ([string]::IsNullOrEmpty($raw)) { return 'Trình phát' }\n"
         "  $low = $raw.ToLower()\n"
         "  if ($low -match 'firefox' -or $low -match '308046b0af4a39cb') { return 'Firefox' }\n"
         "  if ($low -match 'chrome') { return 'Chrome' }\n"

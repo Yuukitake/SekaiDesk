@@ -47,6 +47,7 @@ signals:
     void masterChanged();
     void micChanged();
     void sessionsChanged();
+    void sessionVolumeUpdated(const QString& sessionId, int volume, bool muted);
     void outputDevicesChanged();
     void volumeOsdRequested(int volume, bool muted);
     void osdRequested(const QString& kind, int value, bool muted);

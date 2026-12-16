@@ -22,8 +22,8 @@ Item {
     property double openedAt: 0
 
     readonly property int shadow: 5
-    readonly property int cardW: 262
-    readonly property int subW: 192
+    readonly property int cardW: 248
+    readonly property int subW: 176
     readonly property bool darkBg: !!(themeHub && themeHub.phoneDarkMode)
     readonly property color inkCol: (themeHub && themeHub.darkInk) ? themeHub.darkInk : "#1A1B2E"
     readonly property color accentACol: (themeHub && themeHub.accentA) ? themeHub.accentA : "#33AAEE"
@@ -42,6 +42,10 @@ Item {
     readonly property int maxY: (themeHub && themeHub.virtMaxY !== undefined) ? themeHub.virtMaxY : 1080
 
     function iconUrl(baseName, rowActive) {
+        if (baseName === "ctx:eye")
+            return "qrc:/qml/icons/ctx-pjsk/" + (deskMenuRoot.iconsVis ? "eye-on.png" : "eye-off.png")
+        if (baseName.indexOf("ctx:") === 0)
+            return "qrc:/qml/icons/ctx-pjsk/" + baseName.slice(4) + ".png"
         return "qrc:/qml/icons/" + baseName + ((darkBg && !rowActive) ? "-light.svg" : "-dark.svg")
     }
 
@@ -101,27 +105,34 @@ Item {
         }
     }
 
+    function tx(enTxt, viTxt) {
+        return (themeHub && typeof themeHub.tr === "function") ? themeHub.tr(enTxt, viTxt) : enTxt
+    }
+
     readonly property var newSubItems: [
-        { id: "newFolder", icon: "folder-2",      label: "Folder",        tint: "#FBBF24", sep: false },
-        { id: "newLink",   icon: "copy",          label: "Shortcut",      tint: "#38BDF8", sep: true  },
-        { id: "newText",   icon: "document-text", label: "Text Document", tint: "#A78BFA", sep: false }
+        { id: "newFolder", icon: "ctx:new-folder", label: tx("Folder",        "Thư mục"),          tint: "#FBBF24", sep: false },
+        { id: "newLink",   icon: "copy",           label: tx("Shortcut",      "Lối tắt"),          tint: "#38BDF8", sep: true  },
+        { id: "newText",   icon: "document-text",  label: tx("Text Document", "Tài liệu văn bản"), tint: "#A78BFA", sep: false }
     ]
 
     readonly property var menuItems: {
         const items = [
-            { id: "showIcons",   icon: "checklist", label: "Show Desktop Icons", sub: deskMenuRoot.iconsVis ? "ON" : "OFF", tint: "#34D399", pillKind: deskMenuRoot.iconsVis ? "on" : "off", sep: false },
-            { id: "refresh",     icon: "restart",   label: "Refresh Desktop",    sub: "F5",   tint: "#38BDF8", pillKind: "key", sep: false },
-            { id: "reduceMem",   icon: "rocket",    label: "Reduce Memory",      sub: "Deep", tint: "#F472B6", pillKind: "accentB", sep: true  },
-            { id: "terminal",    icon: "command",   label: "Open Terminal",      sub: "",     tint: "#A78BFA", pillKind: "", sep: false },
-            { id: "newMenu",     icon: "folder-2",  label: "New",                sub: "▸",    tint: "#FBBF24", pillKind: "arrow", sep: true  },
-            { id: "editWidgets", icon: "pen",       label: (themeHub && themeHub.editMode) ? "Done Editing Widgets" : "Edit Desktop Widgets", sub: "", tint: String(deskMenuRoot.accentACol), pillKind: "", sep: false },
-            { id: "wallpaper",   icon: "gallery",   label: "Change Wallpaper",   sub: "",     tint: String(deskMenuRoot.accentBCol), pillKind: "", sep: false },
-            { id: "display",     icon: "monitor",   label: "Display Settings",   sub: "",     tint: "#60A5FA", pillKind: "", sep: (SystemControl.gpuControlPanelLabel === "") }
+            { id: "showIcons",   icon: "ctx:eye",              label: tx("Desktop icons",    "Hiện biểu tượng nền"), sub: deskMenuRoot.iconsVis ? tx("ON", "BẬT") : tx("OFF", "TẮT"), tint: "#34D399", pillKind: deskMenuRoot.iconsVis ? "on" : "off", sep: false },
+            { id: "refresh",     icon: "ctx:refresh",          label: tx("Refresh",          "Làm mới màn hình"),    sub: "F5",   tint: "#38BDF8", pillKind: "key", sep: false },
+            { id: "reduceMem",   icon: "ctx:clean-ram",        label: tx("Clean RAM",        "Dọn RAM"),             sub: tx("Deep", "Sâu"), tint: "#86EFAC", pillKind: "accentB", sep: true  },
+            { id: "terminal",    icon: "ctx:terminal",         label: tx("Open Terminal",    "Mở Terminal"),         sub: "",     tint: "#A78BFA", pillKind: "", sep: false },
+            { id: "newMenu",     icon: "ctx:new-folder",       label: tx("New",              "Tạo mới"),             sub: "▸",    tint: "#FBBF24", pillKind: "arrow", sep: true  },
+            { id: "editWidgets", icon: "ctx:edit-widget",      label: (themeHub && themeHub.editMode) ? tx("Done Editing", "Xong chỉnh Widget") : tx("Edit Widgets", "Chỉnh sửa Widget"), sub: "", tint: String(deskMenuRoot.accentACol), pillKind: "", sep: false },
+            { id: "wallpaper",   icon: "ctx:wallpaper",        label: tx("Change Wallpaper", "Đổi hình nền"),        sub: "",     tint: String(deskMenuRoot.accentBCol), pillKind: "", sep: false },
+            { id: "display",     icon: "ctx:display-settings", label: tx("Display Settings", "Cài đặt hiển thị"),    sub: "",     tint: "#60A5FA", pillKind: "", sep: (SystemControl.gpuControlPanelLabel === "") }
         ]
         const gpuLbl = SystemControl.gpuControlPanelLabel || ""
-        if (gpuLbl !== "")
-            items.push({ id: "gpuPanel", icon: "settings", label: gpuLbl, sub: "", tint: "#2DD4BF", pillKind: "", sep: true })
-        items.push({ id: "winMenu", icon: "global", label: "Show more options", sub: "Shift+RMB", tint: "#94A3B8", pillKind: "key", sep: false })
+        if (gpuLbl !== "") {
+            const gl = gpuLbl.toLowerCase()
+            const gpuIc = gl.indexOf("amd") >= 0 ? "ctx:gpu-amd" : (gl.indexOf("intel") >= 0 ? "ctx:gpu-intel" : "ctx:gpu-nvidia")
+            items.push({ id: "gpuPanel", icon: gpuIc, label: gpuLbl, sub: "", tint: "#2DD4BF", pillKind: "", sep: true })
+        }
+        items.push({ id: "winMenu", icon: "ctx:more-options", label: tx("More options", "Tùy chọn khác"), sub: "Shift+RMB", tint: "#BAE6FD", pillKind: "shiftKey", sep: false })
         return items
     }
 
@@ -234,52 +245,112 @@ Item {
             x: 0
             y: 0
             width: deskMenuRoot.cardW
-            height: menuCol.implicitHeight + 22
+            height: menuCol.implicitHeight + menuBanner.height + 18
             radius: 17
             color: deskMenuRoot.cardBgCol
             border.width: 2.5
-            border.color: deskMenuRoot.inkCol
+            border.color: deskMenuRoot.darkBg ? "#475569" : deskMenuRoot.inkCol
             clip: true
 
-            // Subtle SekaiPop halftone background
-            Canvas {
-                anchors.fill: parent
-                anchors.margins: 3
-                onPaint: {
-                    const ctx = getContext("2d")
-                    ctx.clearRect(0, 0, width, height)
-                    ctx.fillStyle = deskMenuRoot.darkBg ? "#FFFFFF" : String(deskMenuRoot.inkCol)
-                    ctx.globalAlpha = deskMenuRoot.darkBg ? 0.045 : 0.04
-                    const step = 11
-                    for (let y = 6; y < height; y += step) {
-                        for (let x = 6; x < width; x += step) {
-                            ctx.beginPath()
-                            ctx.arc(x, y, 1.2, 0, Math.PI * 2)
-                            ctx.fill()
+            // Pastel halftone top header banner ("DESKTOP MENU" + ✦ ◇), inset inside border so corners never overflow
+            Rectangle {
+                id: menuBanner
+                x: 2.5
+                y: 2.5
+                width: parent.width - 5
+                height: 28
+                radius: 14.5
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: deskMenuRoot.darkBg ? "#22463E" : "#C4F5D3" }
+                    GradientStop { position: 1.0; color: deskMenuRoot.darkBg ? "#1E3A54" : "#A2EBE1" }
+                }
+
+                // Flatten only the bottom half of menuBanner so top stays rounded and bottom meets hairline cleanly
+                Rectangle {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                    height: 14
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: deskMenuRoot.darkBg ? "#22463E" : "#C4F5D3" }
+                        GradientStop { position: 1.0; color: deskMenuRoot.darkBg ? "#1E3A54" : "#A2EBE1" }
+                    }
+                }
+
+                Canvas {
+                    anchors { fill: parent; leftMargin: 8; rightMargin: 8; topMargin: 4; bottomMargin: 3 }
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        ctx.fillStyle = deskMenuRoot.darkBg ? "#FFFFFF" : String(deskMenuRoot.inkCol)
+                        ctx.globalAlpha = 0.09
+                        const step = 6
+                        for (let y = 3; y < height; y += step) {
+                            for (let x = ((y / step) % 2 === 0 ? 3 : 6); x < width; x += step) {
+                                ctx.beginPath()
+                                ctx.arc(x, y, 1.0, 0, Math.PI * 2)
+                                ctx.fill()
+                            }
                         }
                     }
                 }
-            }
 
-            // Slim SekaiPop top gradient accent strip (no awkward header banner)
-            Rectangle {
-                id: menuAccentBar
-                x: 10
-                y: 7
-                width: parent.width - 20
-                height: 4
-                radius: 2
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: deskMenuRoot.accentACol }
-                    GradientStop { position: 1.0; color: deskMenuRoot.accentBCol }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: bannerTagLbl.implicitWidth + 14
+                    height: 17
+                    radius: 8
+                    color: deskMenuRoot.inkCol
+                    Text {
+                        id: bannerTagLbl
+                        anchors.centerIn: parent
+                        text: "DESKTOP MENU"
+                        font.family: "Segoe UI"
+                        font.pixelSize: 9
+                        font.weight: Font.Black
+                        font.letterSpacing: 0.4
+                        color: "#FFFFFF"
+                    }
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "✦"
+                        font.pixelSize: 11
+                        color: deskMenuRoot.darkBg ? "#E2E8F0" : deskMenuRoot.inkCol
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 7
+                        height: 7
+                        rotation: 45
+                        radius: 1
+                        color: "transparent"
+                        border.width: 1.5
+                        border.color: deskMenuRoot.darkBg ? "#E2E8F0" : deskMenuRoot.inkCol
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1.5
+                    color: deskMenuRoot.darkBg ? "#475569" : deskMenuRoot.inkCol
                 }
             }
 
             Column {
                 id: menuCol
                 x: 8
-                y: menuAccentBar.y + menuAccentBar.height + 5
+                y: menuBanner.y + menuBanner.height + 6
                 width: deskMenuRoot.cardW - 16
                 spacing: 3
 
@@ -303,46 +374,33 @@ Item {
                         Rectangle {
                             id: menuRowRect
                             readonly property bool rowActive: itemMa.containsMouse || (modelData.id === "newMenu" && deskMenuRoot.newSubOpen)
-                            readonly property color rowTint: modelData.tint || String(deskMenuRoot.accentACol)
                             width: parent.width
                             height: 31
                             radius: 9
-                            color: rowActive ? deskMenuRoot.hoverBgCol : "transparent"
+                            color: rowActive ? (deskMenuRoot.darkBg ? "#225444" : "#8FF0B8") : "transparent"
                             border.width: rowActive ? 2 : 0
                             border.color: deskMenuRoot.inkCol
 
                             Row {
                                 anchors.fill: parent
-                                anchors.leftMargin: 6
-                                anchors.rightMargin: 7
-                                spacing: 8
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 9
 
-                                // Pastel SekaiPop Icon Chip
-                                Rectangle {
+                                Image {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 21; height: 21; radius: 6
-                                    color: menuRowRect.rowActive
-                                        ? menuRowRect.rowTint
-                                        : Qt.rgba(menuRowRect.rowTint.r, menuRowRect.rowTint.g, menuRowRect.rowTint.b, deskMenuRoot.darkBg ? 0.24 : 0.20)
-                                    border.width: menuRowRect.rowActive ? 1.5 : 1
-                                    border.color: menuRowRect.rowActive
-                                        ? deskMenuRoot.inkCol
-                                        : Qt.rgba(menuRowRect.rowTint.r, menuRowRect.rowTint.g, menuRowRect.rowTint.b, 0.55)
-
-                                    Image {
-                                        anchors.centerIn: parent
-                                        width: 12
-                                        height: 12
-                                        sourceSize.width: 22
-                                        sourceSize.height: 22
-                                        smooth: true
-                                        source: deskMenuRoot.iconUrl(modelData.icon, menuRowRect.rowActive)
-                                    }
+                                    width: 20
+                                    height: 20
+                                    sourceSize.width: 48
+                                    sourceSize.height: 48
+                                    smooth: true
+                                    mipmap: true
+                                    source: deskMenuRoot.iconUrl(modelData.icon, menuRowRect.rowActive)
                                 }
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.max(60, parent.width - 30 - (subBadge.visible ? subBadge.width + 6 : 0))
+                                    width: Math.max(60, parent.width - 30 - (subBadge.visible ? subBadge.width + 8 : (subArrowIcon.visible ? 18 : 0)))
                                     elide: Text.ElideRight
                                     text: modelData.label
                                     font.family: "Segoe UI"
@@ -353,32 +411,47 @@ Item {
                                         : (deskMenuRoot.darkBg ? "#F1F5F9" : deskMenuRoot.inkCol)
                                 }
 
+                                // Clean arrow chevron for submenu row
+                                Image {
+                                    id: subArrowIcon
+                                    visible: modelData.pillKind === "arrow"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 12
+                                    height: 12
+                                    sourceSize.width: 24
+                                    sourceSize.height: 24
+                                    smooth: true
+                                    source: "qrc:/qml/icons/ctx-pjsk/chevron-right.png"
+                                }
+
                                 // Styled Keycap / Status Pill
                                 Rectangle {
                                     id: subBadge
-                                    visible: modelData.sub !== ""
+                                    visible: modelData.sub !== "" && modelData.pillKind !== "arrow"
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: subLbl.implicitWidth + 10
-                                    height: 18
-                                    radius: 6
+                                    width: subLbl.implicitWidth + 12
+                                    height: 19
+                                    radius: (modelData.pillKind === "key" || modelData.pillKind === "shiftKey") ? 6 : 9
                                     color: {
-                                        if (modelData.pillKind === "on") return "#7AE0B8"
-                                        if (modelData.pillKind === "off") return "#FFE4EA"
-                                        if (modelData.pillKind === "accentB") return deskMenuRoot.accentBCol
-                                        if (modelData.pillKind === "arrow") return Qt.rgba(menuRowRect.rowTint.r, menuRowRect.rowTint.g, menuRowRect.rowTint.b, 0.28)
+                                        if (modelData.pillKind === "on") return "#86EFAC"
+                                        if (modelData.pillKind === "off") return "#FFE0CC"
+                                        if (modelData.pillKind === "accentB") return deskMenuRoot.darkBg ? "#34D399" : deskMenuRoot.inkCol
+                                        if (modelData.pillKind === "shiftKey") return "#BAE6FD"
                                         return deskMenuRoot.darkBg ? "#252B44" : "#FFFFFF"
                                     }
                                     border.width: 1.5
-                                    border.color: deskMenuRoot.inkCol
+                                    border.color: (deskMenuRoot.darkBg && modelData.pillKind === "key") ? "#64748B" : deskMenuRoot.inkCol
 
                                     Text {
                                         id: subLbl
                                         anchors.centerIn: parent
                                         text: modelData.sub
-                                        font.family: "Consolas"
-                                        font.pixelSize: modelData.id === "newMenu" ? 10 : 9
-                                        font.weight: Font.Bold
-                                        color: (modelData.pillKind === "key" && deskMenuRoot.darkBg) ? "#F1F5F9" : deskMenuRoot.inkCol
+                                        font.family: (modelData.pillKind === "key" || modelData.pillKind === "shiftKey") ? "Consolas" : "Segoe UI"
+                                        font.pixelSize: 9
+                                        font.weight: Font.Black
+                                        color: modelData.pillKind === "accentB"
+                                            ? (deskMenuRoot.darkBg ? deskMenuRoot.inkCol : "#FFFFFF")
+                                            : ((modelData.pillKind === "key" && deskMenuRoot.darkBg) ? "#F1F5F9" : deskMenuRoot.inkCol)
                                     }
                                 }
                             }
@@ -417,27 +490,22 @@ Item {
                                 anchors.right: sepDiamond.left
                                 anchors.rightMargin: 6
                                 anchors.verticalCenter: parent.verticalCenter
-                                height: 1.5
-                                radius: 1
-                                color: deskMenuRoot.accentACol
-                                opacity: 0.45
+                                height: 1
+                                color: deskMenuRoot.darkBg ? "#475569" : "#CBD5E1"
                             }
                             Rectangle {
                                 id: sepDiamond
                                 anchors.centerIn: parent
                                 width: 5; height: 5; rotation: 45; radius: 1
-                                color: deskMenuRoot.accentBCol
-                                border.width: 1; border.color: deskMenuRoot.inkCol
+                                color: deskMenuRoot.darkBg ? "#94A3B8" : deskMenuRoot.inkCol
                             }
                             Rectangle {
                                 anchors.left: sepDiamond.right
                                 anchors.leftMargin: 6
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                height: 1.5
-                                radius: 1
-                                color: deskMenuRoot.accentBCol
-                                opacity: 0.45
+                                height: 1
+                                color: deskMenuRoot.darkBg ? "#475569" : "#CBD5E1"
                             }
                         }
                     }
@@ -524,45 +592,35 @@ Item {
                 Repeater {
                     model: deskMenuRoot.newSubItems
                     delegate: Column {
+                        id: subRowWrap
                         required property var modelData
                         width: subCol.width
                         spacing: 3
 
                         Rectangle {
                             id: subRowRect
-                            readonly property color subTint: modelData.tint || String(deskMenuRoot.accentACol)
+                            readonly property bool subActive: subItemMa.containsMouse
                             width: parent.width
                             height: 30
                             radius: 9
-                            color: subItemMa.containsMouse ? deskMenuRoot.hoverBgCol : "transparent"
-                            border.width: subItemMa.containsMouse ? 2 : 0
+                            color: subActive ? (deskMenuRoot.darkBg ? "#225444" : "#8FF0B8") : "transparent"
+                            border.width: subActive ? 2 : 0
                             border.color: deskMenuRoot.inkCol
 
                             Row {
                                 anchors.fill: parent
-                                anchors.leftMargin: 6
+                                anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 spacing: 8
 
-                                Rectangle {
+                                Image {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 20; height: 20; radius: 6
-                                    color: subItemMa.containsMouse
-                                        ? subRowRect.subTint
-                                        : Qt.rgba(subRowRect.subTint.r, subRowRect.subTint.g, subRowRect.subTint.b, deskMenuRoot.darkBg ? 0.24 : 0.20)
-                                    border.width: subItemMa.containsMouse ? 1.5 : 1
-                                    border.color: subItemMa.containsMouse
-                                        ? deskMenuRoot.inkCol
-                                        : Qt.rgba(subRowRect.subTint.r, subRowRect.subTint.g, subRowRect.subTint.b, 0.55)
-                                    Image {
-                                        anchors.centerIn: parent
-                                        width: 12
-                                        height: 12
-                                        sourceSize.width: 22
-                                        sourceSize.height: 22
-                                        smooth: true
-                                        source: deskMenuRoot.iconUrl(modelData.icon, subItemMa.containsMouse)
-                                    }
+                                    width: 17
+                                    height: 17
+                                    sourceSize.width: 36
+                                    sourceSize.height: 36
+                                    smooth: true
+                                    source: deskMenuRoot.iconUrl(modelData.icon, subItemMa.containsMouse)
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter

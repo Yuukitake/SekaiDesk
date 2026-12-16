@@ -192,13 +192,13 @@ private:
     bool m_leftEdgeHovered = false;
     bool m_rightOverlap = false;
     bool m_rightEdgeHovered = false;
-    QString m_activeAppName = QStringLiteral("Desktop");
+    QString m_activeAppName = QStringLiteral("Màn hình chính");
     QString m_activeWindowTitle;
     int m_cpuUsage = 0;
     int m_ramUsage = 0;
     int m_cpuTemp = -1;
     int m_gpuTemp = -1;
-    QString m_uptimeText = QStringLiteral("0m");
+    QString m_uptimeText = QStringLiteral("0 phút");
     double m_downloadBps = 0.0;
     double m_uploadBps = 0.0;
     bool m_hasBattery = false;

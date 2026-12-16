@@ -265,7 +265,7 @@ PanelWindow {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Task Switcher"
+                            text: "Chuyển cửa sổ"
                             font.family: "Segoe UI"
                             font.pixelSize: 11
                             font.weight: Font.Bold
@@ -276,7 +276,7 @@ PanelWindow {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: (m3AltTabWin.selectedIndex + 1) + " of " + m3AltTabWin.windowsList.length
+                    text: (m3AltTabWin.selectedIndex + 1) + " / " + m3AltTabWin.windowsList.length
                     font.family: "Segoe UI"
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
@@ -288,7 +288,7 @@ PanelWindow {
             Text {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Tab · Arrows · Esc"
+                text: "Tab · Mũi tên · Esc"
                 font.family: "Segoe UI"
                 font.pixelSize: 10
                 font.weight: Font.Medium
@@ -520,7 +520,7 @@ PanelWindow {
                                         Text {
                                             width: Math.max(40, parent.width - (m3StatusTag.visible ? m3StatusTag.width + 6 : 0))
                                             elide: Text.ElideRight
-                                            text: modelData.appName || "App"
+                                            text: modelData.appName || "Ứng dụng"
                                             font.family: "Segoe UI"
                                             font.pixelSize: 14
                                             font.weight: Font.Bold
@@ -537,7 +537,7 @@ PanelWindow {
                                             Text {
                                                 id: m3StLbl
                                                 anchors.centerIn: parent
-                                                text: modelData.active ? "Active" : "Minimized"
+                                                text: modelData.active ? "Đang mở" : "Thu nhỏ"
                                                 font.family: "Segoe UI"
                                                 font.pixelSize: 9
                                                 font.weight: Font.Bold
@@ -671,7 +671,7 @@ PanelWindow {
             horizontalAlignment: Text.AlignHCenter
             text: {
                 const it = m3AltTabWin.windowsList[m3AltTabWin.selectedIndex]
-                return it ? ((it.appName || "App") + " — " + (it.title || "")) : ""
+                return it ? ((it.appName || "Ứng dụng") + " — " + (it.title || "")) : ""
             }
             font.family: "Segoe UI"
             font.pixelSize: 12

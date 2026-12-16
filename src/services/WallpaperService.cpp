@@ -1,4 +1,5 @@
 #include "WallpaperService.h"
+#include "DeskGlassProvider.h"
 #include "core/SettingsStore.h"
 
 #include <QColor>
@@ -319,7 +320,7 @@ void WallpaperService::updateDirectory(const QString& dirPath, bool isCustom, bo
 void WallpaperService::updateDirectoryShort()
 {
     if (m_directory.isEmpty()) {
-        m_directoryShort = QStringLiteral("Wallpapers");
+        m_directoryShort = QStringLiteral("Hình nền");
         return;
     }
     const QFileInfo fi(m_directory);
@@ -506,6 +507,42 @@ QVariantMap WallpaperService::extractCurrentPalette()
         }
     }
     return extractPalette(m_currentWallpaper);
+}
+
+int WallpaperService::captureWallpaperBlur()
+{
+    QImage srcImg;
+    if (m_liveWallpaperSync) {
+        QVariantMap dummyPal;
+        QString dummySrc, dummyKey;
+        tryExtractLiveWallpaperPalette(dummyPal, dummySrc, dummyKey, true, &srcImg);
+    }
+
+    if (srcImg.isNull()) {
+        QString wpPath = m_currentWallpaper;
+        if (wpPath.isEmpty() || !QFileInfo::exists(wpPath)) {
+            qint64 mtime = 0;
+            querySystemWallpaperState(wpPath, mtime);
+        }
+        if (!wpPath.isEmpty() && QFileInfo::exists(wpPath)) {
+            QImageReader reader(wpPath);
+            reader.setDecideFormatFromContent(true);
+            const QSize orig = reader.size();
+            if (orig.isValid() && orig.width() > 960)
+                reader.setScaledSize(orig.scaled(960, 540, Qt::KeepAspectRatio));
+            srcImg = reader.read();
+        }
+    }
+
+    if (srcImg.isNull())
+        return 0;
+
+    QImage scaled = srcImg.scaled(640, 360, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    if (scaled.width() > 640 || scaled.height() > 360)
+        scaled = scaled.copy((scaled.width() - 640) / 2, (scaled.height() - 360) / 2, 640, 360);
+
+    const QImage blurred = DeskGlassProvider::smoothBlur(scaled, 2);
+    return DeskGlassProvider::storeWallpaperBlur(blurred);
 }
 
 void WallpaperService::setSortBy(const QString& sortBy)
@@ -811,7 +848,8 @@ QVariantMap WallpaperService::extractPaletteFromImage(const QImage& sourceImg) c
 bool WallpaperService::tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
                                                       QString& outSource,
                                                       QString& outKey,
-                                                      bool forceDecode) const
+                                                      bool forceDecode,
+                                                      QImage* outLiveImg) const
 {
     outPalette.clear();
     outSource.clear();
@@ -879,7 +917,7 @@ bool WallpaperService::tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
                 if (!wpFile.isEmpty()) {
                     outSource = QStringLiteral("Wallpaper Engine");
                     outKey = QStringLiteral("we:") + normalizeLocalPath(wpFile);
-                    if (!forceDecode && outKey == m_lastLiveKey && !m_lastLiveAccentHex.isEmpty())
+                    if (!forceDecode && !outLiveImg && outKey == m_lastLiveKey && !m_lastLiveAccentHex.isEmpty())
                         return true;
 
                     const QString wpDir = QFileInfo(normalizeLocalPath(wpFile)).absolutePath();
@@ -905,6 +943,8 @@ bool WallpaperService::tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
                             reader.setDecideFormatFromContent(true);
                             const QImage img = reader.read();
                             if (!img.isNull()) {
+                                if (outLiveImg)
+                                    *outLiveImg = img;
                                 outPalette = extractPaletteFromImage(img);
                                 return true;
                             }
@@ -940,6 +980,9 @@ bool WallpaperService::tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
                     const BOOL printed = PrintWindow(probe.bestHwnd, memDc, PW_RENDERFULLCONTENT);
                     if (printed) {
                         QImage captured(static_cast<const uchar*>(bits), capW, capH, capW * 4, QImage::Format_ARGB32);
+                        if (outLiveImg)
+                            *outLiveImg = captured.scaled(640, 360, Qt::KeepAspectRatioByExpanding, Qt::FastTransformation)
+                                                  .convertToFormat(QImage::Format_RGBA8888);
                         scaled = captured.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                                          .convertToFormat(QImage::Format_RGBA8888);
                     }
@@ -973,7 +1016,7 @@ bool WallpaperService::tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
                         else if (exeName.contains(QStringLiteral("sucrose")))
                             outSource = QStringLiteral("Sucrose Wallpaper");
                         else
-                            outSource = QStringLiteral("Live Wallpaper");
+                            outSource = QStringLiteral("Hình nền động");
                         outKey = QStringLiteral("pw:") + exeName;
                         return true;
                     }
@@ -989,12 +1032,13 @@ bool WallpaperService::tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
         QImage solid(4, 4, QImage::Format_RGBA8888);
         solid.fill(dwmColor);
         outPalette = extractPaletteFromImage(solid);
-        outSource = QStringLiteral("Windows Accent");
+        outSource = QStringLiteral("Màu nhấn Windows");
         outKey = QStringLiteral("dwm:") + dwmColor.name();
         return true;
     }
 #else
     Q_UNUSED(forceDecode)
+    Q_UNUSED(outLiveImg)
 #endif
     return false;
 }
@@ -1033,7 +1077,7 @@ void WallpaperService::pickFolder()
         if (SUCCEEDED(pDialog->GetOptions(&opts))) {
             pDialog->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
         }
-        pDialog->SetTitle(L"Select Wallpaper Folder");
+        pDialog->SetTitle(L"Chọn thư mục hình nền");
         const HWND owner = resolveOwnerHwnd();
         if (SUCCEEDED(pDialog->Show(owner))) {
             IShellItem* pItem = nullptr;

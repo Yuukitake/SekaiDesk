@@ -25,6 +25,32 @@ PanelWindow {
     visible: !externalPresetActive && !unifiedMode && (!dockAutoHideEnabled || !GameModeService.active)
     acceptFileDrops: true
     property bool dropFlash: false
+    property int wpGlassRev: 0
+
+    Timer {
+        id: dockWpGlassInitTimer
+        interval: 650
+        repeat: false
+        running: true
+        onTriggered: {
+            const rev = WallpaperService.captureWallpaperBlur()
+            if (rev > 0) dockWindow.wpGlassRev = rev
+        }
+    }
+    Timer {
+        id: dockWpGlassDebounce
+        interval: 900
+        repeat: false
+        onTriggered: {
+            const rev = WallpaperService.captureWallpaperBlur()
+            if (rev > 0) dockWindow.wpGlassRev = rev
+        }
+    }
+    Connections {
+        target: WallpaperService
+        function onCurrentWallpaperChanged() { dockWpGlassDebounce.restart() }
+        function onLivePaletteChanged() { dockWpGlassDebounce.restart() }
+    }
 
     Timer {
         id: dropFlashTimer
@@ -55,23 +81,24 @@ PanelWindow {
     readonly property bool isLeft: edge === "left"
     readonly property bool isRight: edge === "right"
     readonly property bool isCapsule: themeHub.dockStyle === "capsule"
+    readonly property bool isBlur: themeHub.dockStyle === "blur"
     readonly property bool isTransparent: themeHub.dockStyle === "transparent"
     readonly property bool circleIcons: themeHub.dockIconShape === "circle"
-        || (themeHub.dockIconShape === "auto" && isCapsule)
+        || (themeHub.dockIconShape === "auto" && (isCapsule || isBlur))
 
     readonly property int baseTileSize: themeHub.dockTileSize
     readonly property int maxTileSize: themeHub.dockMagnify ? Math.round(themeHub.dockTileSize * 1.65) : themeHub.dockTileSize
     readonly property int baseIconSize: Math.round(baseTileSize * 0.72)
     readonly property int maxIconSize: Math.round(maxTileSize * 0.78)
-    readonly property int tileGap: isCapsule ? 7 : 8
+    readonly property int tileGap: (isCapsule || isBlur) ? 7 : 8
     readonly property bool unifiedMode: themeHub.unifiedBarDock
     readonly property bool hideUnifiedChrome: unifiedMode && (themeHub.barStyle !== "transparent" || isVertical)
-    readonly property int pillMainPad: unifiedMode ? 6 : (isCapsule ? 12 : 14)
-    readonly property int pillCrossPad: unifiedMode ? Math.max(3, Math.round((themeHub.barStripThickness - baseTileSize) * 0.5)) : (isCapsule ? 9 : 10)
+    readonly property int pillMainPad: unifiedMode ? 6 : ((isCapsule || isBlur) ? 12 : 14)
+    readonly property int pillCrossPad: unifiedMode ? Math.max(3, Math.round((themeHub.barStripThickness - baseTileSize) * 0.5)) : ((isCapsule || isBlur) ? 9 : 10)
     readonly property int maxPillCross: baseTileSize + pillCrossPad * 2
     readonly property int mediaTileExtent: isVertical ? baseTileSize : Math.max(248, Math.round(baseTileSize * 5.4))
     readonly property int dividerExtent: 4
-    readonly property int shadowOffset: (isTransparent || hideUnifiedChrome) ? 0 : (isCapsule ? 3 : 4)
+    readonly property int shadowOffset: (isTransparent || isBlur || hideUnifiedChrome) ? 0 : (isCapsule ? 3 : 4)
     readonly property int headroom: Math.max(14, maxTileSize - baseTileSize + 14)
     readonly property int hoverPadMain: 96
     readonly property int baseMargin: unifiedMode ? 0 : 10
@@ -91,8 +118,8 @@ PanelWindow {
 
     ThemeHub {
         id: themeHub
-        screenW: screenMetrics.Screen.width > 0 ? screenMetrics.Screen.width : 1920
-        screenH: screenMetrics.Screen.height > 0 ? screenMetrics.Screen.height : 1080
+        screenW: dockWindow.primaryScreenWidth > 0 ? dockWindow.primaryScreenWidth : 1920
+        screenH: dockWindow.primaryScreenHeight > 0 ? dockWindow.primaryScreenHeight : 1080
     }
 
     // Phase 3: Dock Auto-Hide / Dodge Active Window across all 4 edges (plus unconditional fullscreen hide)
@@ -284,13 +311,13 @@ PanelWindow {
         if (themeHub.dockShowClipboard)
             items.push({ kind: "clipboard", name: "Clipboard" })
         if (themeHub.dockShowDropShelf)
-            items.push({ kind: "dropshelf", name: "Drop Shelf" })
+            items.push({ kind: "dropshelf", name: themeHub.tr("Drop Shelf", "Kệ thả tệp") })
         if (themeHub.dockShowTimer)
-            items.push({ kind: "timer", name: "Timer" })
+            items.push({ kind: "timer", name: themeHub.tr("Timer", "Hẹn giờ") })
         if (themeHub.dockShowFiles)
-            items.push({ kind: "files", name: "Files" })
+            items.push({ kind: "files", name: themeHub.tr("Files", "Tệp tin") })
         if (themeHub.dockShowTrash)
-            items.push({ kind: "trash", name: "Trash" })
+            items.push({ kind: "trash", name: themeHub.tr("Trash", "Thùng rác") })
 
         const hasTools = items.length > 0
 
@@ -348,7 +375,7 @@ PanelWindow {
         if (themeHub.dockShowMedia && MediaService.hasSession) {
             if (items.length > 0)
                 items.push({ kind: "divider" })
-            items.push({ kind: "media", name: "Media" })
+            items.push({ kind: "media", name: themeHub.tr("Media", "Phát nhạc") })
         }
 
         return items
@@ -434,6 +461,10 @@ PanelWindow {
     anchors.margins.top: isTop ? (baseMargin + sameEdgeBarClearance) : 0
     anchors.margins.bottom: isBottom ? (baseMargin + sameEdgeBarClearance) : 0
     clickThrough: topBarWindow.effectiveFullscreen || dockWindow.hideProgress > 0.5
+    // Never turn on Win10 DWM Acrylic on dockWindow because SetWindowRgn cannot clip
+    // WCA_ACCENT_POLICY to pill corners and leaks a giant rectangular box across headroom.
+    // Instead, dockPill renders a true rounded Liquid Glass backdrop via MultiEffect.
+    blurBehind: false
 
     // When hidden (or fullscreen active), keep input click-through without wiping SetWindowRgn on persistent docks;
     // when hovered, use a static full-window mask so SetWindowRgn is NOT called per mouse pixel.
@@ -504,7 +535,7 @@ PanelWindow {
 
     // Hard flat offset shadow
     Rectangle {
-        visible: !dockWindow.isTransparent && !dockWindow.hideUnifiedChrome
+        visible: !dockWindow.isTransparent && !dockWindow.isBlur && !dockWindow.hideUnifiedChrome
         x: dockPill.x + dockWindow.shadowOffset
         y: dockPill.y + dockWindow.shadowOffset
         width: dockPill.width
@@ -530,21 +561,84 @@ PanelWindow {
         height: dockWindow.isVertical
             ? (dockWindow.layoutData.totalExtent + dockWindow.pillMainPad * 2)
             : dockWindow.maxPillCross
-        radius: dockWindow.isCapsule
+        radius: (dockWindow.isCapsule || dockWindow.isBlur)
             ? Math.round(Math.min(width, height) * 0.5)
             : 20
         Behavior on radius {
             NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
         }
-        color: (dockWindow.isTransparent || dockWindow.hideUnifiedChrome)
+        color: (dockWindow.isTransparent || dockWindow.isBlur || dockWindow.hideUnifiedChrome)
             ? "transparent"
             : (dockWindow.isCapsule ? themeHub.barBodyColor : "#1A1B2E")
-        border.width: (dockWindow.isCapsule && !dockWindow.hideUnifiedChrome) ? 2.5 : 0
-        border.color: (dockWindow.isCapsule && !dockWindow.hideUnifiedChrome) ? themeHub.barRimColor : "transparent"
+        border.width: ((dockWindow.isCapsule || dockWindow.isBlur) && !dockWindow.hideUnifiedChrome) ? (dockWindow.isBlur ? 1.5 : 2.5) : 0
+        border.color: dockWindow.isBlur
+            ? Qt.rgba(1, 1, 1, themeHub.phoneDarkMode ? 0.32 : 0.72)
+            : ((dockWindow.isCapsule && !dockWindow.hideUnifiedChrome) ? themeHub.barRimColor : "transparent")
+
+        // Rounded Liquid Glass backdrop clipped cleanly to pill capsule radius (zero outer rectangle)
+        Item {
+            id: pjskDockGlassHost
+            visible: dockWindow.isBlur && !dockWindow.hideUnifiedChrome
+            anchors.fill: parent
+            anchors.margins: 1
+            z: 0
+
+            Rectangle {
+                id: pjskDockGlassMask
+                anchors.fill: parent
+                radius: Math.max(4, dockPill.radius - 1)
+                visible: false
+                layer.enabled: true
+            }
+
+            Item {
+                id: pjskDockGlassSrc
+                anchors.fill: parent
+                visible: false
+                clip: true
+                layer.enabled: true
+
+                Image {
+                    visible: dockWindow.wpGlassRev > 0
+                    x: -(dockWindow.x + dockPill.x + 1)
+                    y: -(dockWindow.y + dockPill.y + 1)
+                    width: themeHub.screenW
+                    height: themeHub.screenH
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: false
+                    opacity: 0.75
+                    source: dockWindow.wpGlassRev > 0 ? ("image://deskglass/wp/" + dockWindow.wpGlassRev) : ""
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    color: themeHub.phoneDarkMode
+                        ? Qt.rgba(14/255, 18/255, 30/255, 0.56)
+                        : Qt.rgba(244/255, 248/255, 255/255, 0.52)
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        orientation: Gradient.Vertical
+                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, themeHub.phoneDarkMode ? 0.18 : 0.34) }
+                        GradientStop { position: 0.42; color: Qt.rgba(1, 1, 1, 0.02) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, themeHub.phoneDarkMode ? 0.16 : 0.05) }
+                    }
+                }
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                source: pjskDockGlassSrc
+                maskEnabled: true
+                maskSource: pjskDockGlassMask
+                maskThresholdMin: 0.3
+                maskSpreadAtMin: 0.25
+            }
+        }
 
         // White inner ring (Float sticker style only)
         Rectangle {
-            visible: !dockWindow.isTransparent && !dockWindow.isCapsule && !dockWindow.hideUnifiedChrome
+            visible: !dockWindow.isTransparent && !dockWindow.isCapsule && !dockWindow.isBlur && !dockWindow.hideUnifiedChrome
             anchors.fill: parent
             anchors.margins: 2.5
             radius: Math.max(4, parent.radius - 2.5)
@@ -587,6 +681,7 @@ PanelWindow {
 
         Item {
             id: dockRow
+            z: 2
             x: dockWindow.isVertical ? dockWindow.pillCrossPad : dockWindow.pillMainPad
             y: dockWindow.isVertical ? dockWindow.pillMainPad : dockWindow.pillCrossPad
             width: dockWindow.isVertical ? dockWindow.baseTileSize : dockWindow.layoutData.totalExtent
@@ -995,14 +1090,12 @@ PanelWindow {
 
                             Image {
                                 anchors.centerIn: parent
-                                width: Math.round(parent.width * 0.48)
-                                height: Math.round(parent.height * 0.48)
-                                sourceSize.width: 48
-                                sourceSize.height: 48
+                                width: Math.round(parent.width * 0.68)
+                                height: Math.round(parent.height * 0.68)
+                                sourceSize.width: 64
+                                sourceSize.height: 64
                                 smooth: true
-                                source: dockWindow.isCapsule
-                                    ? "qrc:/qml/icons/trash-bin-trash-light.svg"
-                                    : (TrashService.isEmpty ? "qrc:/qml/icons/trash-bin-trash-dark.svg" : "qrc:/qml/icons/trash-bin-trash-red.svg")
+                                source: "qrc:/qml/icons/dock-pjsk/trash.png"
                             }
 
                             Rectangle {
@@ -1574,25 +1667,16 @@ PanelWindow {
 
                             Image {
                                 anchors.centerIn: parent
-                                width: Math.round(parent.width * 0.48)
-                                height: Math.round(parent.height * 0.48)
-                                sourceSize.width: 48
-                                sourceSize.height: 48
+                                width: Math.round(parent.width * 0.68)
+                                height: Math.round(parent.height * 0.68)
+                                sourceSize.width: 64
+                                sourceSize.height: 64
                                 smooth: true
                                 source: {
                                     const k = slot.modelData.kind
-                                    if (dockWindow.isCapsule) {
-                                        if (k === "finder") return "qrc:/qml/icons/magnifer-light.svg"
-                                        if (k === "clipboard") return "qrc:/qml/icons/clipboard-text-light.svg"
-                                        if (k === "timer") return "qrc:/qml/icons/clock-circle-light.svg"
-                                        if (k === "files") return "qrc:/qml/icons/folder-with-files-light.svg"
-                                        return "qrc:/qml/icons/inbox-archive-light.svg"
-                                    }
-                                    if (k === "finder") return "qrc:/qml/icons/magnifer-dark.svg"
-                                    if (k === "clipboard") return "qrc:/qml/icons/clipboard-text-dark.svg"
-                                    if (k === "timer") return "qrc:/qml/icons/clock-circle-dark.svg"
-                                    if (k === "files") return "qrc:/qml/icons/folder-2-dark.svg"
-                                    return "qrc:/qml/icons/inbox-archive-dark.svg"
+                                    if (k === "finder" || k === "clipboard" || k === "timer" || k === "files" || k === "dropshelf" || k === "media" || k === "trash")
+                                        return "qrc:/qml/icons/dock-pjsk/" + k + ".png"
+                                    return "qrc:/qml/icons/dock-pjsk/dropshelf.png"
                                 }
                             }
 
@@ -1955,16 +2039,16 @@ PanelWindow {
             const list = []
             list.push({
                 id: "launch",
-                label: dockWindow.ctxRunning ? "New Window / Open" : "Open App",
+                label: dockWindow.ctxRunning ? themeHub.tr("New Window / Open", "Mở cửa sổ mới") : themeHub.tr("Open App", "Mở ứng dụng"),
                 danger: false
             })
             list.push({
                 id: "pin",
-                label: dockWindow.ctxPinned ? "Unpin from Dock" : "Pin to Dock",
+                label: dockWindow.ctxPinned ? themeHub.tr("Unpin from Dock", "Bỏ ghim khỏi Dock") : themeHub.tr("Pin to Dock", "Ghim vào Dock"),
                 danger: false
             })
             if (dockWindow.ctxRunning) {
-                list.push({ id: "close", label: "Close Window", danger: true })
+                list.push({ id: "close", label: themeHub.tr("Close Window", "Đóng cửa sổ"), danger: true })
             }
             return list
         }
@@ -2184,9 +2268,44 @@ PanelWindow {
             }
             return out
         }
-        readonly property int uniTileSize: Math.max(36, Math.min(44, Math.round(themeHub.dockTileSize * 0.84)))
-        readonly property int uniTileGap: 6
+        readonly property int uniTileSize: (barVertical && unifiedBarDock)
+            ? Math.max(30, Math.min(36, stripThickness - 12))
+            : Math.max(38, Math.min(46, Math.round(themeHub.dockTileSize * 0.86)))
+        readonly property int uniTileGap: (barVertical && unifiedBarDock) ? 6 : 8
         readonly property int uniTileStep: uniTileSize + uniTileGap
+
+        readonly property int vTraySlotSize: (verticalBarContent.width >= 38) ? 22 : 18
+        readonly property int vTrayIconSize: (verticalBarContent.width >= 38) ? 14 : 12
+        readonly property int computedMaxTraySlots: {
+            if (!barVertical && !unifiedBarDock) {
+                const baseRightW = hRightPreTrayRow.implicitWidth + 6 + hRightPostTrayRow.implicitWidth + 18
+                const availW = Math.floor(horizontalBarContent.width * 0.5 - centerContentRow.width * 0.5 - baseRightW - 22)
+                return availW >= 26 ? Math.min(10, Math.floor((availW - 8) / 20)) : 0
+            }
+            if (!barVertical && unifiedBarDock) {
+                const minLeftW = (appBadgeRect.visible ? (appBadgeRect.width + 6) : 0) + (mediaPill.visible ? (mediaPill.width + 6) : 0)
+                const baseRightW = hRightPreTrayRow.implicitWidth + 6 + hRightPostTrayRow.implicitWidth + 18
+                const minDockW = Math.min(unifiedHDockHost.width, Math.max(220, Math.round(horizontalBarContent.width * 0.36)))
+                const availW = Math.floor(horizontalBarContent.width - minLeftW - minDockW - baseRightW - 38)
+                return availW >= 26 ? Math.min(10, Math.floor((availW - 8) / 20)) : 0
+            }
+            if (barVertical && !unifiedBarDock) {
+                const availH = Math.floor(verticalBarContent.height * 0.5 - vCenterZone.height * 0.5 - vUtilPill.height - 10 - vBotLowerCol.implicitHeight - 20)
+                const rows = availH >= 30 ? Math.floor((availH - 8) / (vTraySlotSize + 3)) : 0
+                return Math.min(8, Math.max(0, rows))
+            }
+            const minDockH = Math.min(unifiedVDockHost.height, Math.max(220, Math.round(verticalBarContent.height * 0.38)))
+            const availH = Math.floor(verticalBarContent.height - vTopZone.implicitHeight - minDockH - vUtilPill.height - vBotLowerCol.implicitHeight - 24)
+            const rows = availH >= 30 ? Math.floor((availH - 8) / (vTraySlotSize + 3)) : 0
+            return Math.min(8, Math.max(0, rows))
+        }
+
+        Binding {
+            target: themeHub
+            property: "maxPinnedTraySlots"
+            when: !dockWindow.externalPresetActive
+            value: topBarWindow.computedMaxTraySlots
+        }
         property bool uniDockHovered: false
         property int uniDragFromIdx: -1
         property int uniDragToIdx: -1
@@ -2575,7 +2694,7 @@ PanelWindow {
                             id: mediaPill
                             anchors.verticalCenter: parent.verticalCenter
                             visible: themeHub.barShowMedia
-                            width: Math.max(topBarWindow.unifiedBarDock ? 128 : 146, Math.min(topBarWindow.unifiedBarDock ? 210 : 284, 6 + mediaArtBox.width + 5 + mediaDivider.width + 20 + mediaSingleLineTxt.implicitWidth + (pillVizH.visible ? 26 : 0)))
+                            width: Math.max(topBarWindow.unifiedBarDock ? 114 : 146, Math.min(topBarWindow.unifiedBarDock ? 176 : 284, 6 + mediaArtBox.width + 5 + mediaDivider.width + 20 + mediaSingleLineTxt.implicitWidth + (pillVizH.visible ? 26 : 0)))
                             height: 22
                             radius: 11
                             color: themeHub.darkInk
@@ -2679,8 +2798,8 @@ PanelWindow {
                                         Behavior on opacity { NumberAnimation { duration: 150 } }
                                         text: {
                                             if (!MediaService.hasSession)
-                                                return "Nothing Playing"
-                                            const t = MediaService.title || "Playing"
+                                                return themeHub.tr("Nothing Playing", "Chưa phát nhạc")
+                                            const t = MediaService.title || themeHub.tr("Playing", "Đang phát")
                                             const a = (MediaService.artist || "").trim()
                                             return a !== "" ? (t + "  ·  " + a) : t
                                         }
@@ -2708,7 +2827,7 @@ PanelWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                onEntered: barExtraPopups.showTip("Media Player (L: Popup · M: Play/Pause · R: Next)", topBarWindow.x + barFrame.x + leftContentRow.x + mediaPill.x + mediaPill.width * 0.5, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Media Player (L: Popup · M: Play/Pause · R: Next)", "Trình phát nhạc (Trái: Bảng · Giữa: Phát/Dừng · Phải: Kế tiếp)"), topBarWindow.x + barFrame.x + leftContentRow.x + mediaPill.x + mediaPill.width * 0.5, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: mouse => {
                                     barExtraPopups.hideTip()
@@ -2793,7 +2912,7 @@ PanelWindow {
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip((WeatherService.city || "Weather") + " · Click for Forecast", topBarWindow.x + barFrame.x + centerContentRow.x + barWeatherPill.x + barWeatherPill.width * 0.5, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip((WeatherService.city || themeHub.tr("Weather", "Thời tiết")) + themeHub.tr(" · Click for Forecast", " · Nhấn xem dự báo"), topBarWindow.x + barFrame.x + centerContentRow.x + barWeatherPill.x + barWeatherPill.width * 0.5, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: mouse => {
                                     barExtraPopups.hideTip()
@@ -2856,7 +2975,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Calendar & Schedule", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Calendar & Schedule", "Lịch & Công việc"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3131,6 +3250,11 @@ PanelWindow {
                         anchors.right: parent.right
                         spacing: 6
 
+                        Row {
+                            id: hRightPreTrayRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+
                         // Grouped Utilities Pill (Settings, Wallpapers/Theme, Edit Mode, Spotlight, Clipboard, DropShelf)
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
@@ -3160,7 +3284,7 @@ PanelWindow {
                                     MouseArea {
                                         id: settingsPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("SekaiDesk Settings", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("SekaiDesk Settings", "Cài đặt SekaiDesk"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -3192,7 +3316,7 @@ PanelWindow {
                                         id: bandPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onEntered: barExtraPopups.showTip("Wallpapers (L) · Presets & Theme (R)", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Wallpapers (L) · Presets & Theme (R)", "Hình nền (Trái) · Kho Giao diện (Phải)"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: mouse => {
                                             barExtraPopups.hideTip()
@@ -3224,7 +3348,7 @@ PanelWindow {
                                     MouseArea {
                                         id: editPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip(themeHub.editMode ? "Exit Desktop Edit Mode" : "Edit Desktop Layout", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.editMode ? themeHub.tr("Exit Desktop Edit Mode", "Thoát sửa bố cục Desktop") : themeHub.tr("Edit Desktop Layout", "Sửa bố cục Desktop"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: { barExtraPopups.hideTip(); themeHub.setEditMode(!themeHub.editMode) }
                                     }
@@ -3243,7 +3367,7 @@ PanelWindow {
                                     MouseArea {
                                         id: spotPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Spotlight Launcher (Alt+Space)", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Spotlight Launcher (Alt+Space)", "Tìm kiếm Spotlight (Alt+Space)"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -3269,7 +3393,7 @@ PanelWindow {
                                     MouseArea {
                                         id: clipPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Clipboard History (Ctrl+Alt+V)", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Clipboard History (Ctrl+Alt+V)", "Lịch sử Clipboard (Ctrl+Alt+V)"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -3308,7 +3432,7 @@ PanelWindow {
                                     MouseArea {
                                         id: shelfPillMa
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Drop Shelf Files (" + DropShelfService.count + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Drop Shelf Files (", "Kệ thả tệp (") + DropShelfService.count + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -3375,7 +3499,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("System Resources (CPU " + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + barFrame.x + rightContentRow.x + hStatsPill.x + hStatsPill.width * 0.5, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("System Resources (CPU ", "Tài nguyên hệ thống (CPU ") + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3421,7 +3545,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || "Battery", topBarWindow.x + barFrame.x + rightContentRow.x + hBatPill.x + hBatPill.width * 0.5, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || themeHub.tr("Battery", "Pin"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3431,6 +3555,25 @@ PanelWindow {
                                 }
                             }
                         }
+
+                        }
+
+                        PjskPinnedTrayGroup {
+                            themeHub: themeHub
+                            barWindow: topBarWindow
+                            barFrameItem: barFrame
+                            barPopups: barExtraPopups
+                            anchors.verticalCenter: parent.verticalCenter
+                            vertical: false
+                            slotSize: 18
+                            iconSize: 13
+                            maxSlots: topBarWindow.computedMaxTraySlots
+                        }
+
+                        Row {
+                            id: hRightPostTrayRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
 
                         // System Tray Circle (triangle icon + unread dot, no cluttered text)
                         Rectangle {
@@ -3453,7 +3596,7 @@ PanelWindow {
                             }
 
                             Rectangle {
-                                visible: TrayService.items.length > 0 && !topBarWindow.trayPopupOpen
+                                visible: TrayService.unpinnedCount > 0 && !topBarWindow.trayPopupOpen
                                 anchors.right: parent.right; anchors.top: parent.top
                                 width: 5; height: 5; radius: 2.5
                                 color: themeHub.accentA
@@ -3464,7 +3607,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("System Tray (" + TrayService.items.length + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("System Tray (", "Khay hệ thống (") + TrayService.items.length + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3506,7 +3649,7 @@ PanelWindow {
                                     MouseArea {
                                         id: wifiPillMouse
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Network (" + (SystemControl.networkName || SystemControl.networkType) + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Network (", "Mạng (") + (SystemControl.networkName || SystemControl.networkType) + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -3535,7 +3678,7 @@ PanelWindow {
                                     MouseArea {
                                         id: btPillMouse
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Bluetooth (" + (SystemControl.bluetoothEnabled ? "ON" : "OFF") + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip("Bluetooth (" + (SystemControl.bluetoothEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")) + ")", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -3579,7 +3722,7 @@ PanelWindow {
                                         id: volPillMouse
                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onEntered: barExtraPopups.showTip("Volume " + (AudioService.masterMuted ? "Muted" : AudioService.masterVolume + "%") + " · Scroll to Adjust", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Volume ", "Âm lượng ") + (AudioService.masterMuted ? themeHub.tr("Muted", "Đã tắt tiếng") : AudioService.masterVolume + "%") + themeHub.tr(" · Scroll to Adjust", " · Cuộn để chỉnh"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: mouse => {
                                             barExtraPopups.hideTip()
@@ -3643,7 +3786,7 @@ PanelWindow {
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip((WeatherService.city || "Weather") + " · Click for Forecast", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip((WeatherService.city || themeHub.tr("Weather", "Thời tiết")) + themeHub.tr(" · Click for Forecast", " · Nhấn xem dự báo"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: mouse => {
                                     barExtraPopups.hideTip()
@@ -3706,7 +3849,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Calendar & Schedule", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Calendar & Schedule", "Lịch & Công việc"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3759,7 +3902,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Quick Panel & Notifications (Ctrl+Alt+A)", topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Quick Panel & Notifications (Ctrl+Alt+A)", "Quick Panel & Thông báo (Ctrl+Alt+A)"), topBarWindow.x + mapToItem(null, width * 0.5, 0).x, topBarWindow.y + barFrame.height * 0.5)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3776,6 +3919,7 @@ PanelWindow {
                                     topBarWindow.quickPanelOpen = !topBarWindow.quickPanelOpen
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -3795,7 +3939,7 @@ PanelWindow {
                         anchors.top: parent.top
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        spacing: 5
+                        spacing: 4
 
                         Rectangle {
                             visible: themeHub.barShowActiveWindow
@@ -3821,8 +3965,8 @@ PanelWindow {
                         Rectangle {
                             visible: themeHub.barShowMedia
                             width: parent.width
-                            height: topBarWindow.unifiedBarDock ? Math.min(width, 42) : width
-                            radius: 12
+                            height: topBarWindow.unifiedBarDock ? Math.min(width, 36) : width
+                            radius: 11
                             color: themeHub.darkInk
                             scale: vBarMediaMa.pressed ? 0.94 : 1.0
                             Behavior on scale { NumberAnimation { duration: 90 } }
@@ -3896,14 +4040,14 @@ PanelWindow {
                         Rectangle {
                             visible: topBarWindow.unifiedBarDock && themeHub.barShowStats
                             width: parent.width
-                            height: vUniStatsCol.implicitHeight + 8
-                            radius: 15
+                            height: vUniStatsCol.implicitHeight + 6
+                            radius: 13
                             color: topBarWindow.resourcePopupOpen ? themeHub.accentB : (vUniStatsMa.containsMouse ? themeHub.barChipHover : themeHub.barChipColor)
 
                             Column {
                                 id: vUniStatsCol
                                 anchors.centerIn: parent
-                                spacing: 1
+                                spacing: 0
 
                                 Column {
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -3931,7 +4075,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("System Resources (CPU " + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("System Resources (CPU ", "Tài nguyên hệ thống (CPU ") + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3955,7 +4099,7 @@ PanelWindow {
                             }
                             MouseArea {
                                 id: vUniBatMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || "Battery", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || themeHub.tr("Battery", "Pin"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -3969,6 +4113,7 @@ PanelWindow {
 
                     // --- Center Zone: Telemetry Capsule + Clock Circle + Date Circle (hidden in Unified mode) ---
                     Column {
+                        id: vCenterZone
                         visible: !topBarWindow.unifiedBarDock
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left
@@ -4014,7 +4159,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("System Resources (CPU " + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("System Resources (CPU ", "Tài nguyên hệ thống (CPU ") + WindowTracker.cpuUsage + "% · " + (WindowTracker.ramDetailText || "RAM") + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4038,7 +4183,7 @@ PanelWindow {
                             }
                             MouseArea {
                                 id: vBatMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || "Battery", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(WindowTracker.batteryTimeText || themeHub.tr("Battery", "Pin"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4078,7 +4223,7 @@ PanelWindow {
 
                             MouseArea {
                                 id: vClockMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Calendar & Schedule", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Calendar & Schedule", "Lịch & Công việc"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4117,7 +4262,7 @@ PanelWindow {
 
                             MouseArea {
                                 id: vDateMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Calendar & Schedule", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Calendar & Schedule", "Lịch & Công việc"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4128,23 +4273,21 @@ PanelWindow {
                         }
                     }
 
-                    // --- Unified Center Dock (Vertical Left/Right Unified mode inside topBarWindow) ---
+                        // --- Unified Center Dock (Vertical Left/Right Unified mode inside topBarWindow) ---
                     Flickable {
                         id: unifiedVDockFlick
                         visible: topBarWindow.unifiedBarDock && topBarWindow.barVertical && topBarWindow.unifiedAppItems.length > 0
                         anchors.top: vTopZone.bottom
-                        anchors.topMargin: 6
+                        anchors.topMargin: 8
                         anchors.bottom: vBotZone.top
-                        anchors.bottomMargin: 6
+                        anchors.bottomMargin: 8
                         anchors.left: parent.left
-                        anchors.leftMargin: -2
                         anchors.right: parent.right
-                        anchors.rightMargin: -2
                         clip: true
                         interactive: !topBarWindow.uniDragActive
                         boundsBehavior: Flickable.StopAtBounds
                         contentWidth: width
-                        contentHeight: Math.max(height, unifiedVDockHost.height + 8)
+                        contentHeight: Math.max(height, unifiedVDockHost.height + 16)
 
                         WheelHandler {
                             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -4164,9 +4307,7 @@ PanelWindow {
                             id: unifiedVDockHost
                             readonly property int appCnt: topBarWindow.unifiedAppItems.length
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: (height + 8) < unifiedVDockFlick.height
-                               ? Math.round((unifiedVDockFlick.height - height) * 0.5)
-                               : 4
+                            y: 4
                             width: topBarWindow.uniTileSize
                             height: appCnt > 0 ? (appCnt * topBarWindow.uniTileSize + (appCnt - 1) * topBarWindow.uniTileGap) : 0
 
@@ -4390,23 +4531,24 @@ PanelWindow {
                         anchors.bottom: parent.bottom
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        spacing: 4
+                        spacing: topBarWindow.unifiedBarDock ? 6 : 4
 
                         // Grouped Utilities Pill (Settings, Wallpapers/Theme, Edit pen, Search, Clip, Shelf)
                         Rectangle {
+                            id: vUtilPill
                             width: parent.width
-                            height: vUtilCol.implicitHeight + 8
+                            height: vUtilCol.implicitHeight + 6
                             radius: topBarWindow.unifiedBarDock ? 14 : 17
                             color: themeHub.barChipColor
 
                             Grid {
                                 id: vUtilCol
                                 anchors.centerIn: parent
-                                columns: topBarWindow.unifiedBarDock ? 2 : 1
+                                columns: 1
                                 columnSpacing: 2
-                                rowSpacing: 2
-                                readonly property int btnW: topBarWindow.unifiedBarDock ? 19 : 30
-                                readonly property int btnH: 18
+                                rowSpacing: 1
+                                readonly property int btnW: topBarWindow.unifiedBarDock ? 28 : 30
+                                readonly property int btnH: topBarWindow.unifiedBarDock ? 16 : 18
 
                                 Rectangle {
                                     width: vUtilCol.btnW; height: vUtilCol.btnH; radius: 9
@@ -4418,7 +4560,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vSettingsBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("SekaiDesk Settings", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("SekaiDesk Settings", "Cài đặt SekaiDesk"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -4443,7 +4585,7 @@ PanelWindow {
                                     MouseArea {
                                         id: vSetMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onEntered: barExtraPopups.showTip("Wallpapers (L) · Presets & Theme (R)", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Wallpapers (L) · Presets & Theme (R)", "Hình nền (Trái) · Kho Giao diện (Phải)"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: mouse => {
                                             barExtraPopups.hideTip()
@@ -4470,7 +4612,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vEditMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip(themeHub.editMode ? "Exit Desktop Edit Mode" : "Edit Desktop Layout", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.editMode ? themeHub.tr("Exit Desktop Edit Mode", "Thoát sửa bố cục Desktop") : themeHub.tr("Edit Desktop Layout", "Sửa bố cục Desktop"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: { barExtraPopups.hideTip(); themeHub.setEditMode(!themeHub.editMode) }
                                     }
@@ -4485,7 +4627,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vSpotMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Spotlight Launcher (Alt+Space)", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Spotlight Launcher (Alt+Space)", "Tìm kiếm Spotlight (Alt+Space)"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -4505,7 +4647,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vClipMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Clipboard History (Ctrl+Alt+V)", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Clipboard History (Ctrl+Alt+V)", "Lịch sử Clipboard (Ctrl+Alt+V)"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -4530,7 +4672,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vShelfMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Drop Shelf Files (" + DropShelfService.count + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Drop Shelf Files (", "Kệ thả tệp (") + DropShelfService.count + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -4542,6 +4684,23 @@ PanelWindow {
                             }
                         }
 
+                        PjskPinnedTrayGroup {
+                            themeHub: themeHub
+                            barWindow: topBarWindow
+                            barFrameItem: barFrame
+                            barPopups: barExtraPopups
+                            vertical: true
+                            slotSize: topBarWindow.vTraySlotSize
+                            iconSize: topBarWindow.vTrayIconSize
+                            maxSlots: topBarWindow.computedMaxTraySlots
+                            pillRadius: topBarWindow.unifiedBarDock ? 14 : 17
+                        }
+
+                        Column {
+                            id: vBotLowerCol
+                            width: parent.width
+                            spacing: vBotZone.spacing
+
                         // Tray Pill (icon-only arrow + unread dot)
                         Rectangle {
                             visible: themeHub.barShowTray
@@ -4552,13 +4711,13 @@ PanelWindow {
                                 source: topBarWindow.trayPopupOpen ? "qrc:/qml/icons/alt-arrow-down-dark.svg" : "qrc:/qml/icons/alt-arrow-up-light.svg"
                             }
                             Rectangle {
-                                visible: TrayService.items.length > 0 && !topBarWindow.trayPopupOpen
+                                visible: TrayService.unpinnedCount > 0 && !topBarWindow.trayPopupOpen
                                 anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 4
                                 width: 4; height: 4; radius: 2; color: themeHub.accentA
                             }
                             MouseArea {
                                 id: vTrayMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("System Tray (" + TrayService.items.length + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("System Tray (", "Khay hệ thống (") + TrayService.items.length + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4592,7 +4751,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vWifiMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Network (" + (SystemControl.networkName || SystemControl.networkType) + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Network (", "Mạng (") + (SystemControl.networkName || SystemControl.networkType) + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -4613,7 +4772,7 @@ PanelWindow {
                                     }
                                     MouseArea {
                                         id: vBtMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: barExtraPopups.showTip("Bluetooth (" + (SystemControl.bluetoothEnabled ? "ON" : "OFF") + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip("Bluetooth (" + (SystemControl.bluetoothEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")) + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: {
                                             barExtraPopups.hideTip()
@@ -4647,7 +4806,7 @@ PanelWindow {
                                     MouseArea {
                                         id: vVolMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onEntered: barExtraPopups.showTip("Volume " + (AudioService.masterMuted ? "Muted" : AudioService.masterVolume + "%") + " · Scroll to Adjust", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                        onEntered: barExtraPopups.showTip(themeHub.tr("Volume ", "Âm lượng ") + (AudioService.masterMuted ? themeHub.tr("Muted", "Đã tắt tiếng") : AudioService.masterVolume + "%") + themeHub.tr(" · Scroll to Adjust", " · Cuộn để chỉnh"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                         onExited: barExtraPopups.hideTip()
                                         onClicked: mouse => {
                                             barExtraPopups.hideTip()
@@ -4692,7 +4851,7 @@ PanelWindow {
                                 id: vWeatherMa; anchors.fill: parent; hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip((WeatherService.city || "Weather") + " · Click for Forecast", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip((WeatherService.city || themeHub.tr("Weather", "Thời tiết")) + themeHub.tr(" · Click for Forecast", " · Nhấn xem dự báo"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: mouse => {
                                     barExtraPopups.hideTip()
@@ -4731,7 +4890,7 @@ PanelWindow {
                             }
                             MouseArea {
                                 id: vUniClockMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Calendar & Schedule (" + topBarWindow.dateText + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Calendar & Schedule (", "Lịch & Công việc (") + topBarWindow.dateText + ")", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4777,7 +4936,7 @@ PanelWindow {
 
                             MouseArea {
                                 id: vQpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onEntered: barExtraPopups.showTip("Quick Panel & Notifications (Ctrl+Alt+A)", topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
+                                onEntered: barExtraPopups.showTip(themeHub.tr("Quick Panel & Notifications (Ctrl+Alt+A)", "Quick Panel & Thông báo (Ctrl+Alt+A)"), topBarWindow.x + barFrame.width * 0.5, topBarWindow.y + mapToItem(null, 0, height * 0.5).y)
                                 onExited: barExtraPopups.hideTip()
                                 onClicked: {
                                     barExtraPopups.hideTip()
@@ -4790,6 +4949,7 @@ PanelWindow {
                                     topBarWindow.quickPanelOpen = !topBarWindow.quickPanelOpen
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -5186,7 +5346,7 @@ PanelWindow {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: MediaService.isPlaying ? "PLAYING" : (MediaService.hasSession ? "PAUSED" : "IDLE")
+                                    text: MediaService.isPlaying ? themeHub.tr("PLAYING", "ĐANG PHÁT") : (MediaService.hasSession ? themeHub.tr("PAUSED", "TẠM DỪNG") : themeHub.tr("IDLE", "CHỜ"))
                                     font.family: "Segoe UI"
                                     font.pixelSize: 10
                                     font.weight: Font.ExtraBold
@@ -5205,7 +5365,7 @@ PanelWindow {
 
                             Text {
                                 width: parent.width
-                                text: MediaService.hasSession ? (MediaService.title || "Playing") : "Nothing playing"
+                                text: MediaService.hasSession ? (MediaService.title || themeHub.tr("Playing", "Đang phát")) : themeHub.tr("Nothing playing", "Chưa phát nhạc")
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
@@ -5220,7 +5380,7 @@ PanelWindow {
                                 width: parent.width
                                 text: {
                                     if (!MediaService.hasSession)
-                                        return "Start a song or video"
+                                        return themeHub.tr("Start a song or video", "Hãy mở nhạc hoặc video")
                                     const a = MediaService.artist || ""
                                     const alb = MediaService.album || ""
                                     if (a !== "" && alb !== "") return a + "  ·  " + alb
@@ -5463,7 +5623,7 @@ PanelWindow {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: MediaService.isPlaying ? "Pause" : "Play"
+                                    text: MediaService.isPlaying ? themeHub.tr("Pause", "Tạm dừng") : themeHub.tr("Play", "Phát")
                                     font.family: "Segoe UI"
                                     font.pixelSize: 13
                                     font.weight: Font.ExtraBold
@@ -5566,7 +5726,7 @@ PanelWindow {
         color: "transparent"
 
         readonly property int cardShadow: 4
-        readonly property int cardW: 248
+        readonly property int cardW: 268
         property double openedAt: 0
         property bool quitArmed: false
 
@@ -5578,7 +5738,7 @@ PanelWindow {
 
         width: cardW + cardShadow
         height: Math.max(118, trayCol.implicitHeight + 24) + cardShadow
-        x: topBarWindow.barPopupX(width, topBarWindow.anchors.margins.left + rightContentRow.x + trayPill.x + Math.round((trayPill.width - cardW) * 0.5))
+        x: topBarWindow.barPopupX(width, topBarWindow.anchors.margins.left + rightContentRow.x + hRightPostTrayRow.x + trayPill.x + Math.round((trayPill.width - cardW) * 0.5))
         y: topBarWindow.barPopupY(height, themeHub.screenH - height - 60)
 
         onVisibleChanged: {
@@ -5641,19 +5801,41 @@ PanelWindow {
                 width: trayPopupFrame.width - 24
                 spacing: 6
 
-                Text {
-                    text: "SYSTEM TRAY (" + TrayService.items.length + ")"
-                    font.family: "Segoe UI"
-                    font.pixelSize: 10
-                    font.weight: Font.ExtraBold
-                    font.letterSpacing: 1
-                    color: themeHub.phoneMutedInk
+                Item {
+                    width: parent.width
+                    height: trayHeaderTxt.implicitHeight
+
+                    Text {
+                        id: trayHeaderTxt
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: themeHub.tr("SYSTEM TRAY (", "KHAY HỆ THỐNG (") + TrayService.items.length + ")"
+                        font.family: "Segoe UI"
+                        font.pixelSize: 10
+                        font.weight: Font.ExtraBold
+                        font.letterSpacing: 1
+                        color: themeHub.phoneMutedInk
+                    }
+
+                    Text {
+                        readonly property int pCnt: (TrayService.pinnedItems || []).length
+                        readonly property int pCap: themeHub.maxPinnedTraySlots
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: pCnt >= pCap
+                              ? themeHub.tr("BAR FULL (" + pCnt + "/" + pCap + ")", "ĐẦY THANH (" + pCnt + "/" + pCap + ")")
+                              : themeHub.tr("PINNED " + pCnt + "/" + pCap, "ĐÃ GHIM " + pCnt + "/" + pCap)
+                        font.family: "Segoe UI"
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                        color: pCnt >= pCap ? themeHub.accentB : themeHub.phoneMutedInk
+                    }
                 }
 
                 Text {
                     visible: TrayService.items.length === 0
                     width: parent.width
-                    text: "No Windows tray icons found.\n(Explorer taskbar tray inactive)"
+                    text: themeHub.tr("No Windows tray icons found.\n(Explorer taskbar tray inactive)", "Không thấy biểu tượng khay hệ thống.\n(Khay Explorer chưa hoạt động)")
                     wrapMode: Text.Wrap
                     font.family: "Segoe UI"
                     font.pixelSize: 11
@@ -5669,7 +5851,15 @@ PanelWindow {
                     boundsBehavior: Flickable.StopAtBounds
                     model: (typeof TrayService.model !== "undefined" && TrayService.model) ? TrayService.model : TrayService.items
                     delegate: Rectangle {
+                        id: pjskTrayRowItem
                         required property var modelData
+                        readonly property bool isPinned: !!modelData.pinned
+                        readonly property int pCnt: (TrayService.pinnedItems || []).length
+                        readonly property int pCap: themeHub.maxPinnedTraySlots
+                        readonly property int pinOrder: (modelData.pinOrder !== undefined) ? modelData.pinOrder : -1
+                        readonly property bool canMovePrev: isPinned && pinOrder > 0
+                        readonly property bool canMoveNext: isPinned && pinOrder >= 0 && pinOrder < (pCnt - 1)
+                        readonly property bool canPin: isPinned || (pCnt < pCap)
                         width: ListView.view ? ListView.view.width : trayListView.width
                         height: 30
                         radius: 9
@@ -5680,7 +5870,7 @@ PanelWindow {
                         Row {
                             anchors.fill: parent
                             anchors.leftMargin: 8
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: pjskTrayRowItem.isPinned ? 78 : 34
                             spacing: 8
 
                             Image {
@@ -5694,10 +5884,10 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 28
+                                width: Math.max(40, parent.width - 24)
                                 maximumLineCount: 1
                                 elide: Text.ElideRight
-                                text: (modelData.tip || "Tray App").replace(/\r?\n+/g, " · ")
+                                text: (modelData.tip || themeHub.tr("Tray App", "Ứng dụng khay")).replace(/\r?\n+/g, " · ")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
@@ -5707,7 +5897,11 @@ PanelWindow {
 
                         MouseArea {
                             id: trayRowArea
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.right: pjskRowActions.left
+                            anchors.rightMargin: 4
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -5716,6 +5910,110 @@ PanelWindow {
                                 const isRight = (mouse.button === Qt.RightButton)
                                 topBarWindow.trayPopupOpen = false
                                 Qt.callLater(function() { TrayService.activateItem(idx, isRight) })
+                            }
+                        }
+
+                        Row {
+                            id: pjskRowActions
+                            anchors.right: parent.right
+                            anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 3
+
+                            Rectangle {
+                                visible: pjskTrayRowItem.isPinned
+                                width: 19
+                                height: 22
+                                radius: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                opacity: pjskTrayRowItem.canMovePrev ? 1.0 : 0.3
+                                color: pjskMovePrevMa.containsMouse && pjskTrayRowItem.canMovePrev ? themeHub.hoverTint : themeHub.phoneScreenBg
+                                border.width: 1
+                                border.color: themeHub.phoneBorder
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "‹"
+                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
+                                    color: pjskMovePrevMa.containsMouse && pjskTrayRowItem.canMovePrev ? "#1A1B2E" : themeHub.phoneInk
+                                }
+                                MouseArea {
+                                    id: pjskMovePrevMa
+                                    anchors.fill: parent; hoverEnabled: true
+                                    enabled: pjskTrayRowItem.canMovePrev
+                                    cursorShape: pjskTrayRowItem.canMovePrev ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: {
+                                        const key = modelData.pinKey || ""
+                                        Qt.callLater(function() { TrayService.movePinnedKey(key, -1) })
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: pjskTrayRowItem.isPinned
+                                width: 19
+                                height: 22
+                                radius: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                opacity: pjskTrayRowItem.canMoveNext ? 1.0 : 0.3
+                                color: pjskMoveNextMa.containsMouse && pjskTrayRowItem.canMoveNext ? themeHub.hoverTint : themeHub.phoneScreenBg
+                                border.width: 1
+                                border.color: themeHub.phoneBorder
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "›"
+                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
+                                    color: pjskMoveNextMa.containsMouse && pjskTrayRowItem.canMoveNext ? "#1A1B2E" : themeHub.phoneInk
+                                }
+                                MouseArea {
+                                    id: pjskMoveNextMa
+                                    anchors.fill: parent; hoverEnabled: true
+                                    enabled: pjskTrayRowItem.canMoveNext
+                                    cursorShape: pjskTrayRowItem.canMoveNext ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: {
+                                        const key = modelData.pinKey || ""
+                                        Qt.callLater(function() { TrayService.movePinnedKey(key, 1) })
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 22
+                                height: 22
+                                radius: 7
+                                anchors.verticalCenter: parent.verticalCenter
+                                opacity: pjskTrayRowItem.canPin ? 1.0 : 0.35
+                                color: pjskTrayRowItem.isPinned
+                                       ? themeHub.accentA
+                                       : (pjskPinBtnMa.containsMouse && pjskTrayRowItem.canPin ? themeHub.hoverTint : themeHub.phoneScreenBg)
+                                border.width: 1.2
+                                border.color: pjskTrayRowItem.isPinned ? "#1A1B2E" : themeHub.phoneBorder
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 11
+                                    height: 11
+                                    sourceSize.width: 22
+                                    sourceSize.height: 22
+                                    smooth: true
+                                    source: pjskTrayRowItem.isPinned
+                                            ? "qrc:/qml/icons/pin-dark.svg"
+                                            : ((pjskPinBtnMa.containsMouse && pjskTrayRowItem.canPin) || !themeHub.phoneDarkMode
+                                               ? "qrc:/qml/icons/pin-outline-dark.svg"
+                                               : "qrc:/qml/icons/pin-outline-light.svg")
+                                }
+
+                                MouseArea {
+                                    id: pjskPinBtnMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: pjskTrayRowItem.canPin
+                                    cursorShape: pjskTrayRowItem.canPin ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: {
+                                        const idx = modelData.index
+                                        const cap = pjskTrayRowItem.pCap
+                                        Qt.callLater(function() { TrayService.togglePin(idx, cap) })
+                                    }
+                                }
                             }
                         }
                     }
@@ -5752,7 +6050,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Settings"
+                                text: themeHub.tr("Settings", "Cài đặt")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 11
                                 font.weight: Font.Bold
@@ -5791,7 +6089,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: trayPopupWindow.quitArmed ? "Confirm?" : "Quit"
+                                text: trayPopupWindow.quitArmed ? themeHub.tr("Confirm?", "Chắc chứ?") : themeHub.tr("Quit", "Thoát")
                                 font.family: "Segoe UI"
                                 font.pixelSize: 11
                                 font.weight: Font.Black
@@ -6680,13 +6978,13 @@ PanelWindow {
             property int hoveredIdx: -1
             property int shownHoverIdx: 0
             readonly property var fullLabels: [
-                "Lock Screen",
-                "Sleep PC",
-                "Hibernate PC",
-                "Sign Out",
-                "Restart PC",
-                "Shut Down PC",
-                "Quit SekaiDesk"
+                themeHub.tr("Lock Screen", "Khóa màn hình"),
+                themeHub.tr("Sleep PC", "Ngủ (Sleep)"),
+                themeHub.tr("Hibernate PC", "Ngủ đông (Hibernate)"),
+                themeHub.tr("Sign Out", "Đăng xuất"),
+                themeHub.tr("Restart PC", "Khởi động lại"),
+                themeHub.tr("Shut Down PC", "Tắt máy"),
+                themeHub.tr("Quit SekaiDesk", "Thoát SekaiDesk")
             ]
 
             onHoveredIdxChanged: {
@@ -6716,13 +7014,13 @@ PanelWindow {
                 spacing: 8
                 Repeater {
                     model: [
-                        { label: "Lock",     icon: "qrc:/qml/icons/lock-dark.svg",         col: "#E0F2FE", act: "lock" },
-                        { label: "Sleep",    icon: "qrc:/qml/icons/moon-sleep-dark.svg",   col: "#EDE9FE", act: "sleep" },
-                        { label: "Hibern.",  icon: "qrc:/qml/icons/snowflake-dark.svg",    col: "#E0E7FF", act: "hibernate" },
-                        { label: "Sign Out", icon: "qrc:/qml/icons/logout-dark.svg",       col: "#FEF3C7", act: "signout" },
-                        { label: "Restart",  icon: "qrc:/qml/icons/restart-dark.svg",      col: "#FFEDD5", act: "restart" },
-                        { label: "Shut Dn",  icon: "qrc:/qml/icons/power-dark.svg",        col: "#FFE4E6", act: "shutdown" },
-                        { label: "Quit App", icon: "qrc:/qml/icons/close-circle-dark.svg", col: "#FECDD3", act: "quitapp" }
+                        { label: themeHub.tr("Lock", "Khóa"),        icon: "qrc:/qml/icons/lock-dark.svg",         col: "#E0F2FE", act: "lock" },
+                        { label: themeHub.tr("Sleep", "Ngủ"),        icon: "qrc:/qml/icons/moon-sleep-dark.svg",   col: "#EDE9FE", act: "sleep" },
+                        { label: themeHub.tr("Hibern.", "Đông"),     icon: "qrc:/qml/icons/snowflake-dark.svg",    col: "#E0E7FF", act: "hibernate" },
+                        { label: themeHub.tr("Sign Out", "Đăng xuất"), icon: "qrc:/qml/icons/logout-dark.svg",     col: "#FEF3C7", act: "signout" },
+                        { label: themeHub.tr("Restart", "Khởi động"), icon: "qrc:/qml/icons/restart-dark.svg",    col: "#FFEDD5", act: "restart" },
+                        { label: themeHub.tr("Shut Dn", "Tắt máy"),  icon: "qrc:/qml/icons/power-dark.svg",        col: "#FFE4E6", act: "shutdown" },
+                        { label: themeHub.tr("Quit App", "Thoát"),   icon: "qrc:/qml/icons/close-circle-dark.svg", col: "#FECDD3", act: "quitapp" }
                     ]
                     delegate: Item {
                         id: railBtn
@@ -6792,7 +7090,7 @@ PanelWindow {
                                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 16; height: 16; source: modelData.icon; smooth: true }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: railBtn.isQuitArmed ? "Sure?" : modelData.label
+                                    text: railBtn.isQuitArmed ? themeHub.tr("Sure?", "Chắc?") : modelData.label
                                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E"
                                 }
                             }
@@ -6857,7 +7155,7 @@ PanelWindow {
                         id: railTipTxt
                         anchors.centerIn: parent
                         text: (powerRail.shownHoverIdx === 6 && powerRail.quitArmed)
-                              ? "Click again to Quit SekaiDesk"
+                              ? themeHub.tr("Click again to Quit SekaiDesk", "Nhấn lần nữa để Thoát SekaiDesk")
                               : (powerRail.fullLabels[powerRail.shownHoverIdx] || "")
                         font.family: "Segoe UI"
                         font.pixelSize: 13
@@ -7196,7 +7494,7 @@ PanelWindow {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     quickPanelWindow.pickingFile = true
-                                    const url = SystemControl.pickImageFile("Select Phone Banner Image")
+                                    const url = SystemControl.pickImageFile(themeHub.tr("Select Phone Banner Image", "Chọn ảnh bìa điện thoại"))
                                     quickPanelWindow.pickingFile = false
                                     if (url !== "")
                                         themeHub.setQuickPanelBanner(url)
@@ -7261,7 +7559,7 @@ PanelWindow {
                                 Rectangle {
                                     width: 90; height: 34; radius: 17
                                     color: "#FFFFFF"; border.width: 2.5; border.color: "#1A1B2E"
-                                    Text { anchors.centerIn: parent; text: "Banner"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
+                                    Text { anchors.centerIn: parent; text: themeHub.tr("Banner", "Ảnh bìa"); font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                 }
                                 Rectangle {
                                     visible: themeHub.quickPanelBannerUrl !== ""
@@ -7334,7 +7632,7 @@ PanelWindow {
                                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     quickPanelWindow.pickingFile = true
-                                    const url = SystemControl.pickImageFile("Select Phone Avatar Image")
+                                    const url = SystemControl.pickImageFile(themeHub.tr("Select Phone Avatar Image", "Chọn ảnh đại diện"))
                                     quickPanelWindow.pickingFile = false
                                     if (url !== "")
                                         themeHub.setQuickPanelAvatar(url)
@@ -7371,11 +7669,11 @@ PanelWindow {
                             x: 264; y: 258; spacing: 6
                             Repeater {
                                 model: [
-                                    { label: "Settings", icon: "⚙",  svgIcon: "",                             act: "settings", active: false },
-                                    { label: "Refresh",  icon: "↻",  svgIcon: "",                             act: "refresh",  active: false },
-                                    { label: "Edit",     icon: "✎",  svgIcon: "",                             act: "edit",     active: themeHub.editMode },
-                                    { label: GameModeService.autoDetect ? "Game ON" : "Game", icon: "🎮", svgIcon: "", act: "game", active: GameModeService.autoDetect },
-                                    { label: "Power",    icon: "",   svgIcon: "qrc:/qml/icons/power-dark.svg", act: "power",    active: quickPanelWindow.powerMenuOpen }
+                                    { label: themeHub.tr("Settings", "Cài đặt"), icon: "⚙",  svgIcon: "",                             act: "settings", active: false },
+                                    { label: themeHub.tr("Refresh", "Làm mới"),  icon: "↻",  svgIcon: "",                             act: "refresh",  active: false },
+                                    { label: themeHub.tr("Edit", "Sửa"),         icon: "✎",  svgIcon: "",                             act: "edit",     active: themeHub.editMode },
+                                    { label: GameModeService.autoDetect ? themeHub.tr("Game ON", "Game BẬT") : "Game", icon: "🎮", svgIcon: "", act: "game", active: GameModeService.autoDetect },
+                                    { label: themeHub.tr("Power", "Nguồn"),      icon: "",   svgIcon: "qrc:/qml/icons/power-dark.svg", act: "power",    active: quickPanelWindow.powerMenuOpen }
                                 ]
                                 delegate: Item {
                                     required property var modelData
@@ -7507,7 +7805,7 @@ PanelWindow {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     width: parent.width - 36
                                                     Text { width: parent.width; elide: Text.ElideRight; text: SystemControl.networkType === "Offline" ? "Wi-Fi" : SystemControl.networkType; font.pixelSize: 19; font.weight: Font.Black; color: wifiTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
-                                                    Text { width: parent.width; elide: Text.ElideRight; text: SystemControl.localIp || (SystemControl.wifiEnabled ? "Connected" : "OFF"); font.pixelSize: 15; font.weight: Font.Bold; color: wifiTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk }
+                                                    Text { width: parent.width; elide: Text.ElideRight; text: SystemControl.localIp || (SystemControl.wifiEnabled ? themeHub.tr("Connected", "Đã kết nối") : themeHub.tr("OFF", "TẮT")); font.pixelSize: 15; font.weight: Font.Bold; color: wifiTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk }
                                                 }
                                             }
                                             MouseArea {
@@ -7577,7 +7875,7 @@ PanelWindow {
                                                     Text { width: parent.width; elide: Text.ElideRight; text: "Bluetooth"; font.pixelSize: 19; font.weight: Font.Black; color: btTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
                                                     Text {
                                                         width: parent.width; elide: Text.ElideRight
-                                                        text: !SystemControl.bluetoothSupported ? "Unavailable" : (btTile.isOn ? ("ON · " + SystemControl.bluetoothDevices.length + " dev") : "OFF")
+                                                        text: !SystemControl.bluetoothSupported ? themeHub.tr("Unavailable", "Không hỗ trợ") : (btTile.isOn ? (themeHub.tr("ON · ", "BẬT · ") + SystemControl.bluetoothDevices.length + themeHub.tr(" dev", " thiết bị")) : themeHub.tr("OFF", "TẮT"))
                                                         font.pixelSize: 15; font.weight: Font.Bold; color: btTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk
                                                     }
                                                 }
@@ -7650,8 +7948,8 @@ PanelWindow {
                                                 }
                                                 Column {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    Text { text: "Theme"; font.pixelSize: 19; font.weight: Font.Black; color: dmTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
-                                                    Text { text: dmTile.isOn ? "Dark Mode" : "Light Mode"; font.pixelSize: 15; font.weight: Font.Bold; color: dmTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk }
+                                                    Text { text: themeHub.tr("Theme", "Giao diện"); font.pixelSize: 19; font.weight: Font.Black; color: dmTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
+                                                    Text { text: dmTile.isOn ? themeHub.tr("Dark Mode", "Chế độ Tối") : themeHub.tr("Light Mode", "Chế độ Sáng"); font.pixelSize: 15; font.weight: Font.Bold; color: dmTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk }
                                                 }
                                             }
                                             MouseArea {
@@ -7689,8 +7987,8 @@ PanelWindow {
                                                 Text { anchors.verticalCenter: parent.verticalCenter; text: "☕"; font.pixelSize: 24; color: kaTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
                                                 Column {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    Text { text: "Keep Awake"; font.pixelSize: 19; font.weight: Font.Black; color: kaTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
-                                                    Text { text: kaTile.isOn ? "Active (No Sleep)" : "OFF"; font.pixelSize: 15; font.weight: Font.Bold; color: kaTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk }
+                                                    Text { text: themeHub.tr("Keep Awake", "Giữ màn hình"); font.pixelSize: 19; font.weight: Font.Black; color: kaTile.isOn ? "#1A1B2E" : themeHub.phoneInk }
+                                                    Text { text: kaTile.isOn ? themeHub.tr("Active (No Sleep)", "Đang bật (Không tắt)") : themeHub.tr("OFF", "TẮT"); font.pixelSize: 15; font.weight: Font.Bold; color: kaTile.isOn ? "#BF1A1B2E" : themeHub.phoneMutedInk }
                                                 }
                                             }
                                             MouseArea {
@@ -7732,9 +8030,9 @@ PanelWindow {
                                                 Text { anchors.verticalCenter: parent.verticalCenter; text: AudioService.micMuted ? "🔇" : "🎙"; font.family: "Segoe UI Emoji"; font.pixelSize: 22; color: micSlider.active ? "#1A1B2E" : themeHub.phoneInk }
                                                 Column {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    Text { text: "Microphone"; font.pixelSize: 19; font.weight: Font.Black; color: micSlider.active ? "#1A1B2E" : themeHub.phoneInk }
+                                                    Text { text: themeHub.tr("Microphone", "Micro"); font.pixelSize: 19; font.weight: Font.Black; color: micSlider.active ? "#1A1B2E" : themeHub.phoneInk }
                                                     Text {
-                                                        text: !AudioService.micSupported ? "No Mic" : (AudioService.micMuted ? "Muted" : (AudioService.micVolume + "%"))
+                                                        text: !AudioService.micSupported ? themeHub.tr("No Mic", "Không có Mic") : (AudioService.micMuted ? themeHub.tr("Muted", "Đã tắt tiếng") : (AudioService.micVolume + "%"))
                                                         font.pixelSize: 15; font.weight: Font.Black; color: micSlider.active ? "#BF1A1B2E" : themeHub.phoneMutedInk
                                                     }
                                                 }
@@ -7807,9 +8105,9 @@ PanelWindow {
                                                 }
                                                 Column {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    Text { text: "Speaker"; font.pixelSize: 19; font.weight: Font.Black; color: spkSlider.active ? "#1A1B2E" : themeHub.phoneInk }
+                                                    Text { text: themeHub.tr("Speaker", "Loa"); font.pixelSize: 19; font.weight: Font.Black; color: spkSlider.active ? "#1A1B2E" : themeHub.phoneInk }
                                                     Text {
-                                                        text: AudioService.masterMuted ? "Muted" : (AudioService.masterVolume + "%")
+                                                        text: AudioService.masterMuted ? themeHub.tr("Muted", "Đã tắt tiếng") : (AudioService.masterVolume + "%")
                                                         font.pixelSize: 15; font.weight: Font.Black; color: spkSlider.active ? "#BF1A1B2E" : themeHub.phoneMutedInk
                                                     }
                                                 }
@@ -7864,9 +8162,9 @@ PanelWindow {
                                         width: parent.width; height: 28
                                         Row {
                                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                                            Text { text: "☀ BRIGHTNESS"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                            Text { text: themeHub.tr("☀ BRIGHTNESS", "☀ ĐỘ SÁNG"); font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
                                             Text {
-                                                text: brControl.curMon ? ("· " + (brControl.curMon.name || "Monitor")) : ""
+                                                text: brControl.curMon ? ("· " + (brControl.curMon.name || themeHub.tr("Monitor", "Màn hình"))) : ""
                                                 font.pixelSize: 15; font.weight: Font.Bold; color: themeHub.phoneMutedInk
                                             }
                                             Repeater {
@@ -7941,8 +8239,8 @@ PanelWindow {
                                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                                         Repeater {
                                             model: [
-                                                { id: "notifications", label: NotificationService.count > 0 ? ("NOTIFS (" + NotificationService.count + ")") : "NOTIFICATIONS" },
-                                                { id: "display",       label: "DISPLAY" }
+                                                { id: "notifications", label: NotificationService.count > 0 ? (themeHub.tr("NOTIFS (", "THÔNG BÁO (") + NotificationService.count + ")") : themeHub.tr("NOTIFICATIONS", "THÔNG BÁO") },
+                                                { id: "display",       label: themeHub.tr("DISPLAY", "MÀN HÌNH") }
                                             ]
                                             delegate: Rectangle {
                                                 required property var modelData
@@ -8011,7 +8309,7 @@ PanelWindow {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: Math.max(100, parent.width - 245)
                                                 elide: Text.ElideRight
-                                                text: MediaService.hasSession ? (MediaService.title || "Playing") : ("CPU " + WindowTracker.cpuUsage + "% · RAM " + WindowTracker.ramUsage + "%")
+                                                text: MediaService.hasSession ? (MediaService.title || themeHub.tr("Playing", "Đang phát")) : ("CPU " + WindowTracker.cpuUsage + "% · RAM " + WindowTracker.ramUsage + "%")
                                                 font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
                                             }
                                             Row {
@@ -8046,7 +8344,7 @@ PanelWindow {
                                         width: parent.width; height: 30
                                         Text {
                                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                            text: "Notifications (" + NotificationService.count + ")"
+                                            text: themeHub.tr("Notifications (", "Thông báo (") + NotificationService.count + ")"
                                             font.pixelSize: 17; font.weight: Font.Black; color: themeHub.phoneInk
                                         }
                                         Row {
@@ -8066,7 +8364,7 @@ PanelWindow {
                                                 width: clrNotifLbl.implicitWidth + 20; height: 28; radius: 14
                                                 color: clrNotifMa.containsMouse ? "#FCA5A5" : "#FFE4E6"
                                                 border.width: 2; border.color: "#1A1B2E"
-                                                Text { id: clrNotifLbl; anchors.centerIn: parent; text: "Clear all"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                Text { id: clrNotifLbl; anchors.centerIn: parent; text: themeHub.tr("Clear all", "Xóa hết"); font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                                 MouseArea {
                                                     id: clrNotifMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                     onClicked: NotificationService.clearAll()
@@ -8088,24 +8386,24 @@ PanelWindow {
                                                 anchors.centerIn: parent; width: parent.width - 32; spacing: 8
                                                 Text {
                                                     anchors.horizontalCenter: parent.horizontalCenter
-                                                    text: "Notification access required"
+                                                    text: themeHub.tr("Notification access required", "Cần quyền đọc thông báo")
                                                     font.pixelSize: 17; font.weight: Font.Black; color: themeHub.phoneInk
                                                 }
                                                 Text {
                                                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                                                    text: "Enable Windows notification access so SekaiDesk can display live toasts here."
+                                                    text: themeHub.tr("Enable Windows notification access so SekaiDesk can display live toasts here.", "Hãy bật quyền truy cập thông báo Windows để SekaiDesk hiển thị thông báo trực tiếp tại đây.")
                                                     font.pixelSize: 15; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
                                                 }
                                                 Row {
                                                     anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                                                     Rectangle {
                                                         width: 132; height: 34; radius: 17; color: themeHub.accentB; border.width: 2; border.color: "#1A1B2E"
-                                                        Text { anchors.centerIn: parent; text: "Open Settings"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("Open Settings", "Mở Cài đặt"); font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
                                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.openSettings("ms-settings:privacy-notifications") }
                                                     }
                                                     Rectangle {
                                                         width: 86; height: 34; radius: 17; color: themeHub.phoneCardBg; border.width: 2; border.color: themeHub.phoneBorder
-                                                        Text { anchors.centerIn: parent; text: "Retry"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("Retry", "Thử lại"); font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
                                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: NotificationService.refresh() }
                                                     }
                                                 }
@@ -8121,12 +8419,12 @@ PanelWindow {
                                                 anchors.centerIn: parent; spacing: 6
                                                 Text {
                                                     anchors.horizontalCenter: parent.horizontalCenter
-                                                    text: "All caught up"
+                                                    text: themeHub.tr("All caught up", "Không có thông báo mới")
                                                     font.pixelSize: 18; font.weight: Font.Black; color: themeHub.phoneInk
                                                 }
                                                 Text {
                                                     anchors.horizontalCenter: parent.horizontalCenter
-                                                    text: "Live Windows notifications will show up here · " + themeHub.bandName
+                                                    text: themeHub.tr("Live Windows notifications will show up here · ", "Thông báo Windows sẽ hiện tại đây · ") + themeHub.bandName
                                                     font.pixelSize: 15; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
                                                 }
                                             }
@@ -8242,15 +8540,15 @@ PanelWindow {
                                     visible: quickPanelWindow.bottomTab === "display"
                                     width: parent.width; spacing: 12
 
-                                    Text { text: "SCREEN MIRRORING"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneMutedInk }
+                                    Text { text: themeHub.tr("SCREEN MIRRORING", "CHIẾU MÀN HÌNH"); font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneMutedInk }
                                     Row {
                                         width: parent.width; spacing: 8
                                         Repeater {
                                             model: [
-                                                { label: "Main", mode: "internal" },
-                                                { label: "Duplicate", mode: "clone" },
-                                                { label: "Extend", mode: "extend" },
-                                                { label: "2nd Only", mode: "external" }
+                                                { label: themeHub.tr("Main", "Chính"),       mode: "internal" },
+                                                { label: themeHub.tr("Duplicate", "Nhân bản"), mode: "clone" },
+                                                { label: themeHub.tr("Extend", "Mở rộng"),  mode: "extend" },
+                                                { label: themeHub.tr("2nd Only", "Màn 2"),  mode: "external" }
                                             ]
                                             delegate: Rectangle {
                                                 required property var modelData
@@ -8266,7 +8564,7 @@ PanelWindow {
                                         }
                                     }
 
-                                    Text { text: "MONITORS (" + SystemControl.monitors.length + ")"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneMutedInk }
+                                    Text { text: themeHub.tr("MONITORS (", "MÀN HÌNH (") + SystemControl.monitors.length + ")"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneMutedInk }
                                     Flickable {
                                         width: parent.width; height: 150; contentWidth: width; contentHeight: monListCol.implicitHeight + 8; clip: true
                                         Column {
@@ -8278,7 +8576,7 @@ PanelWindow {
                                                     width: monListCol.width; spacing: 4
                                                     Item {
                                                         width: parent.width; height: 24
-                                                        Text { anchors.left: parent.left; text: modelData.name || "Monitor"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Text { anchors.left: parent.left; text: modelData.name || themeHub.tr("Monitor", "Màn hình"); font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
                                                         Text { anchors.right: parent.right; text: modelData.brightness + "%"; font.family: "Consolas"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneDarkMode ? "#FBBF24" : "#D97706" }
                                                     }
                                                     Item {
@@ -8331,12 +8629,12 @@ PanelWindow {
                                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                         width: 94; height: 38; radius: 19
                                         color: themeHub.phonePillBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                        Text { anchors.centerIn: parent; text: "← Back"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("← Back", "← Quay lại"); font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { qpSubOverlay.passwordSsid = ""; quickPanelWindow.subDialog = "" } }
                                     }
                                     Text {
                                         anchors.centerIn: parent
-                                        text: quickPanelWindow.subDialog === "wifi" ? "WI-FI NETWORKS" : "BLUETOOTH DEVICES"
+                                        text: quickPanelWindow.subDialog === "wifi" ? themeHub.tr("WI-FI NETWORKS", "MẠNG WI-FI") : themeHub.tr("BLUETOOTH DEVICES", "THIẾT BỊ BLUETOOTH")
                                         font.pixelSize: 18; font.weight: Font.Black; color: themeHub.phoneInk
                                     }
                                     Rectangle {
@@ -8351,7 +8649,7 @@ PanelWindow {
                                             anchors.centerIn: parent
                                             text: ((quickPanelWindow.subDialog === "wifi" && SystemControl.wifiScanning)
                                                    || (quickPanelWindow.subDialog === "bt" && SystemControl.btScanning))
-                                                  ? "Scanning..." : "Scan"
+                                                  ? themeHub.tr("Scanning...", "Đang quét...") : themeHub.tr("Scan", "Quét")
                                             font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
                                         }
                                         MouseArea {
@@ -8380,7 +8678,7 @@ PanelWindow {
                                         anchors.fill: parent; anchors.margins: 12; spacing: 8
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
-                                            text: "🔒 Password for " + qpSubOverlay.passwordSsid
+                                            text: themeHub.tr("🔒 Password for ", "🔒 Mật khẩu cho ") + qpSubOverlay.passwordSsid
                                             font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
                                         }
                                         Row {
@@ -8406,7 +8704,7 @@ PanelWindow {
                                             }
                                             Rectangle {
                                                 width: 96; height: 42; radius: 12; color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
-                                                Text { anchors.centerIn: parent; text: "Connect"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr("Connect", "Kết nối"); font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
                                                 MouseArea {
                                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
@@ -8420,7 +8718,7 @@ PanelWindow {
                                             }
                                             Rectangle {
                                                 width: 72; height: 42; radius: 12; color: themeHub.phonePillBg; border.width: 2; border.color: themeHub.phoneBorder
-                                                Text { anchors.centerIn: parent; text: "Cancel"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                Text { anchors.centerIn: parent; text: themeHub.tr("Cancel", "Hủy"); font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
                                                 MouseArea {
                                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                     onClicked: { qpSubOverlay.passwordSsid = ""; qpWifiPwInput.text = "" }
@@ -8451,14 +8749,14 @@ PanelWindow {
                                                 border.width: 2.5; border.color: (modelData.connected || isConnecting) ? "#1A1B2E" : themeHub.phoneBorder
                                                 Text {
                                                     x: 18; anchors.verticalCenter: parent.verticalCenter; width: parent.width - (canForget ? 215 : 155); elide: Text.ElideRight
-                                                    text: (modelData.connected ? "✓ " : (modelData.secured && !isKnown ? "🔒 " : "")) + (modelData.ssid || "Hidden Network")
+                                                    text: (modelData.connected ? "✓ " : (modelData.secured && !isKnown ? "🔒 " : "")) + (modelData.ssid || themeHub.tr("Hidden Network", "Mạng ẩn"))
                                                     font.pixelSize: 16; font.weight: Font.Black; color: (modelData.connected || isConnecting) ? "#1A1B2E" : themeHub.phoneInk
                                                 }
                                                 Text {
                                                     anchors.right: canForget ? qpWifiFgtBtn.left : parent.right
                                                     anchors.rightMargin: canForget ? 10 : 18
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    text: isConnecting ? "Connecting..." : ((modelData.signal || 0) + "%")
+                                                    text: isConnecting ? themeHub.tr("Connecting...", "Đang kết nối...") : ((modelData.signal || 0) + "%")
                                                     font.family: "Consolas"; font.pixelSize: 15; font.weight: Font.Black; color: (modelData.connected || isConnecting) ? "#1A1B2E" : themeHub.phoneMutedInk
                                                 }
                                                 MouseArea {
@@ -8484,7 +8782,7 @@ PanelWindow {
                                                     width: 56; height: 28; radius: 14
                                                     color: qpWifiFgtMa.containsMouse ? "#FB7185" : themeHub.phonePillBg
                                                     border.width: 2; border.color: "#1A1B2E"
-                                                    Text { anchors.centerIn: parent; text: "Forget"; font.pixelSize: 11; font.weight: Font.Black; color: qpWifiFgtMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk }
+                                                    Text { anchors.centerIn: parent; text: themeHub.tr("Forget", "Quên"); font.pixelSize: 11; font.weight: Font.Black; color: qpWifiFgtMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk }
                                                     MouseArea {
                                                         id: qpWifiFgtMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                         onClicked: {
@@ -8507,14 +8805,14 @@ PanelWindow {
                                                 border.width: 2.5; border.color: modelData.connected ? "#1A1B2E" : themeHub.phoneBorder
                                                 Text {
                                                     x: 18; anchors.verticalCenter: parent.verticalCenter; width: parent.width - (canForget ? 210 : 140); elide: Text.ElideRight
-                                                    text: modelData.name || "Bluetooth Device"
+                                                    text: modelData.name || themeHub.tr("Bluetooth Device", "Thiết bị Bluetooth")
                                                     font.pixelSize: 16; font.weight: Font.Black; color: modelData.connected ? "#1A1B2E" : themeHub.phoneInk
                                                 }
                                                 Text {
                                                     anchors.right: canForget ? qpBtFgtBtn.left : parent.right
                                                     anchors.rightMargin: canForget ? 10 : 18
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    text: modelData.connected ? "Connected" : (modelData.paired !== false ? "Paired" : "Nearby")
+                                                    text: modelData.connected ? themeHub.tr("Connected", "Đã kết nối") : (modelData.paired !== false ? themeHub.tr("Paired", "Đã ghép đôi") : themeHub.tr("Nearby", "Ở gần"))
                                                     font.pixelSize: 14; font.weight: Font.Black; color: modelData.connected ? "#1A1B2E" : themeHub.phoneMutedInk
                                                 }
                                                 MouseArea {
@@ -8533,7 +8831,7 @@ PanelWindow {
                                                     width: 56; height: 28; radius: 14
                                                     color: qpBtFgtMa.containsMouse ? "#FB7185" : themeHub.phonePillBg
                                                     border.width: 2; border.color: "#1A1B2E"
-                                                    Text { anchors.centerIn: parent; text: "Forget"; font.pixelSize: 11; font.weight: Font.Black; color: qpBtFgtMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk }
+                                                    Text { anchors.centerIn: parent; text: themeHub.tr("Forget", "Quên"); font.pixelSize: 11; font.weight: Font.Black; color: qpBtFgtMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk }
                                                     MouseArea {
                                                         id: qpBtFgtMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                         onClicked: {
@@ -8553,7 +8851,7 @@ PanelWindow {
                                         visible: quickPanelWindow.subDialog === "bt"
                                         width: 170; height: 48; radius: 24
                                         color: themeHub.accentA; border.width: 2.5; border.color: "#1A1B2E"
-                                        Text { anchors.centerIn: parent; text: "+ Add Device"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
+                                        Text { anchors.centerIn: parent; text: themeHub.tr("+ Add Device", "+ Thêm thiết bị"); font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
                                         MouseArea {
                                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                             onClicked: { topBarWindow.quickPanelOpen = false; SystemControl.openAddDeviceDialog() }
@@ -8565,7 +8863,7 @@ PanelWindow {
                                         color: themeHub.phonePillBg; border.width: 2.5; border.color: themeHub.phoneBorder
                                         Text {
                                             anchors.centerIn: parent
-                                            text: quickPanelWindow.subDialog === "wifi" ? "Open Windows Wi-Fi Settings" : "Open Bluetooth Settings"
+                                            text: quickPanelWindow.subDialog === "wifi" ? themeHub.tr("Open Windows Wi-Fi Settings", "Mở Cài đặt Wi-Fi Windows") : themeHub.tr("Open Bluetooth Settings", "Mở Cài đặt Bluetooth Windows")
                                             font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
                                         }
                                         MouseArea {
@@ -8626,13 +8924,13 @@ PanelWindow {
                                             id: alertAppLbl
                                             anchors.centerIn: parent
                                             width: parent.width - 10; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-                                            text: (quickPanelWindow.alertNotifItem && quickPanelWindow.alertNotifItem.app ? quickPanelWindow.alertNotifItem.app : "NOTIFICATION").toUpperCase()
+                                            text: (quickPanelWindow.alertNotifItem && quickPanelWindow.alertNotifItem.app ? quickPanelWindow.alertNotifItem.app : themeHub.tr("NOTIFICATION", "THÔNG BÁO")).toUpperCase()
                                             font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E"
                                         }
                                     }
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: quickPanelWindow.alertNotifItem && quickPanelWindow.alertNotifItem.timeText ? quickPanelWindow.alertNotifItem.timeText : "NOW"
+                                        text: quickPanelWindow.alertNotifItem && quickPanelWindow.alertNotifItem.timeText ? quickPanelWindow.alertNotifItem.timeText : themeHub.tr("NOW", "VỪA XONG")
                                         font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneMutedInk
                                     }
                                 }
@@ -8640,7 +8938,7 @@ PanelWindow {
                                 Text {
                                     width: parent.width
                                     elide: Text.ElideRight
-                                    text: quickPanelWindow.alertNotifItem && quickPanelWindow.alertNotifItem.title ? quickPanelWindow.alertNotifItem.title : "New Notification"
+                                    text: quickPanelWindow.alertNotifItem && quickPanelWindow.alertNotifItem.title ? quickPanelWindow.alertNotifItem.title : themeHub.tr("New Notification", "Thông báo mới")
                                     font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black; color: themeHub.phoneInk
                                 }
 
@@ -8895,12 +9193,16 @@ PanelWindow {
                                 height: 68
 
                                 Row {
+                                    id: landHeaderLeft
                                     anchors.left: parent.left
+                                    anchors.right: landHeaderRight.left
+                                    anchors.rightMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 14
 
                                     // Back button (subpage -> Hub, or Hub -> Phone if opened from QuickPanel)
                                     Item {
+                                        id: landBackWrap
                                         visible: themeHub.settingsSection !== "" || quickPanelWindow.settingsOpenedFromQuick
                                         width: backLbl.implicitWidth + 34; height: 50
                                         anchors.verticalCenter: parent.verticalCenter
@@ -8913,7 +9215,7 @@ PanelWindow {
                                             Text {
                                                 id: backLbl
                                                 anchors.centerIn: parent
-                                                text: themeHub.settingsSection !== "" ? "← HUB" : "← PHONE"
+                                                text: themeHub.settingsSection !== "" ? themeHub.tr("← HUB", "← TRUNG TÂM") : themeHub.tr("← PHONE", "← ĐIỆN THOẠI")
                                                 font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black
                                                 color: landBackMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
                                             }
@@ -8946,31 +9248,50 @@ PanelWindow {
 
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.max(160, landHeaderLeft.width - (landBackWrap.visible ? landBackWrap.width + 14 : 0) - 64)
                                         spacing: 1
                                         Text {
+                                            width: parent.width; elide: Text.ElideRight
                                             text: {
                                                 const s = themeHub.settingsSection
-                                                if (s === "quick") return "01 · QUICK"
-                                                if (s === "general") return "02 · GENERAL"
-                                                if (s === "bar") return "03 · BAR"
-                                                if (s === "desktop") return "04 · DESKTOP"
-                                                if (s === "system") return "05 · HOTKEYS & SYSTEM"
-                                                if (s === "about") return "06 · ABOUT"
-                                                if (s === "presets") return "07 · PRESETS & STORE"
-                                                return "SEKAIDESK SETTINGS"
+                                                if (s === "quick") return themeHub.tr("01 · ALERTS & AUDIO", "01 · THÔNG BÁO & ÂM THANH")
+                                                if (s === "general") return themeHub.tr("02 · COLORS & CLOCK", "02 · MÀU SẮC & ĐỒNG HỒ")
+                                                if (s === "bar") return themeHub.tr("03 · BAR & DOCK", "03 · THANH BAR & DOCK")
+                                                if (s === "desktop") return themeHub.tr("04 · WIDGETS & WALLS", "04 · WIDGET & HÌNH NỀN")
+                                                if (s === "system") return themeHub.tr("05 · HOTKEYS & SYSTEM", "05 · PHÍM TẮT & HỆ THỐNG")
+                                                if (s === "about") return themeHub.tr("06 · ABOUT", "06 · THÔNG TIN")
+                                                if (s === "presets") return themeHub.tr("07 · PRESETS & STORE", "07 · KHO GIAO DIỆN")
+                                                return themeHub.tr("SEKAIDESK SETTINGS", "CÀI ĐẶT SEKAIDESK")
                                             }
-                                            font.family: "Segoe UI"; font.pixelSize: 28; font.weight: Font.Black; color: themeHub.phoneInk
+                                            font.family: "Segoe UI"; font.pixelSize: 25; font.weight: Font.Black; color: themeHub.phoneInk
                                         }
                                         Text {
-                                            text: themeHub.settingsSection === ""
-                                                  ? "Choose a category card to customize your desktop"
-                                                  : "Changes apply live and save automatically"
-                                            font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: {
+                                                const s = themeHub.settingsSection
+                                                if (s === "")
+                                                    return themeHub.tr("Choose what you want to customize — each card shows its live desktop state", "Chọn phần bạn muốn chỉnh — mỗi thẻ đều hiển thị trạng thái hiện tại trên desktop")
+                                                if (s === "quick")
+                                                    return themeHub.tr("Editing: Popups, On-Screen Volume/Brightness OSD & Device Sliders", "Đang chỉnh: Thông báo nổi, OSD âm lượng/độ sáng & Thanh kéo thiết bị")
+                                                if (s === "general")
+                                                    return themeHub.tr("Editing: Unit Color Band, Wallpaper Auto-Tint & Clock / Weather Style", "Đang chỉnh: Bảng màu Unit, Hút màu hình nền & Kiểu Đồng hồ / Thời tiết")
+                                                if (s === "bar")
+                                                    return themeHub.tr("Editing: Bar (" + themeHub.barEdge.toUpperCase() + ") & Dock (" + themeHub.dockEdge.toUpperCase() + ")" + (themeHub.unifiedBarDock ? " · Unified Mode" : " · Split Mode"), "Đang chỉnh: Bar (" + themeHub.barEdge.toUpperCase() + ") & Dock (" + themeHub.dockEdge.toUpperCase() + ")" + (themeHub.unifiedBarDock ? " · Đang gộp" : " · Tách riêng"))
+                                                if (s === "desktop")
+                                                    return themeHub.tr("Editing: Floating Desktop Stickers, Audio Visualizer & Wallpaper", "Đang chỉnh: Widget nổi trên Desktop, Sóng nhạc & Hình nền")
+                                                if (s === "system")
+                                                    return themeHub.tr("Editing: Language, Global Shortcuts, Windows Taskbar Hiding & Game Mode", "Đang chỉnh: Ngôn ngữ, Phím tắt toàn cục, Ẩn Taskbar Windows & Chế độ Game")
+                                                if (s === "about")
+                                                    return themeHub.tr("Viewing: Installed Version, Auto-Updater & Welcome Tour Replay", "Đang xem: Phiên bản hiện tại, Cập nhật tự động & Hướng dẫn khởi đầu")
+                                                return themeHub.tr("Changes apply live and save automatically", "Mọi thay đổi áp dụng ngay lập tức và tự động lưu")
+                                            }
+                                            font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; color: themeHub.accentA
                                         }
                                     }
                                 }
 
                                 Row {
+                                    id: landHeaderRight
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 10
@@ -8996,7 +9317,7 @@ PanelWindow {
 
                                     // Presets & Theme Store pill
                                     Item {
-                                        width: 132; height: 46
+                                        width: 146; height: 46
                                         anchors.verticalCenter: parent.verticalCenter
                                         Rectangle { x: 4; y: 4; width: parent.width; height: parent.height; radius: 14; color: "#1A1B2E" }
                                         Rectangle {
@@ -9009,8 +9330,8 @@ PanelWindow {
                                             border.color: (landPresetsMa.containsMouse || themeHub.settingsSection === "presets") ? "#1A1B2E" : themeHub.phoneBorder
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "🎨 PRESETS"
-                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black
+                                                text: themeHub.tr("🎨 PRESETS", "🎨 GIAO DIỆN")
+                                                font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black
                                                 color: (landPresetsMa.containsMouse || themeHub.settingsSection === "presets") ? "#1A1B2E" : themeHub.phoneInk
                                             }
                                             MouseArea {
@@ -9029,7 +9350,7 @@ PanelWindow {
 
                                     // Integrated Wallpaper Gallery pill
                                     Item {
-                                        width: 124; height: 46
+                                        width: 136; height: 46
                                         anchors.verticalCenter: parent.verticalCenter
                                         Rectangle { x: 4; y: 4; width: parent.width; height: parent.height; radius: 14; color: "#1A1B2E" }
                                         Rectangle {
@@ -9039,8 +9360,8 @@ PanelWindow {
                                             border.width: 3; border.color: landWallsMa.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "🖼 WALLS"
-                                                font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black
+                                                text: themeHub.tr("🖼 WALLS", "🖼 HÌNH NỀN")
+                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black
                                                 color: landWallsMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
                                             }
                                             MouseArea {
@@ -9056,7 +9377,7 @@ PanelWindow {
 
                                     // Edit Mode shortcut pill
                                     Item {
-                                        width: 124; height: 46
+                                        width: 132; height: 46
                                         anchors.verticalCenter: parent.verticalCenter
                                         Rectangle { x: 4; y: 4; width: parent.width; height: parent.height; radius: 14; color: "#1A1B2E" }
                                         Rectangle {
@@ -9066,8 +9387,8 @@ PanelWindow {
                                             border.width: 3; border.color: (themeHub.editMode || landEditMa.containsMouse) ? "#1A1B2E" : themeHub.phoneBorder
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: themeHub.editMode ? "✎ EDITING" : "✎ EDIT"
-                                                font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black
+                                                text: themeHub.editMode ? themeHub.tr("✎ EDITING", "✎ ĐANG SỬA") : themeHub.tr("✎ EDIT", "✎ SỬA BỐ CỤC")
+                                                font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black
                                                 color: (themeHub.editMode || landEditMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
                                             }
                                             MouseArea {
@@ -9109,8 +9430,50 @@ PanelWindow {
                                 }
                             }
 
+                            // ---- Quick Category Strip (when inside any subpage so user can switch 1-click & see where they are) ----
+                            Row {
+                                id: landSubNavStrip
+                                visible: themeHub.settingsSection !== "" && themeHub.settingsSection !== "presets"
+                                x: 58; y: 95
+                                width: parent.width - 82
+                                height: 34
+                                spacing: 8
+                                Repeater {
+                                    model: [
+                                        { id: "quick",   l: themeHub.tr("01 · Alerts & Audio", "01 · Báo & Âm thanh") },
+                                        { id: "general", l: themeHub.tr("02 · Colors & Clock", "02 · Màu & Đồng hồ") },
+                                        { id: "bar",     l: themeHub.tr("03 · Bar & Dock",     "03 · Bar & Dock") },
+                                        { id: "desktop", l: themeHub.tr("04 · Widgets & FX",   "04 · Widget & Nền") },
+                                        { id: "system",  l: themeHub.tr("05 · System & Keys",  "05 · Hệ thống") },
+                                        { id: "about",   l: themeHub.tr("06 · About",          "06 · Thông tin") }
+                                    ]
+                                    delegate: Rectangle {
+                                        id: subNavPill
+                                        required property var modelData
+                                        readonly property bool active: themeHub.settingsSection === modelData.id
+                                        width: (parent.width - 40) / 6
+                                        height: 32; radius: 11
+                                        color: active ? themeHub.accentA : (subNavMa.containsMouse ? themeHub.phoneSubBg : themeHub.phoneCardBg)
+                                        border.width: active ? 2.5 : 2
+                                        border.color: active ? "#1A1B2E" : themeHub.phoneBorder
+                                        Text {
+                                            anchors.centerIn: parent
+                                            width: parent.width - 10; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
+                                            text: subNavPill.modelData.l
+                                            font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black
+                                            color: subNavPill.active ? "#1A1B2E" : themeHub.phoneInk
+                                        }
+                                        MouseArea {
+                                            id: subNavMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: themeHub.settingsSection = subNavPill.modelData.id
+                                        }
+                                    }
+                                }
+                            }
+
                             // ---- Divider line ----
                             Rectangle {
+                                visible: themeHub.settingsSection === "" || themeHub.settingsSection === "presets"
                                 x: 58; y: 94
                                 width: parent.width - 82; height: 3
                                 color: themeHub.phoneInk
@@ -9119,9 +9482,10 @@ PanelWindow {
 
                             // ---- Page Area ----
                             Item {
-                                x: 58; y: 110
+                                x: 58
+                                y: (themeHub.settingsSection !== "" && themeHub.settingsSection !== "presets") ? 136 : 110
                                 width: parent.width - 82
-                                height: parent.height - 130
+                                height: parent.height - ((themeHub.settingsSection !== "" && themeHub.settingsSection !== "presets") ? 154 : 130)
 
                                 // ==== HUB (SekaiPop Brick-Staggered Slanted Keycap Tiles) ====
                                 Item {
@@ -9136,12 +9500,12 @@ PanelWindow {
                                     enabled: isHub
 
                                     readonly property var hubModel: [
-                                        { id: "quick",   num: "01", title: "Quick",            sub: "Notify style, OSD, 2.5D mode & audio",      accent: "#06B6D4", iconSrc: "qrc:/qml/icons/rocket-dark.svg",     stripes: ["#F43F5E", "#F59E0B", "#8B5CF6"] },
-                                        { id: "general", num: "02", title: "General",          sub: "Theme bands, wallpaper palette & clock",    accent: "#F43F5E", iconSrc: "qrc:/qml/icons/palette-dark.svg",    stripes: ["#F59E0B", "#8B5CF6", "#10B981"] },
-                                        { id: "bar",     num: "03", title: "Bar",              sub: "TopBar style, auto-hide & status modules",  accent: "#F59E0B", iconSrc: "qrc:/qml/icons/checklist-dark.svg",  stripes: ["#8B5CF6", "#10B981", "#EC4899"] },
-                                        { id: "desktop", num: "04", title: "Desktop",          sub: "Dock layout, widgets, visualizer & walls",  accent: "#8B5CF6", iconSrc: "qrc:/qml/icons/monitor-dark.svg",    stripes: ["#10B981", "#EC4899", "#06B6D4"] },
-                                        { id: "system",  num: "05", title: "Hotkeys & System", sub: "Shortcuts, Game Mode, taskbar & quit",      accent: "#10B981", iconSrc: "qrc:/qml/icons/command-dark.svg",    stripes: ["#EC4899", "#06B6D4", "#F43F5E"] },
-                                        { id: "about",   num: "06", title: "About",            sub: "SekaiDesk version, build & credits",        accent: "#EC4899", iconSrc: "qrc:/qml/icons/smartphone-dark.svg", stripes: ["#06B6D4", "#F43F5E", "#F59E0B"] }
+                                        { id: "quick",   num: "01", title: themeHub.tr("Alerts & Audio", "Thông báo & Âm thanh"),      sub: themeHub.tr("Notification peek, volume OSD & sliders", "Thông báo nổi, OSD & thanh kéo âm lượng"),    status: themeHub.tr("Notify: ", "Kiểu: ") + themeHub.notifyStyle.toUpperCase(), accent: "#06B6D4", iconSrc: "qrc:/qml/icons/rocket-dark.svg",     stripes: ["#F43F5E", "#F59E0B", "#8B5CF6"] },
+                                        { id: "general", num: "02", title: themeHub.tr("Colors & Clock", "Màu sắc & Đồng hồ"),         sub: themeHub.tr("Unit palettes, wallpaper match & clock", "Bảng màu Unit, hút màu nền & đồng hồ"),       status: themeHub.useCustomPalette ? themeHub.tr("Palette: Wallpaper", "Màu: Hình nền") : (themeHub.bandId.toUpperCase()), accent: "#F43F5E", iconSrc: "qrc:/qml/icons/palette-dark.svg",    stripes: ["#F59E0B", "#8B5CF6", "#10B981"] },
+                                        { id: "bar",     num: "03", title: themeHub.tr("Bar & Dock", "Thanh Bar & Dock"),              sub: themeHub.tr("Edges, styles, auto-hide & dock tools", "Vị trí, kiểu dáng, tự ẩn & tiện ích Dock"),   status: themeHub.unifiedBarDock ? themeHub.tr("Merged: ", "Gộp: ") + themeHub.barEdge.toUpperCase() : (themeHub.barEdge.toUpperCase() + " / " + themeHub.dockEdge.toUpperCase()), accent: "#F59E0B", iconSrc: "qrc:/qml/icons/checklist-dark.svg",  stripes: ["#8B5CF6", "#10B981", "#EC4899"] },
+                                        { id: "desktop", num: "04", title: themeHub.tr("Widgets & FX", "Widget & Hiệu ứng"),           sub: themeHub.tr("Desktop stickers, visualizer & walls", "Widget màn hình, sóng nhạc & hình nền"),     status: VisualizerService.enabled ? themeHub.tr("Waves ON", "Sóng nhạc BẬT") : themeHub.tr("Desktop Stickers", "Widget Nổi"), accent: "#8B5CF6", iconSrc: "qrc:/qml/icons/monitor-dark.svg",    stripes: ["#10B981", "#EC4899", "#06B6D4"] },
+                                        { id: "system",  num: "05", title: themeHub.tr("Hotkeys & System", "Phím tắt & Hệ thống"),     sub: themeHub.tr("Language, shortcuts, Game Mode & taskbar", "Ngôn ngữ, phím tắt, Game Mode & Taskbar"),  status: themeHub.isVi ? "Tiếng Việt" : "English", accent: "#10B981", iconSrc: "qrc:/qml/icons/command-dark.svg",    stripes: ["#EC4899", "#06B6D4", "#F43F5E"] },
+                                        { id: "about",   num: "06", title: themeHub.tr("Updates & About", "Cập nhật & Thông tin"),     sub: themeHub.tr("App updates, setup tour & credits", "Cập nhật bản mới, xem lại onboarding"),       status: "v" + (typeof UpdateService !== "undefined" ? UpdateService.currentVersion : "0.4.1"), accent: "#EC4899", iconSrc: "qrc:/qml/icons/smartphone-dark.svg", stripes: ["#06B6D4", "#F43F5E", "#F59E0B"] }
                                     ]
 
                                     Repeater {
@@ -9161,6 +9525,7 @@ PanelWindow {
                                             num: modelData.num
                                             title: modelData.title
                                             subtitle: modelData.sub
+                                            statusText: modelData.status
                                             iconSource: modelData.iconSrc
                                             accent: modelData.accent
                                             stripeColors: modelData.stripes
@@ -9173,42 +9538,43 @@ PanelWindow {
                                 Row {
                                     visible: themeHub.settingsSection === "quick"
                                     anchors.fill: parent
-                                    spacing: 24
+                                    spacing: 20
 
                                     // Left column: Notifications & Peek
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.5; height: parent.height
+                                        width: (parent.width - 20) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: quickLeftFlick
-                                            anchors.fill: parent; anchors.margins: 22
+                                            anchors.fill: parent; anchors.margins: 18
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
                                             contentWidth: width; contentHeight: quickLeftCol.implicitHeight
                                             Column {
                                                 id: quickLeftCol
-                                                width: quickLeftFlick.width; spacing: 14
-                                                Text { text: "NOTIFICATIONS & PEEK"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                Text { text: "Choose how arriving notifications appear without interfering with the Dock."; wrapMode: Text.WordWrap; width: parent.width; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
+                                                width: quickLeftFlick.width; spacing: 10
+                                                Text { text: themeHub.tr("NOTIFICATIONS & PEEK", "THÔNG BÁO & THẺ NỔI"); font.family: "Segoe UI"; font.pixelSize: 19; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                Text { text: themeHub.tr("Choose how arriving notifications appear without interfering with the Dock.", "Chọn cách thông báo mới hiển thị mà không che mất thanh Dock."); wrapMode: Text.WordWrap; width: parent.width; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
 
                                                 Column {
-                                                    width: parent.width; spacing: 10
+                                                    width: parent.width; spacing: 8
                                                     Repeater {
                                                         model: [
-                                                            { val: "peek",  title: "Phone Peek (Bottom-Right)",  desc: "Mini phone rises bottom-right; auto-falls back to Popup if tight." },
-                                                            { val: "popup", title: "Popup Stack (Top-Right)",   desc: "Clean stacked SekaiPop cards below the TopBar." },
-                                                            { val: "off",   title: "Off (Tray Only)",           desc: "Silent collection in QuickPanel notification inbox." }
+                                                            { val: "peek",  title: themeHub.tr("Phone Peek (Bottom-Right)", "Thẻ Điện thoại (Góc dưới phải)"), desc: themeHub.tr("Mini phone rises bottom-right; auto-falls back to Popup if tight.", "Điện thoại mini trồi lên ở góc dưới phải; tự chuyển sang Popup nếu hẹp.") },
+                                                            { val: "popup", title: themeHub.tr("Popup Stack (Top-Right)", "Thẻ Xếp lớp (Góc trên phải)"),    desc: themeHub.tr("Clean stacked SekaiPop cards below the TopBar.", "Các thẻ SekaiPop gọn gàng xếp dưới thanh Bar.") },
+                                                            { val: "off",   title: themeHub.tr("Off (Tray Only)", "Tắt (Chỉ lưu hộp thư)"),                   desc: themeHub.tr("Silent collection in QuickPanel notification inbox.", "Thu thập im lặng vào hộp thư thông báo của QuickPanel.") }
                                                         ]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.notifyStyle === modelData.val
-                                                            width: parent.width; height: 76; radius: 16
+                                                            width: parent.width; height: 68; radius: 15
                                                             color: sel ? (themeHub.phoneDarkMode ? "#132E36" : "#ECFEFF") : themeHub.phoneSubBg
                                                             border.width: sel ? 3.5 : 2
                                                             border.color: sel ? themeHub.accentA : themeHub.phoneBorder
                                                             Column {
-                                                                anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 16; anchors.right: parent.right; anchors.rightMargin: 16; spacing: 3
-                                                                Text { text: modelData.title; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                                Text { text: modelData.desc; width: parent.width; elide: Text.ElideRight; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
+                                                                anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 14; anchors.right: parent.right; anchors.rightMargin: 14; spacing: 2
+                                                                Text { text: modelData.title; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                                Text { text: modelData.desc; width: parent.width; elide: Text.ElideRight; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
                                                             }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setNotifyStyle(modelData.val) }
                                                         }
@@ -9217,25 +9583,25 @@ PanelWindow {
 
                                                 // Quiet Fullscreen toggle
                                                 Rectangle {
-                                                    width: parent.width; height: 58; radius: 16
+                                                    width: parent.width; height: 50; radius: 14
                                                     color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Text { anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: "Quiet Notifications in Fullscreen"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                    Text { anchors.left: parent.left; anchors.leftMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("Quiet Notifications in Fullscreen", "Im lặng khi Toàn màn hình"); font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
                                                     Rectangle {
-                                                        anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                                                        width: 78; height: 34; radius: 17
+                                                        anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+                                                        width: 72; height: 30; radius: 15
                                                         color: themeHub.notifyQuietFullscreen ? themeHub.accentA : "#CBD5E1"
                                                         border.width: 2.5; border.color: "#1A1B2E"
-                                                        Text { anchors.centerIn: parent; text: themeHub.notifyQuietFullscreen ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        Text { anchors.centerIn: parent; text: themeHub.notifyQuietFullscreen ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                                     }
                                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setNotifyQuietFullscreen(!themeHub.notifyQuietFullscreen) }
                                                 }
 
                                                 // Test notification button
                                                 Rectangle {
-                                                    width: parent.width; height: 52; radius: 16
+                                                    width: parent.width; height: 46; radius: 14
                                                     color: testNotifMa.containsMouse ? themeHub.accentB : themeHub.accentA
                                                     border.width: 3; border.color: "#1A1B2E"
-                                                    Text { anchors.centerIn: parent; text: "🔔 SEND TEST NOTIFICATION"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
+                                                    Text { anchors.centerIn: parent; text: themeHub.tr("🔔 SEND TEST NOTIFICATION", "🔔 GỬI THÔNG BÁO THỬ"); font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
                                                     MouseArea {
                                                         id: testNotifMa
                                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -9248,42 +9614,43 @@ PanelWindow {
 
                                     // Right column: OSD, Phone 2.5D & Quick Hardware
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.5; height: parent.height
+                                        width: (parent.width - 20) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: quickRightFlick
-                                            anchors.fill: parent; anchors.margins: 22
+                                            anchors.fill: parent; anchors.margins: 18
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
                                             contentWidth: width; contentHeight: quickRightCol.implicitHeight
                                             Column {
                                                 id: quickRightCol
-                                                width: quickRightFlick.width; spacing: 14
-                                                Text { text: "CHASSIS, OSD & QUICK TOGGLES"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                width: quickRightFlick.width; spacing: 8
+                                                Text { text: themeHub.tr("CHASSIS, OSD & QUICK TOGGLES", "KHUNG MÁY, OSD & BẬT TẮT NHANH"); font.family: "Segoe UI"; font.pixelSize: 19; font.weight: Font.Black; color: themeHub.phoneInk }
 
                                                 Repeater {
                                                     model: [
-                                                        { label: "Dark Surface (Night Mode)", sub: "Dim QuickPanel phone & Settings cards for low-light use", val: themeHub.phoneDarkMode, act: "phoneDark" },
-                                                        { label: "2.5D Tilted Phone Chassis", sub: "Extruded metallic depth walls & 3D flip", val: themeHub.phoneMode, act: "phone" },
-                                                        { label: "SekaiPop On-Screen Display (OSD)", sub: "Show pill HUD on Volume / Brightness / Dark Mode", val: themeHub.osdEnabled, act: "osd" },
-                                                        { label: "System Dark Mode", sub: "Toggle Windows dark/light app theme", val: SystemControl.darkMode, act: "dark" },
-                                                        { label: "Master Audio Mute", sub: "Current volume: " + AudioService.masterVolume + "%", val: AudioService.masterMuted, act: "mute" }
+                                                        { label: themeHub.tr("Dark Surface (Night Mode)", "Giao diện Tối (Ban đêm)"),             sub: themeHub.tr("Dim QuickPanel phone & Settings cards for low-light use", "Làm tối điện thoại QuickPanel & thẻ Cài đặt dịu mắt hơn"),   val: themeHub.phoneDarkMode, act: "phoneDark" },
+                                                        { label: themeHub.tr("2.5D Tilted Phone Chassis", "Khung Điện thoại Nghiêng 2.5D"),        sub: themeHub.tr("Extruded metallic depth walls & 3D flip", "Cạnh viền kim loại nổi khối & hiệu ứng lật 3D"),                              val: themeHub.phoneMode,     act: "phone" },
+                                                        { label: themeHub.tr("SekaiPop On-Screen Display (OSD)", "Hiển thị nổi SekaiPop (OSD)"),   sub: themeHub.tr("Show pill HUD on Volume / Brightness / Dark Mode", "Hiện thanh trạng thái khi chỉnh Âm lượng / Độ sáng / Giao diện"), val: themeHub.osdEnabled,    act: "osd" },
+                                                        { label: themeHub.tr("System Dark Mode", "Chế độ Tối Hệ thống (Windows)"),                 sub: themeHub.tr("Toggle Windows dark/light app theme", "Bật / tắt giao diện Sáng / Tối của ứng dụng Windows"),                        val: SystemControl.darkMode, act: "dark" },
+                                                        { label: themeHub.tr("Master Audio Mute", "Tắt tiếng Tổng (Master Mute)"),                 sub: themeHub.tr("Current volume: ", "Âm lượng hiện tại: ") + AudioService.masterVolume + "%",                                            val: AudioService.masterMuted, act: "mute" }
                                                     ]
                                                     delegate: Rectangle {
                                                         required property var modelData
-                                                        width: parent.width; height: 78; radius: 16
+                                                        width: parent.width; height: 62; radius: 14
                                                         color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
                                                         Column {
-                                                            anchors.left: parent.left; anchors.leftMargin: 16; anchors.right: swBadge.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 3
-                                                            Text { text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                            Text { text: modelData.sub; width: parent.width; elide: Text.ElideRight; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
+                                                            anchors.left: parent.left; anchors.leftMargin: 14; anchors.right: swBadge.left; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                                                            Text { text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Text { text: modelData.sub; width: parent.width; elide: Text.ElideRight; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
                                                         }
                                                         Rectangle {
                                                             id: swBadge
-                                                            anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                                                            width: 78; height: 34; radius: 17
+                                                            anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+                                                            width: 72; height: 30; radius: 15
                                                             color: modelData.val ? themeHub.accentA : "#CBD5E1"
                                                             border.width: 2.5; border.color: "#1A1B2E"
-                                                            Text { anchors.centerIn: parent; text: modelData.val ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
+                                                            Text { anchors.centerIn: parent; text: modelData.val ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                                         }
                                                         MouseArea {
                                                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -9301,13 +9668,13 @@ PanelWindow {
                                                 // Mic Mute quick pill
                                                 Rectangle {
                                                     visible: AudioService.micSupported
-                                                    width: parent.width; height: 56; radius: 16
+                                                    width: parent.width; height: 46; radius: 14
                                                     color: AudioService.micMuted ? "#FFE4E6" : "#ECFDF5"
                                                     border.width: 2.5; border.color: "#1A1B2E"
                                                     Text {
                                                         anchors.centerIn: parent
-                                                        text: AudioService.micMuted ? "🎙 MICROPHONE MUTED (CLICK TO UNMUTE)" : "🎙 MICROPHONE ACTIVE (" + AudioService.micVolume + "%)"
-                                                        font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E"
+                                                        text: AudioService.micMuted ? themeHub.tr("🎙 MICROPHONE MUTED (CLICK TO UNMUTE)", "🎙 MICRO ĐÃ TẮT (NHẤN ĐỂ BẬT)") : themeHub.tr("🎙 MICROPHONE ACTIVE (", "🎙 MICRO ĐANG BẬT (") + AudioService.micVolume + "%)"
+                                                        font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
                                                     }
                                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: AudioService.toggleMicMute() }
                                                 }
@@ -9320,35 +9687,36 @@ PanelWindow {
                                 Row {
                                     visible: themeHub.settingsSection === "general"
                                     anchors.fill: parent
-                                    spacing: 24
+                                    spacing: 20
 
                                     // Left: Theme Bands & Wallpaper Match
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.5; height: parent.height
+                                        width: (parent.width - 20) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: genLeftFlick
-                                            anchors.fill: parent; anchors.margins: 22
+                                            anchors.fill: parent; anchors.margins: 18
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
                                             contentWidth: width; contentHeight: genLeftCol.implicitHeight
                                             Column {
                                                 id: genLeftCol
-                                                width: genLeftFlick.width; spacing: 14
-                                                Text { text: "UNIT BAND PALETTES"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                width: genLeftFlick.width; spacing: 10
+                                                Text { text: themeHub.tr("UNIT BAND PALETTES", "BẢNG MÀU NHÓM NHẠC (UNIT BAND)"); font.family: "Segoe UI"; font.pixelSize: 19; font.weight: Font.Black; color: themeHub.phoneInk }
                                                 Grid {
-                                                    columns: 2; columnSpacing: 12; rowSpacing: 12; width: parent.width
+                                                    columns: 2; columnSpacing: 10; rowSpacing: 10; width: parent.width
                                                     Repeater {
                                                         model: themeHub.bands
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: !themeHub.useCustomPalette && themeHub.bandId === modelData.id
-                                                            width: (parent.width - 12) * 0.5; height: 78; radius: 16
+                                                            width: (parent.width - 10) * 0.5; height: 70; radius: 15
                                                             color: sel ? (themeHub.phoneDarkMode ? "#172E33" : "#F0FDFA") : themeHub.phoneSubBg
                                                             border.width: sel ? 3.5 : 2; border.color: sel ? modelData.A : themeHub.phoneBorder
                                                             Row {
-                                                                anchors.fill: parent; anchors.margins: 12; spacing: 12
+                                                                anchors.fill: parent; anchors.margins: 10; spacing: 10
                                                                 Rectangle {
-                                                                    width: 46; height: 46; radius: 14; anchors.verticalCenter: parent.verticalCenter
+                                                                    width: 42; height: 42; radius: 12; anchors.verticalCenter: parent.verticalCenter
                                                                     gradient: Gradient {
                                                                         GradientStop { position: 0.0; color: modelData.B }
                                                                         GradientStop { position: 1.0; color: modelData.A }
@@ -9357,10 +9725,10 @@ PanelWindow {
                                                                 }
                                                                 Column {
                                                                     anchors.verticalCenter: parent.verticalCenter
-                                                                    width: parent.width - 58
+                                                                    width: parent.width - 52
                                                                     spacing: 2
-                                                                    Text { text: modelData.shortName; font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: modelData.A }
-                                                                    Text { width: parent.width; elide: Text.ElideRight; text: modelData.name; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                                    Text { text: modelData.shortName; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: modelData.A }
+                                                                    Text { width: parent.width; elide: Text.ElideRight; text: modelData.name; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                 }
                                                             }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setBand(modelData.id) }
@@ -9370,15 +9738,15 @@ PanelWindow {
 
                                                 // Wallpaper Match button
                                                 Rectangle {
-                                                    width: parent.width; height: 64; radius: 16
+                                                    width: parent.width; height: 54; radius: 15
                                                     color: themeHub.useCustomPalette ? (themeHub.phoneDarkMode ? "#132E36" : "#ECFEFF") : themeHub.phoneSubBg
                                                     border.width: themeHub.useCustomPalette ? 3.5 : 2.5; border.color: themeHub.useCustomPalette ? themeHub.accentA : themeHub.phoneBorder
                                                     Row {
                                                         anchors.centerIn: parent; spacing: 10
-                                                        Text { text: "🎨"; font.family: "Segoe UI Emoji"; font.pixelSize: 22 }
+                                                        Text { text: "🎨"; font.family: "Segoe UI Emoji"; font.pixelSize: 20 }
                                                         Text {
-                                                            text: themeHub.useCustomPalette ? "WALLPAPER MATCH ACTIVE (RE-EXTRACT)" : "MATCH PALETTE TO CURRENT WALLPAPER"
-                                                            font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            text: themeHub.useCustomPalette ? themeHub.tr("WALLPAPER MATCH ACTIVE (RE-EXTRACT)", "ĐANG ĐỒNG BỘ MÀU HÌNH NỀN (QUÉT LẠI)") : themeHub.tr("MATCH PALETTE TO CURRENT WALLPAPER", "LẤY MÀU CHỦ ĐẠO TỪ HÌNH NỀN HIỆN TẠI")
+                                                            font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk
                                                         }
                                                     }
                                                     MouseArea {
@@ -9393,17 +9761,17 @@ PanelWindow {
 
                                                 // Live Wallpaper Sync toggle (Wallpaper Engine / Lively / Dynamic)
                                                 Rectangle {
-                                                    width: parent.width; height: 50; radius: 14
+                                                    width: parent.width; height: 48; radius: 14
                                                     color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
                                                     Row {
                                                         anchors { left: parent.left; leftMargin: 14; right: sekaiLiveWpSwitch.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
                                                         Column {
                                                             width: parent.width; spacing: 1
-                                                            Text { text: "LIVE WALLPAPER SYNC"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Text { text: themeHub.tr("LIVE WALLPAPER SYNC", "ĐỒNG BỘ HÌNH NỀN ĐỘNG"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
                                                             Text {
                                                                 width: parent.width; elide: Text.ElideRight
                                                                 text: WallpaperService.liveWallpaperSource !== ""
-                                                                      ? ("Active: " + WallpaperService.liveWallpaperSource)
+                                                                      ? (themeHub.tr("Active: ", "Đang dùng: ") + WallpaperService.liveWallpaperSource)
                                                                       : "Wallpaper Engine · Lively · Dynamic"
                                                                 font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold; color: themeHub.phoneMutedInk
                                                             }
@@ -9412,12 +9780,12 @@ PanelWindow {
                                                     Rectangle {
                                                         id: sekaiLiveWpSwitch
                                                         anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                                                        width: 62; height: 30; radius: 15
+                                                        width: 62; height: 28; radius: 14
                                                         color: WallpaperService.liveWallpaperSync ? themeHub.accentA : themeHub.phonePillBg
                                                         border.width: 2; border.color: themeHub.phoneBorder
                                                         Text {
                                                             anchors.centerIn: parent
-                                                            text: WallpaperService.liveWallpaperSync ? "ON" : "OFF"
+                                                            text: WallpaperService.liveWallpaperSync ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT")
                                                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black
                                                             color: WallpaperService.liveWallpaperSync ? "#FFFFFF" : themeHub.phoneInk
                                                         }
@@ -9441,33 +9809,34 @@ PanelWindow {
 
                                     // Right: Clock & Weather Settings
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.5; height: parent.height
+                                        width: (parent.width - 20) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: genRightFlick
-                                            anchors.fill: parent; anchors.margins: 22
+                                            anchors.fill: parent; anchors.margins: 18
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
                                             contentWidth: width; contentHeight: genRightCol.implicitHeight
                                             Column {
                                                 id: genRightCol
-                                                width: genRightFlick.width; spacing: 14
-                                                Text { text: "CLOCK & WEATHER"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                width: genRightFlick.width; spacing: 10
+                                                Text { text: themeHub.tr("CLOCK & WEATHER", "ĐỒNG HỒ & THỜI TIẾT"); font.family: "Segoe UI"; font.pixelSize: 19; font.weight: Font.Black; color: themeHub.phoneInk }
 
                                                 // Weather City input
                                                 Row {
                                                     width: parent.width; spacing: 10
                                                     Rectangle {
-                                                        width: parent.width - 216; height: 50; radius: 14
+                                                        width: parent.width - 216; height: 46; radius: 14
                                                         color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
                                                         clip: true
                                                         TextInput {
                                                             id: landCityInput
-                                                            anchors.fill: parent; anchors.margins: 12
+                                                            anchors.fill: parent; anchors.margins: 10
                                                             verticalAlignment: Text.AlignVCenter
                                                             clip: true
                                                             selectByMouse: true
                                                             text: WeatherService.city
-                                                            font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Bold; color: themeHub.phoneInk
+                                                            font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold; color: themeHub.phoneInk
                                                             onAccepted: WeatherService.setCity(text.trim())
                                                             Keys.onEscapePressed: event => {
                                                                 qpKeyCatcher.forceActiveFocus()
@@ -9483,13 +9852,13 @@ PanelWindow {
                                                         }
                                                     }
                                                     Rectangle {
-                                                        width: 98; height: 50; radius: 14; color: themeHub.accentA; border.width: 2.5; border.color: "#1A1B2E"
-                                                        Text { anchors.centerIn: parent; text: "APPLY"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        width: 98; height: 46; radius: 14; color: themeHub.accentA; border.width: 2.5; border.color: "#1A1B2E"
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("APPLY", "ÁP DỤNG"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
                                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WeatherService.setCity(landCityInput.text.trim()) }
                                                     }
                                                     Rectangle {
-                                                        width: 98; height: 50; radius: 14; color: themeHub.phonePillBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                        Text { anchors.centerIn: parent; text: "↻ SYNC"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        width: 98; height: 46; radius: 14; color: themeHub.phonePillBg; border.width: 2.5; border.color: themeHub.phoneBorder
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("↻ SYNC", "↻ ĐỒNG BỘ"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
                                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WeatherService.refresh() }
                                                     }
                                                 }
@@ -9502,23 +9871,23 @@ PanelWindow {
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.weatherUnit === modelData.v
-                                                            width: 74; height: 44; radius: 12
+                                                            width: 72; height: 40; radius: 12
                                                             color: sel ? themeHub.accentA : themeHub.phonePillBg
                                                             border.width: 2.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setWeatherUnit(modelData.v) }
                                                         }
                                                     }
                                                     Item { width: 8; height: 1 }
                                                     Repeater {
-                                                        model: [{ l: "CARD", v: "card" }, { l: "COMPACT", v: "compact" }]
+                                                        model: [{ l: themeHub.tr("CARD", "THẺ LỚN"), v: "card" }, { l: themeHub.tr("COMPACT", "GỌN"), v: "compact" }]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.weatherStyle === modelData.v
-                                                            width: 120; height: 44; radius: 12
+                                                            width: 118; height: 40; radius: 12
                                                             color: sel ? themeHub.accentB : themeHub.phonePillBg
                                                             border.width: 2.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setWeatherStyle(modelData.v) }
                                                         }
                                                     }
@@ -9528,14 +9897,14 @@ PanelWindow {
                                                 Row {
                                                     width: parent.width; spacing: 10
                                                     Repeater {
-                                                        model: [{ l: "KEYS", v: 0 }, { l: "TOWER", v: 1 }, { l: "STICKER", v: 2 }, { l: "STACK", v: 3 }]
+                                                        model: [{ l: themeHub.tr("KEYS", "PHÍM CƠ"), v: 0 }, { l: themeHub.tr("TOWER", "THÁP ĐỨNG"), v: 1 }, { l: "STICKER", v: 2 }, { l: themeHub.tr("STACK", "XẾP CHỒNG"), v: 3 }]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.clockStyle === modelData.v
-                                                            width: (parent.width - 30) / 4; height: 46; radius: 12
+                                                            width: (parent.width - 30) / 4; height: 42; radius: 12
                                                             color: sel ? themeHub.accentA : themeHub.phonePillBg
                                                             border.width: 2.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setClockStyle(modelData.v) }
                                                         }
                                                     }
@@ -9544,20 +9913,20 @@ PanelWindow {
                                                 // Clock toggles
                                                 Repeater {
                                                     model: [
-                                                        { l: "24-Hour Clock Format", val: themeHub.clock24h, k: "24h" },
-                                                        { l: "Show Seconds on Clock Widget", val: themeHub.clockSeconds, k: "sec" },
-                                                        { l: "Show Date on Clock Widget", val: themeHub.clockShowDate, k: "date" }
+                                                        { l: themeHub.tr("24-Hour Clock Format", "Định dạng 24 giờ"),                 val: themeHub.clock24h,      k: "24h" },
+                                                        { l: themeHub.tr("Show Seconds on Clock Widget", "Hiện giây trên Đồng hồ"),   val: themeHub.clockSeconds,  k: "sec" },
+                                                        { l: themeHub.tr("Show Date on Clock Widget", "Hiện ngày tháng trên Đồng hồ"), val: themeHub.clockShowDate, k: "date" }
                                                     ]
                                                     delegate: Rectangle {
                                                         required property var modelData
-                                                        width: parent.width; height: 54; radius: 14
+                                                        width: parent.width; height: 48; radius: 14
                                                         color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                        Text { anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Text { anchors.left: parent.left; anchors.leftMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
                                                         Rectangle {
-                                                            anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                                                            width: 74; height: 32; radius: 16
+                                                            anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+                                                            width: 72; height: 30; radius: 15
                                                             color: modelData.val ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
-                                                            Text { anchors.centerIn: parent; text: modelData.val ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
+                                                            Text { anchors.centerIn: parent; text: modelData.val ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                                                         }
                                                         MouseArea {
                                                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -9578,103 +9947,174 @@ PanelWindow {
                                 Row {
                                     visible: themeHub.settingsSection === "bar"
                                     anchors.fill: parent
-                                    spacing: 24
+                                    spacing: 18
 
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.45; height: parent.height
+                                        width: (parent.width - 18) * 0.48; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: barLeftFlick
-                                            anchors.fill: parent; anchors.margins: 22
+                                            anchors.fill: parent; anchors.margins: 16
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
                                             contentWidth: width; contentHeight: barLeftCol.implicitHeight
                                             Column {
                                                 id: barLeftCol
-                                                width: barLeftFlick.width; spacing: 14
-                                                Text { text: "BAR STYLE & EDGE"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                width: barLeftFlick.width; spacing: 8
+                                                Item {
+                                                    width: parent.width; height: 24
+                                                    Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("STATUS BAR STYLE & EDGE", "KIỂU & VỊ TRÍ THANH BAR"); font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                    Rectangle {
+                                                        visible: themeHub.unifiedBarDock
+                                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                                        width: barUniBadgeTxt.implicitWidth + 14; height: 22; radius: 11
+                                                        color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
+                                                        Text { id: barUniBadgeTxt; anchors.centerIn: parent; text: themeHub.tr("UNIFIED", "GỘP DOCK"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                    }
+                                                }
+                                                Text { text: themeHub.tr("Status bar holding Clock, Weather, Tray & Active App.", "Thanh trạng thái chứa Đồng hồ, Thời tiết, Tray & App đang mở."); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk; elide: Text.ElideRight; width: parent.width }
+
                                                 Row {
-                                                    width: parent.width; spacing: 10
+                                                    width: parent.width; spacing: 8
                                                     Repeater {
                                                         model: [
-                                                            { id: "transparent", name: "Transparent", desc: "Floating islands" },
-                                                            { id: "blur",        name: "Blur",        desc: "Frosted glass" },
-                                                            { id: "straight",    name: "Straight",    desc: "Solid edge" }
+                                                            { id: "transparent", name: themeHub.tr("Transparent", "Trong suốt"), desc: themeHub.tr("Floating islands", "Cụm đảo nổi") },
+                                                            { id: "blur",        name: themeHub.tr("Blur", "Kính mờ"),           desc: themeHub.tr("Frosted glass", "Làm mờ nền") },
+                                                            { id: "straight",    name: themeHub.tr("Straight", "Nền đặc"),       desc: themeHub.tr("Solid edge", "Liền cạnh") }
                                                         ]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.barStyle === modelData.id
-                                                            width: (parent.width - 20) / 3; height: 84; radius: 16
+                                                            width: (parent.width - 16) / 3; height: 54; radius: 13
                                                             color: sel ? "#FEF3C7" : themeHub.phoneSubBg
-                                                            border.width: sel ? 3.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                            border.width: sel ? 3 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
                                                             Column {
-                                                                anchors.centerIn: parent; spacing: 4; width: parent.width - 14
-                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
-                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.desc; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: sel ? "#475569" : themeHub.phoneMutedInk; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
+                                                                anchors.centerIn: parent; spacing: 2; width: parent.width - 10
+                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
+                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.desc; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: sel ? "#475569" : themeHub.phoneMutedInk; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
                                                             }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setBarStyle(modelData.id) }
                                                         }
                                                     }
                                                 }
+
                                                 // 4-Edge Selector
-                                                Column {
+                                                Row {
                                                     width: parent.width; spacing: 8
-                                                    Item {
-                                                        width: parent.width; height: 22
-                                                        Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "SCREEN EDGE"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneMutedInk }
-                                                        Rectangle {
-                                                            visible: themeHub.unifiedBarDock
-                                                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                                            width: barUniBadgeTxt.implicitWidth + 16; height: 22; radius: 11
-                                                            color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
-                                                            Text { id: barUniBadgeTxt; anchors.centerIn: parent; text: "UNIFIED WITH DOCK"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                    Repeater {
+                                                        model: [
+                                                            { id: "top",    l: themeHub.tr("TOP", "TRÊN") },
+                                                            { id: "bottom", l: themeHub.tr("BOT", "DƯỚI") },
+                                                            { id: "left",   l: themeHub.tr("LEFT", "TRÁI") },
+                                                            { id: "right",  l: themeHub.tr("RIGHT", "PHẢI") }
+                                                        ]
+                                                        delegate: Rectangle {
+                                                            required property var modelData
+                                                            readonly property bool sel: themeHub.barEdge === modelData.id
+                                                            width: (parent.width - 24) / 4; height: 36; radius: 11
+                                                            color: sel ? themeHub.accentA : themeHub.phonePillBg
+                                                            border.width: sel ? 3 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setBarEdge(modelData.id) }
                                                         }
                                                     }
-                                                    Row {
-                                                        width: parent.width; spacing: 8
-                                                        Repeater {
-                                                            model: [
-                                                                { id: "top", l: "TOP" },
-                                                                { id: "bottom", l: "BOT" },
-                                                                { id: "left", l: "LEFT" },
-                                                                { id: "right", l: "RIGHT" }
-                                                            ]
-                                                            delegate: Rectangle {
-                                                                required property var modelData
-                                                                readonly property bool sel: themeHub.barEdge === modelData.id
-                                                                width: (parent.width - 24) / 4; height: 46; radius: 12
-                                                                color: sel ? themeHub.accentA : themeHub.phonePillBg
-                                                                border.width: sel ? 3 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                                Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
-                                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setBarEdge(modelData.id) }
+                                                }
+
+                                                // Visibility Mode: Auto-Hide vs No-Hide
+                                                Row {
+                                                    width: parent.width; spacing: 8
+                                                    Repeater {
+                                                        model: [
+                                                            { val: true,  l: themeHub.tr("AUTO-HIDE", "TỰ ẨN"),   desc: themeHub.tr("Auto-hide on focus", "Tự ẩn khi focus app") },
+                                                            { val: false, l: themeHub.tr("NO-HIDE", "LUÔN HIỆN"), desc: themeHub.tr("Always reserve", "Giữ cố định mép màn") }
+                                                        ]
+                                                        delegate: Rectangle {
+                                                            id: barHideBtn
+                                                            required property var modelData
+                                                            readonly property bool sel: themeHub.barAutoHide === modelData.val
+                                                            width: (parent.width - 8) * 0.5; height: 46; radius: 13
+                                                            color: sel ? themeHub.accentB : themeHub.phoneSubBg
+                                                            border.width: sel ? 2.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                            Column {
+                                                                anchors.centerIn: parent; spacing: 1; width: parent.width - 10
+                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: barHideBtn.modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: barHideBtn.sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: barHideBtn.modelData.desc; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: barHideBtn.sel ? "#334155" : themeHub.phoneMutedInk }
+                                                            }
+                                                            MouseArea {
+                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: themeHub.setBarAutoHide(modelData.val)
                                                             }
                                                         }
                                                     }
                                                 }
-                                                // Visibility Mode: Auto-Hide vs No-Hide
-                                                Row {
-                                                    width: parent.width; spacing: 10
+
+                                                Rectangle { width: parent.width; height: 2; color: themeHub.phoneBorder; opacity: 0.2 }
+
+                                                Text { text: themeHub.tr("VISIBLE TOPBAR MODULES", "CÁC MÔ-ĐUN TRÊN THANH BAR"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                Grid {
+                                                    columns: 2; columnSpacing: 8; rowSpacing: 6; width: parent.width
                                                     Repeater {
                                                         model: [
-                                                            { val: true,  l: "AUTO-HIDE", desc: "Hide on overlap" },
-                                                            { val: false, l: "NO-HIDE",   desc: "Always reserve" }
+                                                            { label: themeHub.tr("Active Window", "App đang mở"),  val: themeHub.barShowActiveWindow, k: "win" },
+                                                            { label: themeHub.tr("Media Pill", "Thanh phát nhạc"), val: themeHub.barShowMedia,        k: "media" },
+                                                            { label: themeHub.tr("CPU / GPU / RAM", "Thông số PC"),val: themeHub.barShowStats,        k: "stats" },
+                                                            { label: themeHub.tr("System Tray", "Khay hệ thống"),  val: themeHub.barShowTray,         k: "tray" },
+                                                            { label: themeHub.tr("Weather", "Thời tiết"),          val: themeHub.barShowWeather,      k: "weather" },
+                                                            { label: themeHub.tr("Date & Clock", "Ngày & Giờ"),    val: themeHub.barShowClock,        k: "clock" },
+                                                            { label: themeHub.tr("Battery", "Pin Laptop"),         val: themeHub.barShowBattery,      k: "bat" }
                                                         ]
                                                         delegate: Rectangle {
                                                             required property var modelData
-                                                            readonly property bool sel: themeHub.barAutoHide === modelData.val
-                                                            width: (parent.width - 10) * 0.5; height: 68; radius: 16
-                                                            color: sel ? themeHub.accentB : themeHub.phoneSubBg
-                                                            border.width: sel ? 3 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Column {
-                                                                anchors.centerIn: parent; spacing: 3
-                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
-                                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.desc; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: sel ? "#334155" : themeHub.phoneMutedInk }
+                                                            width: (parent.width - 8) * 0.5; height: 38; radius: 11
+                                                            color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
+                                                            Text { anchors.left: parent.left; anchors.leftMargin: 10; anchors.right: barModTogglePill.left; anchors.rightMargin: 6; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Rectangle {
+                                                                id: barModTogglePill
+                                                                anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                                                width: 52; height: 24; radius: 12
+                                                                color: modelData.val ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: modelData.val ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
                                                             }
                                                             MouseArea {
                                                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                                 onClicked: {
-                                                                    themeHub.setBarAutoHide(modelData.val)
-                                                                    if (themeHub.unifiedBarDock)
-                                                                        themeHub.setDockAutoHide(modelData.val)
+                                                                    if (modelData.k === "win") themeHub.setBarShowActiveWindow(!themeHub.barShowActiveWindow)
+                                                                    else if (modelData.k === "media") themeHub.setBarShowMedia(!themeHub.barShowMedia)
+                                                                    else if (modelData.k === "stats") themeHub.setBarShowStats(!themeHub.barShowStats)
+                                                                    else if (modelData.k === "tray") themeHub.setBarShowTray(!themeHub.barShowTray)
+                                                                    else if (modelData.k === "weather") themeHub.setBarShowWeather(!themeHub.barShowWeather)
+                                                                    else if (modelData.k === "clock") themeHub.setBarShowClock(!themeHub.barShowClock)
+                                                                    else if (modelData.k === "bat") themeHub.setBarShowBattery(!themeHub.barShowBattery)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    // 8th slot in 2x4 grid: Media Pill Visualizer selector
+                                                    Rectangle {
+                                                        width: (parent.width - 8) * 0.5; height: 38; radius: 11
+                                                        color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
+                                                        Row {
+                                                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6; spacing: 4
+                                                            Text {
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                width: parent.width - 126; elide: Text.ElideRight
+                                                                text: themeHub.tr("Viz", "Sóng")
+                                                                font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            }
+                                                            Repeater {
+                                                                model: [
+                                                                    { id: "bars", l: themeHub.tr("BAR", "CỘT") },
+                                                                    { id: "wave", l: themeHub.tr("WAV", "SÓNG") },
+                                                                    { id: "off",  l: themeHub.tr("OFF", "TẮT") }
+                                                                ]
+                                                                delegate: Rectangle {
+                                                                    required property var modelData
+                                                                    readonly property bool sel: themeHub.barMediaVizStyle === modelData.id
+                                                                    width: 38; height: 24; radius: 8; anchors.verticalCenter: parent.verticalCenter
+                                                                    color: sel ? themeHub.accentB : themeHub.phoneCardBg
+                                                                    border.width: sel ? 2 : 1.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                                    Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setBarMediaVizStyle(modelData.id) }
                                                                 }
                                                             }
                                                         }
@@ -9684,266 +10124,191 @@ PanelWindow {
                                         }
                                     }
 
+                                    // Right column of 03 BAR & DOCK: APP DOCK & UTILITY MODULES
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.55; height: parent.height
+                                        width: (parent.width - 18) * 0.52; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
-                                            id: barRightFlick
-                                            anchors.fill: parent; anchors.margins: 20
+                                            id: barDockRightFlick
+                                            anchors.fill: parent; anchors.margins: 16
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
-                                            contentWidth: width; contentHeight: barRightCol.implicitHeight
+                                            interactive: contentHeight > height
+                                            contentWidth: width; contentHeight: barDockRightCol.implicitHeight
                                             Column {
-                                                id: barRightCol
-                                                width: barRightFlick.width; spacing: 10
-                                                Text { text: "VISIBLE TOPBAR MODULES"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                Repeater {
-                                                    model: [
-                                                        { label: "Active App Badge & Window Title", val: themeHub.barShowActiveWindow, k: "win" },
-                                                        { label: "SekaiPop Media Pill",             val: themeHub.barShowMedia,        k: "media" },
-                                                        { label: "CPU / GPU / RAM Telemetry Pills", val: themeHub.barShowStats,        k: "stats" },
-                                                        { label: "System Tray Pill",                val: themeHub.barShowTray,         k: "tray" },
-                                                        { label: "Weather Temperature Pill",        val: themeHub.barShowWeather,      k: "weather" },
-                                                        { label: "Date & Clock Pill",               val: themeHub.barShowClock,        k: "clock" },
-                                                        { label: "Laptop Battery Indicator Pill",   val: themeHub.barShowBattery,      k: "bat" }
-                                                    ]
-                                                    delegate: Rectangle {
-                                                        required property var modelData
-                                                        width: parent.width; height: 50; radius: 14
-                                                        color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                        Text { anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                        Rectangle {
-                                                            anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                                                            width: 72; height: 30; radius: 15
-                                                            color: modelData.val ? themeHub.accentA : "#CBD5E1"; border.width: 2.5; border.color: "#1A1B2E"
-                                                            Text { anchors.centerIn: parent; text: modelData.val ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                        }
-                                                        MouseArea {
-                                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                            onClicked: {
-                                                                if (modelData.k === "win") themeHub.setBarShowActiveWindow(!themeHub.barShowActiveWindow)
-                                                                else if (modelData.k === "media") themeHub.setBarShowMedia(!themeHub.barShowMedia)
-                                                                else if (modelData.k === "stats") themeHub.setBarShowStats(!themeHub.barShowStats)
-                                                                else if (modelData.k === "tray") themeHub.setBarShowTray(!themeHub.barShowTray)
-                                                                else if (modelData.k === "weather") themeHub.setBarShowWeather(!themeHub.barShowWeather)
-                                                                else if (modelData.k === "clock") themeHub.setBarShowClock(!themeHub.barShowClock)
-                                                                else if (modelData.k === "bat") themeHub.setBarShowBattery(!themeHub.barShowBattery)
-                                                            }
-                                                        }
+                                                id: barDockRightCol
+                                                width: barDockRightFlick.width; spacing: 7
+                                                Item {
+                                                    width: parent.width; height: 24
+                                                    Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("DOCK STYLE, EDGE & UTILITIES", "KIỂU DOCK, VỊ TRÍ & TIỆN ÍCH"); font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                    Rectangle {
+                                                        visible: themeHub.unifiedBarDock
+                                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                                        width: dockUniBadgeTxt.implicitWidth + 14; height: 22; radius: 11
+                                                        color: themeHub.accentB; border.width: 2; border.color: "#1A1B2E"
+                                                        Text { id: dockUniBadgeTxt; anchors.centerIn: parent; text: themeHub.tr("UNIFIED @ ", "GỘP @ ") + themeHub.barEdge.toUpperCase(); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
                                                     }
                                                 }
-                                                Rectangle {
-                                                    width: parent.width; height: 58; radius: 14
-                                                    color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Text {
-                                                        anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                                                        text: "MEDIA PILL VISUALIZER"
-                                                        font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
-                                                    }
-                                                    Row {
-                                                        anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                                                        spacing: 8
-                                                        Repeater {
-                                                            model: [
-                                                                { id: "bars", l: "BARS" },
-                                                                { id: "wave", l: "WAVE" },
-                                                                { id: "off",  l: "OFF" }
-                                                            ]
-                                                            delegate: Rectangle {
-                                                                required property var modelData
-                                                                readonly property bool sel: themeHub.barMediaVizStyle === modelData.id
-                                                                width: 74; height: 34; radius: 10
-                                                                color: sel ? themeHub.accentB : themeHub.phoneCardBg
-                                                                border.width: sel ? 2.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                                Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
-                                                                MouseArea {
-                                                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: themeHub.setBarMediaVizStyle(modelData.id)
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                                Text { text: themeHub.tr("App Launcher Dock & running taskbar icons.", "Thanh Dock chứa icon app ghim & app đang chạy."); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk; elide: Text.ElideRight; width: parent.width }
 
-                                // ==== SUBPAGE 04: DESKTOP ====
-                                Row {
-                                    visible: themeHub.settingsSection === "desktop"
-                                    anchors.fill: parent
-                                    spacing: 24
-
-                                    // Left: Dock customization
-                                    Rectangle {
-                                        width: (parent.width - 24) * 0.5; height: parent.height
-                                        radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
-                                        Flickable {
-                                            id: dskLeftFlick
-                                            anchors.fill: parent; anchors.margins: 20
-                                            clip: true; boundsBehavior: Flickable.StopAtBounds
-                                            contentWidth: width; contentHeight: dskLeftCol.implicitHeight
-                                            Column {
-                                                id: dskLeftCol
-                                                width: dskLeftFlick.width; spacing: 10
-                                                Text { text: "DOCK STYLE & KEYS"; font.family: "Segoe UI"; font.pixelSize: 20; font.weight: Font.Black; color: themeHub.phoneInk }
-
-                                                // Dock Outer Pill Style
                                                 Row {
                                                     width: parent.width; spacing: 8
                                                     Repeater {
-                                                        model: [{ id: "float", l: "FLOAT" }, { id: "capsule", l: "CAPSULE" }, { id: "transparent", l: "CLEAR" }]
+                                                        model: [
+                                                            { id: "float",       l: themeHub.tr("FLOAT", "NỔI TÁCH") },
+                                                            { id: "capsule",     l: themeHub.tr("CAPSULE", "VIÊN CONG") },
+                                                            { id: "blur",        l: themeHub.tr("BLUR", "KÍNH MỜ") },
+                                                            { id: "transparent", l: themeHub.tr("CLEAR", "TRONG SUỐT") }
+                                                        ]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.dockStyle === modelData.id
-                                                            width: (parent.width - 16) / 3; height: 42; radius: 12
+                                                            width: (parent.width - 24) / 4; height: 36; radius: 11
                                                             color: sel ? themeHub.accentA : themeHub.phonePillBg
                                                             border.width: 2.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setDockStyle(modelData.id) }
                                                         }
                                                     }
                                                 }
 
-                                                // Icon Roundness (Auto vs Round Circle vs Square Keycap)
                                                 Row {
                                                     width: parent.width; spacing: 8
                                                     Repeater {
                                                         model: [
-                                                            { id: "auto",   l: "ICONS: AUTO" },
-                                                            { id: "circle", l: "ROUND ICONS" },
-                                                            { id: "square", l: "SQUARE KEYCAPS" }
+                                                            { id: "auto",   l: themeHub.tr("ICONS: AUTO", "ICON: TỰ ĐỘNG") },
+                                                            { id: "circle", l: themeHub.tr("ROUND ICONS", "BO TRÒN") },
+                                                            { id: "square", l: themeHub.tr("SQUARE KEYCAPS", "PHÍM VUÔNG") }
                                                         ]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.dockIconShape === modelData.id
-                                                            width: (parent.width - 16) / 3; height: 40; radius: 11
+                                                            width: (parent.width - 16) / 3; height: 34; radius: 10
                                                             color: sel ? themeHub.accentB : themeHub.phonePillBg
                                                             border.width: sel ? 2.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setDockIconShape(modelData.id) }
                                                         }
                                                     }
                                                 }
 
-                                                // Dock Tile Size stepped slider (40..64)
                                                 Rectangle {
-                                                    width: parent.width; height: 52; radius: 14
-                                                    color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
+                                                    width: parent.width; height: 42; radius: 12
+                                                    color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
                                                     Row {
-                                                        anchors.fill: parent; anchors.margins: 9; spacing: 6
-                                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "SIZE (" + themeHub.dockTileSize + "px)"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk; width: 116 }
+                                                        anchors.fill: parent; anchors.margins: 7; spacing: 5
+                                                        Text { anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("SIZE (", "CỠ (") + themeHub.dockTileSize + "px)"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk; width: 104 }
                                                         Repeater {
                                                             model: [40, 44, 48, 52, 56, 60, 64]
                                                             delegate: Rectangle {
                                                                 required property int modelData
                                                                 readonly property bool sel: themeHub.dockTileSize === modelData
-                                                                width: 50; height: 34; radius: 9; anchors.verticalCenter: parent.verticalCenter
+                                                                width: 52; height: 28; radius: 8; anchors.verticalCenter: parent.verticalCenter
                                                                 color: sel ? themeHub.accentB : themeHub.phoneCardBg
                                                                 border.width: 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                                Text { anchors.centerIn: parent; text: String(modelData); font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                                Text { anchors.centerIn: parent; text: String(modelData); font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setDockTileSize(modelData) }
                                                             }
                                                         }
                                                     }
                                                 }
 
-                                                // Magnification toggle
                                                 Rectangle {
-                                                    width: parent.width; height: 46; radius: 13; color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Text { anchors.left: parent.left; anchors.leftMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: "Dock Hover Magnification"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                    width: parent.width; height: 38; radius: 12; color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
+                                                    Text { anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("Dock Hover Magnification", "Phóng to Icon khi rê chuột"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
                                                     Rectangle {
-                                                        anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                                                        width: 68; height: 28; radius: 14; color: themeHub.dockMagnify ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
-                                                        Text { anchors.centerIn: parent; text: themeHub.dockMagnify ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                                                        width: 60; height: 24; radius: 12; color: themeHub.dockMagnify ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
+                                                        Text { anchors.centerIn: parent; text: themeHub.dockMagnify ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                                     }
                                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setDockMagnify(!themeHub.dockMagnify) }
                                                 }
 
-                                                // Dock Edge & Visibility Mode
-                                                Rectangle {
-                                                    visible: themeHub.unifiedBarDock
-                                                    width: parent.width; height: 34; radius: 11
-                                                    color: themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5"
-                                                    border.width: 2; border.color: "#1A1B2E"
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: "AUTO UNIFIED STRIP ACTIVE · Merged with Bar on " + themeHub.barEdge.toUpperCase()
-                                                        font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black
-                                                        color: themeHub.phoneDarkMode ? themeHub.accentA : "#0F766E"
-                                                    }
-                                                }
                                                 Row {
                                                     width: parent.width; spacing: 8
                                                     Repeater {
                                                         model: [
-                                                            { id: "bottom", l: "BOT" },
-                                                            { id: "top",    l: "TOP" },
-                                                            { id: "left",   l: "LEFT" },
-                                                            { id: "right",  l: "RIGHT" }
+                                                            { id: "bottom", l: themeHub.tr("BOT", "DƯỚI") },
+                                                            { id: "top",    l: themeHub.tr("TOP", "TRÊN") },
+                                                            { id: "left",   l: themeHub.tr("LEFT", "TRÁI") },
+                                                            { id: "right",  l: themeHub.tr("RIGHT", "PHẢI") }
                                                         ]
                                                         delegate: Rectangle {
                                                             required property var modelData
                                                             readonly property bool sel: themeHub.dockEdge === modelData.id
-                                                            width: (parent.width - 24) / 4; height: 40; radius: 10
+                                                            width: (parent.width - 24) / 4; height: 34; radius: 10
                                                             color: sel ? themeHub.accentA : themeHub.phonePillBg
                                                             border.width: sel ? 2.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setDockEdge(modelData.id) }
                                                         }
                                                     }
                                                 }
 
-                                                // Auto-hide vs No-hide toggle
                                                 Row {
                                                     width: parent.width; spacing: 8
                                                     Repeater {
                                                         model: [
-                                                            { val: true,  l: "AUTO-HIDE (Dodge)" },
-                                                            { val: false, l: "NO-HIDE (Pinned)" }
+                                                            { val: true,  l: themeHub.tr("Auto-hide on app focus", "Tự động ẩn khi focus app") },
+                                                            { val: false, l: themeHub.tr("NO-HIDE (Pinned)", "LUÔN HIỆN (Ghim cố định)") }
                                                         ]
                                                         delegate: Rectangle {
+                                                            id: dockHideBtn
                                                             required property var modelData
                                                             readonly property bool sel: (themeHub.unifiedBarDock ? themeHub.barAutoHide : themeHub.dockAutoHide) === modelData.val
-                                                            width: (parent.width - 8) * 0.5; height: 42; radius: 12
+                                                            width: (parent.width - 8) * 0.5; height: 36; radius: 11
                                                             color: sel ? themeHub.accentB : themeHub.phoneSubBg
                                                             border.width: sel ? 2.5 : 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; width: parent.width - 10; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: dockHideBtn.modelData.l; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: dockHideBtn.sel ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea {
                                                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                                 onClicked: {
-                                                                    themeHub.setDockAutoHide(modelData.val)
                                                                     if (themeHub.unifiedBarDock)
                                                                         themeHub.setBarAutoHide(modelData.val)
+                                                                    else
+                                                                        themeHub.setDockAutoHide(modelData.val)
                                                                 }
                                                             }
                                                         }
                                                     }
                                                 }
 
-                                                // Dock utility keycap pills (4x2 grid)
+                                                Text {
+                                                    text: themeHub.tr("DOCK UTILITY MODULES", "MÔ-ĐUN TIỆN ÍCH TRÊN DOCK")
+                                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneMutedInk
+                                                }
                                                 Grid {
-                                                    columns: 4; columnSpacing: 8; rowSpacing: 8; width: parent.width
+                                                    columns: 4; columnSpacing: 6; rowSpacing: 6; width: parent.width
                                                     Repeater {
                                                         model: [
-                                                            { l: "Finder",    val: themeHub.dockShowFinder,    k: "finder" },
-                                                            { l: "Clip",      val: themeHub.dockShowClipboard, k: "clip" },
-                                                            { l: "Shelf",     val: themeHub.dockShowDropShelf, k: "drop" },
-                                                            { l: "Timer",     val: themeHub.dockShowTimer,     k: "timer" },
-                                                            { l: "Files",     val: themeHub.dockShowFiles,     k: "files" },
-                                                            { l: "Trash",     val: themeHub.dockShowTrash,     k: "trash" },
-                                                            { l: "Media",     val: themeHub.dockShowMedia,     k: "media" }
+                                                            { ic: "finder",    l: "Spotlight",                       val: themeHub.dockShowFinder,    k: "finder" },
+                                                            { ic: "clipboard", l: "Clip",                            val: themeHub.dockShowClipboard, k: "clip" },
+                                                            { ic: "dropshelf", l: themeHub.tr("Shelf", "Kệ thả"),    val: themeHub.dockShowDropShelf, k: "drop" },
+                                                            { ic: "timer",     l: themeHub.tr("Timer", "Hẹn giờ"),   val: themeHub.dockShowTimer,     k: "timer" },
+                                                            { ic: "files",     l: themeHub.tr("Files", "Tệp tin"),   val: themeHub.dockShowFiles,     k: "files" },
+                                                            { ic: "trash",     l: themeHub.tr("Trash", "Rác"),       val: themeHub.dockShowTrash,     k: "trash" },
+                                                            { ic: "media",     l: themeHub.tr("Media", "Nhạc"),      val: themeHub.dockShowMedia,     k: "media" }
                                                         ]
                                                         delegate: Rectangle {
+                                                            id: pjDockUtilPill
                                                             required property var modelData
-                                                            width: (parent.width - 24) / 4; height: 46; radius: 12
+                                                            width: (parent.width - 18) / 4; height: 42; radius: 11
                                                             color: modelData.val ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
-                                                            border.width: 2.5; border.color: themeHub.phoneBorder
-                                                            Text { anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            border.width: 2; border.color: themeHub.phoneBorder
+                                                            Row {
+                                                                anchors.left: parent.left; anchors.leftMargin: 7; anchors.right: dockUtilBadge.left; anchors.rightMargin: 4
+                                                                anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                                                                Image {
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    width: 17; height: 17; sourceSize.width: 48; sourceSize.height: 48; smooth: true
+                                                                    source: "qrc:/qml/icons/dock-pjsk/" + pjDockUtilPill.modelData.ic + ".png"
+                                                                }
+                                                                Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 22; elide: Text.ElideRight; text: pjDockUtilPill.modelData.l; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            }
                                                             Rectangle {
-                                                                anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
-                                                                width: 44; height: 24; radius: 12; color: modelData.val ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: modelData.val ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                id: dockUtilBadge
+                                                                anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                                                                width: 36; height: 20; radius: 10; color: modelData.val ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: modelData.val ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
                                                             }
                                                             MouseArea {
                                                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -9963,50 +10328,86 @@ PanelWindow {
                                             }
                                         }
                                     }
+                                }
 
-                                    // Right: Widgets, Visualizer & Wallpaper Selector
+                                // ==== SUBPAGE 04: WIDGETS & WALLPAPERS ====
+                                Row {
+                                    visible: themeHub.settingsSection === "desktop"
+                                    anchors.fill: parent
+                                    spacing: 20
+
+                                    // Left: Floating Desktop Widgets & Wallpapers
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.5; height: parent.height
+                                        width: (parent.width - 20) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
-                                            id: dskRightFlick
-                                            anchors.fill: parent; anchors.margins: 20
+                                            id: dskWidgetsFlick
+                                            anchors.fill: parent; anchors.margins: 18
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
-                                            contentWidth: width; contentHeight: dskRightCol.implicitHeight
+                                            interactive: contentHeight > height
+                                            contentWidth: width; contentHeight: dskWidgetsCol.implicitHeight
                                             Column {
-                                                id: dskRightCol
-                                                width: dskRightFlick.width; spacing: 12
-                                                Text { text: "WIDGETS, VISUALIZER & WALLPAPER"; font.family: "Segoe UI"; font.pixelSize: 20; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                id: dskWidgetsCol
+                                                width: dskWidgetsFlick.width; spacing: 12
+                                                Item {
+                                                    width: parent.width; height: 28
+                                                    Text {
+                                                        anchors.left: parent.left; anchors.right: resetPjskWidgetsBtn.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                                        elide: Text.ElideRight
+                                                        text: themeHub.tr("DESKTOP WIDGETS & WALLPAPER", "WIDGET MÀN HÌNH & HÌNH NỀN")
+                                                        font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Black; color: themeHub.phoneInk
+                                                    }
+                                                    Rectangle {
+                                                        id: resetPjskWidgetsBtn
+                                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                                        width: 112; height: 28; radius: 14
+                                                        color: resetPjskWidgetsMa.containsMouse ? themeHub.accentB : themeHub.phonePillBg
+                                                        border.width: 2; border.color: "#1A1B2E"
+                                                        Text {
+                                                            anchors.centerIn: parent; text: themeHub.tr("↺ Reset", "↺ Đặt lại vị trí")
+                                                            font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E"
+                                                        }
+                                                        MouseArea {
+                                                            id: resetPjskWidgetsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            onClicked: themeHub.resetWidgetPositions()
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    text: themeHub.tr("Affects: Floating sticker widgets on desktop (drag/resize via Edit Mode).", "Áp dụng cho: Các widget nổi trên desktop (kéo/đổi cỡ bằng Chế độ chỉnh sửa).")
+                                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
+                                                    wrapMode: Text.WordWrap; width: parent.width
+                                                }
 
                                                 // Desktop widgets grid (all 7 SekaiDesk widgets + "+ Photo" Polaroid adder)
                                                 Grid {
                                                     columns: 4; columnSpacing: 8; rowSpacing: 8; width: parent.width
                                                     Repeater {
                                                         model: [
-                                                            { k: "clock",    l: "Clock" },
-                                                            { k: "weather",  l: "Weather" },
-                                                            { k: "calendar", l: "Calendar" },
-                                                            { k: "profile",  l: "Profile" },
-                                                            { k: "todo",     l: "To-Do" },
-                                                            { k: "notes",    l: "Notes" },
-                                                            { k: "lyrics",   l: "Lyrics" },
-                                                            { k: "__photo",  l: "+ Photo" }
+                                                            { k: "clock",    l: themeHub.tr("Clock", "Đồng hồ") },
+                                                            { k: "weather",  l: themeHub.tr("Weather", "Thời tiết") },
+                                                            { k: "calendar", l: themeHub.tr("Calendar", "Lịch") },
+                                                            { k: "profile",  l: themeHub.tr("Profile", "Hồ sơ") },
+                                                            { k: "todo",     l: themeHub.tr("To-Do", "Việc làm") },
+                                                            { k: "notes",    l: themeHub.tr("Notes", "Ghi chú") },
+                                                            { k: "lyrics",   l: themeHub.tr("Lyrics", "Lời nhạc") },
+                                                            { k: "__photo",  l: themeHub.tr("+ Photo", "+ Ảnh") }
                                                         ]
                                                         delegate: Rectangle {
                                                             id: widChip
                                                             required property var modelData
                                                             readonly property bool isPhoto: modelData.k === "__photo"
                                                             readonly property bool on: !isPhoto && themeHub.widgetVisible(modelData.k)
-                                                            width: (parent.width - 24) / 4; height: 46; radius: 13
+                                                            width: (parent.width - 24) / 4; height: 48; radius: 13
                                                             color: isPhoto ? "#FFF1F2" : (widChip.on ? themeHub.accentA : themeHub.phonePillBg)
                                                             border.width: 2.5; border.color: (isPhoto || widChip.on) ? "#1A1B2E" : themeHub.phoneBorder
-                                                            Text { anchors.centerIn: parent; text: isPhoto ? modelData.l : ((widChip.on ? "✓ " : "") + modelData.l); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: (isPhoto || widChip.on) ? "#1A1B2E" : themeHub.phoneInk }
+                                                            Text { anchors.centerIn: parent; text: isPhoto ? modelData.l : ((widChip.on ? "✓ " : "") + modelData.l); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: (isPhoto || widChip.on) ? "#1A1B2E" : themeHub.phoneInk }
                                                             MouseArea {
                                                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                                 onClicked: {
                                                                     if (widChip.isPhoto) {
                                                                         quickPanelWindow.pickingFile = true
-                                                                        const p = SystemControl.pickImageFile("Add Polaroid Photo Frame")
+                                                                        const p = SystemControl.pickImageFile(themeHub.tr("Add Polaroid Photo Frame", "Thêm khung ảnh Polaroid"))
                                                                         quickPanelWindow.pickingFile = false
                                                                         if (p && p.length > 0)
                                                                             themeHub.addImageFrame(p)
@@ -10019,47 +10420,13 @@ PanelWindow {
                                                     }
                                                 }
 
-                                                // Visualizer toggle + all 11 styles (GPU shaders + Canvas)
-                                                Rectangle {
-                                                    width: parent.width; height: visInnerCol.implicitHeight + 24; radius: 16; color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Column {
-                                                        id: visInnerCol
-                                                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                                                        spacing: 10
-                                                        Item {
-                                                            width: parent.width; height: 30
-                                                            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "AUDIO VISUALIZER"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                            Rectangle {
-                                                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                                                width: 74; height: 30; radius: 15; color: VisualizerService.enabled ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: VisualizerService.enabled ? "ON" : "OFF"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VisualizerService.enabled = !VisualizerService.enabled }
-                                                            }
-                                                        }
-                                                        Grid {
-                                                            width: parent.width; columns: 4; columnSpacing: 6; rowSpacing: 6
-                                                            Repeater {
-                                                                model: ["tide", "ribbons", "aurora", "pulse", "scope", "mirror", "ring", "dots", "sekai", "bars", "wave"]
-                                                                delegate: Rectangle {
-                                                                    required property string modelData
-                                                                    readonly property bool sel: VisualizerService.style === modelData
-                                                                    width: (parent.width - 18) / 4; height: 40; radius: 10
-                                                                    color: sel ? themeHub.accentB : themeHub.phoneCardBg
-                                                                    border.width: 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
-                                                                    Text { anchors.centerIn: parent; text: modelData.toUpperCase(); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
-                                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VisualizerService.style = modelData }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                                Rectangle { width: parent.width; height: 2; color: themeHub.phoneBorder; opacity: 0.25 }
 
-                                                // Integrated Landscape Phone Wallpaper Gallery button
                                                 Rectangle {
                                                     width: parent.width; height: 52; radius: 16
                                                     color: openWallMa.containsMouse ? themeHub.accentB : themeHub.accentA
                                                     border.width: 3; border.color: "#1A1B2E"
-                                                    Text { anchors.centerIn: parent; text: "🖼 OPEN WALLPAPER GALLERY"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
+                                                    Text { anchors.centerIn: parent; text: themeHub.tr("🖼 OPEN WALLPAPER GALLERY", "🖼 MỞ THƯ VIỆN HÌNH NỀN"); font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
                                                     MouseArea {
                                                         id: openWallMa
                                                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -10070,22 +10437,94 @@ PanelWindow {
                                                     width: parent.width; spacing: 12
                                                     Rectangle {
                                                         width: (parent.width - 12) * 0.5; height: 50; radius: 14; color: themeHub.phonePillBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                        Text { anchors.centerIn: parent; text: "🎲 RANDOM WALLPAPER"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("🎲 RANDOM WALLPAPER", "🎲 ĐỔI HÌNH NỀN NGẪU NHIÊN"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
                                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperService.nextRandomWallpaper() }
                                                     }
                                                     Rectangle {
                                                         width: (parent.width - 12) * 0.5; height: 50; radius: 14; color: themeHub.phonePillBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                        Text { anchors.centerIn: parent; text: "🖼 PICK PROFILE AVATAR"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("🖼 PICK PROFILE AVATAR", "🖼 ĐỔI ẢNH ĐẠI DIỆN"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk }
                                                         MouseArea {
                                                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                             onClicked: {
                                                                 quickPanelWindow.pickingFile = true
-                                                                const p = SystemControl.pickImageFile("Choose Profile Avatar Image")
+                                                                const p = SystemControl.pickImageFile(themeHub.tr("Choose Profile Avatar Image", "Chọn ảnh đại diện hồ sơ"))
                                                                 quickPanelWindow.pickingFile = false
                                                                 if (p && p.length > 0) themeHub.setProfileAvatar(p)
                                                             }
                                                         }
                                                     }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Right: Audio Visualizer & Styles
+                                    Rectangle {
+                                        width: (parent.width - 20) * 0.5; height: parent.height
+                                        radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
+                                        Flickable {
+                                            id: dskRightFlick
+                                            anchors.fill: parent; anchors.margins: 18
+                                            clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
+                                            contentWidth: width; contentHeight: dskRightCol.implicitHeight
+                                            Column {
+                                                id: dskRightCol
+                                                width: dskRightFlick.width; spacing: 12
+
+                                                // Visualizer toggle + all 11 styles (GPU shaders + Canvas)
+                                                Rectangle {
+                                                    width: parent.width; height: visInnerCol.implicitHeight + 24; radius: 16; color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
+                                                    Column {
+                                                        id: visInnerCol
+                                                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                                                        spacing: 10
+                                                        Item {
+                                                            width: parent.width; height: 30
+                                                            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("AUDIO VISUALIZER", "SÓNG NHẠC MÀN HÌNH"); font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Rectangle {
+                                                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                                                width: 74; height: 30; radius: 15; color: VisualizerService.enabled ? themeHub.accentA : "#CBD5E1"; border.width: 2; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: VisualizerService.enabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VisualizerService.enabled = !VisualizerService.enabled }
+                                                            }
+                                                        }
+                                                        Grid {
+                                                            width: parent.width; columns: 4; columnSpacing: 6; rowSpacing: 6
+                                                            Repeater {
+                                                                model: [
+                                                                    { id: "tide",    l: themeHub.tr("TIDE", "THỦY TRIỀU") },
+                                                                    { id: "ribbons", l: themeHub.tr("RIBBONS", "RUY-BĂNG") },
+                                                                    { id: "aurora",  l: themeHub.tr("AURORA", "CỰC QUANG") },
+                                                                    { id: "pulse",   l: themeHub.tr("PULSE", "NHỊP ĐẬP") },
+                                                                    { id: "scope",   l: themeHub.tr("SCOPE", "DAO ĐỘNG") },
+                                                                    { id: "mirror",  l: themeHub.tr("MIRROR", "PHẢN CHIẾU") },
+                                                                    { id: "ring",    l: themeHub.tr("RING", "VÒNG TRÒN") },
+                                                                    { id: "dots",    l: themeHub.tr("DOTS", "CHẤM BI") },
+                                                                    { id: "sekai",   l: "SEKAI" },
+                                                                    { id: "bars",    l: themeHub.tr("BARS", "CỘT NHẠC") },
+                                                                    { id: "wave",    l: themeHub.tr("WAVE", "GỢN SÓNG") }
+                                                                ]
+                                                                delegate: Rectangle {
+                                                                    required property var modelData
+                                                                    readonly property bool sel: VisualizerService.style === modelData.id
+                                                                    width: (parent.width - 18) / 4; height: 40; radius: 10
+                                                                    color: sel ? themeHub.accentB : themeHub.phoneCardBg
+                                                                    border.width: 2; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                                    Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VisualizerService.style = modelData.id }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle { width: parent.width; height: 2; color: themeHub.phoneBorder; opacity: 0.25 }
+
+                                                Text {
+                                                    text: themeHub.tr("Tip: Toggle any desktop widget on the left, then click ✎ EDIT in the top bar (or right-click desktop → Edit Widgets) to drag, rotate or resize freely.", "Mẹo: Bật widget ở cột trái rồi bấm ✎ SỬA BỐ CỤC ở góc trên (hoặc chuột phải nền → Chỉnh sửa Widget) để kéo, xoay và đổi cỡ tự do.")
+                                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
+                                                    wrapMode: Text.WordWrap; width: parent.width
                                                 }
                                             }
                                         }
@@ -10096,46 +10535,213 @@ PanelWindow {
                                 Row {
                                     visible: themeHub.settingsSection === "system"
                                     anchors.fill: parent
-                                    spacing: 24
+                                    spacing: 18
 
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.52; height: parent.height
+                                        width: (parent.width - 18) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: sysLeftFlick
-                                            anchors.fill: parent; anchors.margins: 22
+                                            anchors.fill: parent; anchors.margins: 16
                                             clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
                                             contentWidth: width; contentHeight: sysLeftCol.implicitHeight
                                             Column {
                                                 id: sysLeftCol
-                                                width: sysLeftFlick.width; spacing: 10
-                                                Text { text: "GLOBAL SHORTCUTS"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                Repeater {
-                                                    model: [
-                                                        { keys: "ALT + SPACE",     desc: "Open Spotlight Search & PowerTools" },
-                                                        { keys: "CTRL + ALT + V",  desc: "Open Clipboard History & Snippets" },
-                                                        { keys: "CTRL + ALT + A",  desc: "Toggle 2.5D QuickPanel Smartphone" },
-                                                        { keys: "CTRL + ALT + T",  desc: "Temporarily Show / Hide Windows Taskbar" },
-                                                        { keys: "CTRL + ALT + G",  desc: "Toggle Game Mode (Instant Hibernate)" },
-                                                        { keys: "TOPBAR BAND",     desc: "Enter Edit Desktop Mode (Scrapbook)" },
-                                                        { keys: "ESC",             desc: "Back out of active overlay / modal" }
-                                                    ]
-                                                    delegate: Rectangle {
-                                                        required property var modelData
-                                                        width: parent.width; height: 54; radius: 14; color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                        Row {
-                                                            anchors.fill: parent; anchors.margins: 10; spacing: 12
-                                                            Rectangle {
-                                                                width: 170; height: 34; radius: 9; anchors.verticalCenter: parent.verticalCenter
-                                                                color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: modelData.keys; font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E" }
-                                                            }
-                                                            Text {
-                                                                width: parent.width - 182; elide: Text.ElideRight
-                                                                anchors.verticalCenter: parent.verticalCenter; text: modelData.desc
-                                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold; color: themeHub.phoneInk
+                                                width: sysLeftFlick.width; spacing: 8
+                                                Text { text: themeHub.tr("GLOBAL SHORTCUTS", "PHÍM TẮT TOÀN CỤC"); font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                Grid {
+                                                    columns: 2; columnSpacing: 6; rowSpacing: 5; width: parent.width
+                                                    Repeater {
+                                                        model: [
+                                                            { keys: "ALT+SPACE",  desc: themeHub.tr("Spotlight & Tools", "Tìm kiếm nhanh") },
+                                                            { keys: "C+A+V",      desc: themeHub.tr("Clipboard History", "Lịch sử Clipboard") },
+                                                            { keys: "C+A+A",      desc: themeHub.tr("QuickPanel 2.5D", "Điện thoại 2.5D") },
+                                                            { keys: "C+A+T",      desc: themeHub.tr("Toggle Taskbar", "Ẩn/hiện Taskbar") },
+                                                            { keys: "C+A+G",      desc: themeHub.tr("Game Mode", "Chế độ Game") },
+                                                            { keys: themeHub.tr("BAR BAND", "DẢI BAR"), desc: themeHub.tr("Edit Desktop", "Sửa Desktop") },
+                                                            { keys: "ESC",        desc: themeHub.tr("Close Active Popup", "Đóng cửa sổ nổi") }
+                                                        ]
+                                                        delegate: Rectangle {
+                                                            required property var modelData
+                                                            width: (parent.width - 6) * 0.5; height: 34; radius: 10; color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
+                                                            Row {
+                                                                anchors.fill: parent; anchors.margins: 5; spacing: 6
+                                                                Rectangle {
+                                                                    width: 92; height: 24; radius: 7; anchors.verticalCenter: parent.verticalCenter
+                                                                    color: themeHub.accentA; border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: modelData.keys; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                }
+                                                                Text {
+                                                                    width: parent.width - 98; elide: Text.ElideRight
+                                                                    anchors.verticalCenter: parent.verticalCenter; text: modelData.desc
+                                                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneInk
+                                                                }
                                                             }
                                                         }
+                                                    }
+                                                }
+
+                                                Text { text: themeHub.tr("LANGUAGE & SYSTEM", "NGÔN NGỮ & HỆ THỐNG"); font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                Grid {
+                                                    columns: 2; columnSpacing: 6; rowSpacing: 6; width: parent.width
+
+                                                    // Cell 1: Live EN/VI Language Switcher
+                                                    Rectangle {
+                                                        width: (parent.width - 6) * 0.5; height: 46; radius: 12
+                                                        color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
+                                                        Row {
+                                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 4
+                                                            Text {
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                width: parent.width - langBtnRow.width - 4; elide: Text.ElideRight
+                                                                text: themeHub.tr("Language", "Ngôn ngữ")
+                                                                font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            }
+                                                            Row {
+                                                                id: langBtnRow; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                                                                Rectangle {
+                                                                    readonly property bool sel: !themeHub.isVi
+                                                                    width: 44; height: 26; radius: 9
+                                                                    color: sel ? themeHub.accentB : themeHub.phonePillBg
+                                                                    border.width: sel ? 2 : 1.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                                    Text { anchors.centerIn: parent; text: "EN"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: parent.sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setUiLanguage("en") }
+                                                                }
+                                                                Rectangle {
+                                                                    readonly property bool sel: themeHub.isVi
+                                                                    width: 44; height: 26; radius: 9
+                                                                    color: sel ? themeHub.accentB : themeHub.phonePillBg
+                                                                    border.width: sel ? 2 : 1.5; border.color: sel ? "#1A1B2E" : themeHub.phoneBorder
+                                                                    Text { anchors.centerIn: parent; text: "VI"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: parent.sel ? "#1A1B2E" : themeHub.phoneInk }
+                                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setUiLanguage("vi") }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // Cell 2: Start with Windows
+                                                    Rectangle {
+                                                        width: (parent.width - 6) * 0.5; height: 46; radius: 12
+                                                        color: SystemControl.launchAtStartup ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
+                                                        border.width: 2; border.color: themeHub.phoneBorder
+                                                        Text { anchors.left: parent.left; anchors.leftMargin: 10; anchors.right: swStartBadge.left; anchors.rightMargin: 6; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("Start w/ Windows", "Chạy cùng Win"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Rectangle {
+                                                            id: swStartBadge; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                                            width: 50; height: 24; radius: 12; color: SystemControl.launchAtStartup ? themeHub.accentB : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                            Text { anchors.centerIn: parent; text: SystemControl.launchAtStartup ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        }
+                                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.toggleLaunchAtStartup() }
+                                                    }
+
+                                                    // Cell 3: Custom Alt-Tab
+                                                    Rectangle {
+                                                        width: (parent.width - 6) * 0.5; height: 46; radius: 12
+                                                        color: SystemControl.customAltTabEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
+                                                        border.width: 2; border.color: themeHub.phoneBorder
+                                                        Column {
+                                                            anchors.left: parent.left; anchors.leftMargin: 10; anchors.right: swAltBadge.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                                                            Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("Custom Alt-Tab", "Alt tab đặc biệt"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("Off by default (perf)", "Tắt mặc định tối đa"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
+                                                        }
+                                                        Rectangle {
+                                                            id: swAltBadge; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                                            width: 50; height: 24; radius: 12; color: SystemControl.customAltTabEnabled ? themeHub.accentB : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                            Text { anchors.centerIn: parent; text: SystemControl.customAltTabEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        }
+                                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.setCustomAltTabEnabled(!SystemControl.customAltTabEnabled) }
+                                                    }
+
+                                                    // Cell 4: Desktop Right-Click Menu
+                                                    Rectangle {
+                                                        width: (parent.width - 6) * 0.5; height: 46; radius: 12
+                                                        color: SystemControl.customDesktopMenuEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
+                                                        border.width: 2; border.color: themeHub.phoneBorder
+                                                        Column {
+                                                            anchors.left: parent.left; anchors.leftMargin: 10; anchors.right: swCtxBadge.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                                                            Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("Right-Click Menu", "Menu chuột phải"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("Shift+RMB = Win", "Shift+Phải = Win"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
+                                                        }
+                                                        Rectangle {
+                                                            id: swCtxBadge; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                                            width: 50; height: 24; radius: 12; color: SystemControl.customDesktopMenuEnabled ? themeHub.accentB : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                            Text { anchors.centerIn: parent; text: SystemControl.customDesktopMenuEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        }
+                                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.setCustomDesktopMenuEnabled(!SystemControl.customDesktopMenuEnabled) }
+                                                    }
+                                                }
+
+                                                // Windows Taskbar suppression
+                                                Rectangle {
+                                                    width: parent.width; height: 78; radius: 14
+                                                    color: TaskbarManager.active ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
+                                                    border.width: 2; border.color: themeHub.phoneBorder
+                                                    Column {
+                                                        anchors.fill: parent; anchors.margins: 9; spacing: 6
+                                                        Row {
+                                                            width: parent.width; height: 28; spacing: 6
+                                                            Text {
+                                                                width: parent.width - 96; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                                                                text: themeHub.tr("WINDOWS TASKBAR", "TASKBAR WINDOWS") + " · " + TaskbarManager.statusText
+                                                                font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            }
+                                                            Rectangle {
+                                                                width: 90; height: 26; radius: 9; anchors.verticalCenter: parent.verticalCenter
+                                                                color: restoreTbMa.containsMouse ? "#FDE68A" : "#FEF3C7"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: themeHub.tr("↺ RESTORE", "↺ HIỆN LẠI"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: restoreTbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: TaskbarManager.restoreNow() }
+                                                            }
+                                                        }
+                                                        Row {
+                                                            width: parent.width; height: 28; spacing: 6
+                                                            Repeater {
+                                                                model: [
+                                                                    { id: "primary", label: themeHub.tr("PRIMARY ONLY", "CHỈ MÀN CHÍNH") },
+                                                                    { id: "all",     label: themeHub.tr("ALL DISPLAYS", "MỌI MÀN HÌNH") },
+                                                                    { id: "off",     label: themeHub.tr("OFF (SHOW)", "TẮT (HIỆN)") }
+                                                                ]
+                                                                delegate: Rectangle {
+                                                                    required property var modelData
+                                                                    width: (parent.width - 12) / 3; height: 28; radius: 9
+                                                                    color: themeHub.taskbarHideMode === modelData.id ? themeHub.accentB : (tbSegMa.containsMouse ? "#CBD5E1" : "#E2E8F0")
+                                                                    border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: modelData.label; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    MouseArea { id: tbSegMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.setTaskbarHideMode(modelData.id) }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Hardware Spec summary bar
+                                                Rectangle {
+                                                    width: parent.width; height: 48; radius: 13; color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
+                                                    Column {
+                                                        anchors.centerIn: parent; width: parent.width - 20; spacing: 2
+                                                        Text { width: parent.width; elide: Text.ElideRight; text: (WindowTracker.machineName || "PC") + " (" + (WindowTracker.userName || "User") + ") · " + themeHub.screenW + "×" + themeHub.screenH + " · " + themeHub.currentBand.name; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                        Text { width: parent.width; elide: Text.ElideRight; text: "CPU " + WindowTracker.cpuUsage + "% (" + (WindowTracker.cpuTemp >= 0 ? WindowTracker.cpuTemp + "°C" : "--") + ") · RAM " + WindowTracker.ramUsage + "% · " + themeHub.tr("Up: ", "Chạy: ") + (WindowTracker.uptimeText || "--"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneMutedInk }
+                                                    }
+                                                }
+
+                                                // Compact Action Buttons Row (Win Settings | Reset Widgets | Quit)
+                                                Row {
+                                                    width: parent.width; spacing: 8
+                                                    Rectangle {
+                                                        width: (parent.width - 16) * 0.34; height: 38; radius: 12; color: "#E0F2FE"; border.width: 2; border.color: "#1A1B2E"
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("⚙ WIN SETTINGS", "⚙ CÀI ĐẶT WIN"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.openSettings("ms-settings:") }
+                                                    }
+                                                    Rectangle {
+                                                        width: (parent.width - 16) * 0.34; height: 38; radius: 12; color: "#FEF3C7"; border.width: 2; border.color: "#1A1B2E"
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("↺ RESET WIDGETS", "↺ ĐẶT LẠI WIDGET"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.resetWidgetPositions() }
+                                                    }
+                                                    Rectangle {
+                                                        width: (parent.width - 16) * 0.32; height: 38; radius: 12
+                                                        color: quitSysMa.containsMouse ? "#FDA4AF" : "#FFE4E6"
+                                                        border.width: 2; border.color: "#1A1B2E"
+                                                        Text { anchors.centerIn: parent; text: themeHub.tr("⏻ QUIT APP", "⏻ THOÁT APP"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                        MouseArea { id: quitSysMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.quitApp() }
                                                     }
                                                 }
                                             }
@@ -10143,611 +10749,73 @@ PanelWindow {
                                     }
 
                                     Rectangle {
-                                        width: (parent.width - 24) * 0.48; height: parent.height
+                                        width: (parent.width - 18) * 0.5; height: parent.height
                                         radius: 24; color: themeHub.phoneCardBg; border.width: 3.5; border.color: themeHub.phoneBorder
                                         Flickable {
                                             id: rightActionsFlick
-                                            anchors.fill: parent; anchors.margins: 22
-                                            clip: true
-                                            boundsBehavior: Flickable.StopAtBounds
-                                            contentWidth: width
-                                            contentHeight: rightActionsCol.implicitHeight
+                                            anchors.fill: parent; anchors.margins: 16
+                                            clip: true; boundsBehavior: Flickable.StopAtBounds
+                                            interactive: contentHeight > height
+                                            contentWidth: width; contentHeight: rightActionsCol.implicitHeight
 
                                             Column {
                                                 id: rightActionsCol
-                                                width: rightActionsFlick.width
-                                                spacing: 12
-                                                Text { text: "HARDWARE & ACTIONS"; font.family: "Segoe UI"; font.pixelSize: 21; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                width: rightActionsFlick.width; spacing: 8
+
+                                                // Compact RAM Cleaner Card
                                                 Rectangle {
-                                                    width: parent.width; height: 142; radius: 18; color: themeHub.phoneSubBg; border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Column {
-                                                        anchors.fill: parent; anchors.margins: 15; spacing: 6
-                                                        Text { width: parent.width; elide: Text.ElideRight; text: "Machine: " + (WindowTracker.machineName || "Windows PC") + "  ·  User: " + (WindowTracker.userName || "User"); font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
-                                                        Text { width: parent.width; elide: Text.ElideRight; text: "Uptime: " + (WindowTracker.uptimeText || "--"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
-                                                        Text { width: parent.width; elide: Text.ElideRight; text: "CPU: " + WindowTracker.cpuUsage + "% (" + (WindowTracker.cpuTemp >= 0 ? WindowTracker.cpuTemp + "°C" : "--") + ")  ·  RAM: " + WindowTracker.ramUsage + "%"; font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Bold; color: themeHub.phoneInk }
-                                                        Text { width: parent.width; elide: Text.ElideRight; text: "Display: " + themeHub.screenW + "×" + themeHub.screenH + "  ·  " + themeHub.currentBand.name; font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Bold; color: themeHub.phoneInk }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    id: gmCard
-                                                    width: parent.width
-                                                    height: gmCol.implicitHeight + 24
-                                                    radius: 16
-                                                    color: GameModeService.active ? (themeHub.phoneDarkMode ? "#2E151B" : "#FFF1F2") : themeHub.phoneSubBg
-                                                    border.width: 2.5; border.color: themeHub.phoneBorder
-
-                                                    property bool runningPickerOpen: false
-                                                    property var runningExes: []
-
-                                                    Column {
-                                                        id: gmCol
-                                                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                                                        spacing: 10
-
-                                                        // Header + Live Status Badge + Manual Toggle
-                                                        Row {
-                                                            width: gmCol.width; height: 38; spacing: 6
-                                                            Column {
-                                                                width: Math.max(80, gmCol.width - 148)
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                spacing: 1
-                                                                Text {
-                                                                    width: parent.width; elide: Text.ElideRight
-                                                                    text: "GAME MODE & PERFORMANCE"
-                                                                    font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk
-                                                                }
-                                                                Text {
-                                                                    width: parent.width; elide: Text.ElideRight
-                                                                    text: GameModeService.active
-                                                                        ? ("ACTIVE · " + (GameModeService.activeGameExe || "Manual"))
-                                                                        : (GameModeService.autoDetect ? "AUTO READY" : "STANDBY")
-                                                                    font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold
-                                                                    color: GameModeService.active ? "#FB7185" : (GameModeService.autoDetect ? (themeHub.phoneDarkMode ? "#34D399" : "#047857") : themeHub.phoneMutedInk)
-                                                                }
-                                                            }
-                                                            Rectangle {
-                                                                width: 142; height: 34; radius: 11
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                color: GameModeService.active
-                                                                    ? (gmToggleMa.containsMouse ? "#FECDD3" : "#FFE4E6")
-                                                                    : (gmToggleMa.containsMouse ? themeHub.accentA : themeHub.accentB)
-                                                                border.width: 2; border.color: "#1A1B2E"
-                                                                Text {
-                                                                    anchors.centerIn: parent
-                                                                    text: GameModeService.active ? "RESUME" : "SLEEP (C+A+G)"
-                                                                    font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                }
-                                                                MouseArea {
-                                                                    id: gmToggleMa
-                                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: {
-                                                                        if (!GameModeService.active) {
-                                                                            themeHub.settingsOpen = false
-                                                                            topBarWindow.quickPanelOpen = false
-                                                                        }
-                                                                        GameModeService.toggleManual()
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        // Auto-Detect Toggle
-                                                        Rectangle {
-                                                            width: gmCol.width; height: 44; radius: 12
-                                                            color: GameModeService.autoDetect ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneCardBg
-                                                            border.width: 2; border.color: themeHub.phoneBorder
-                                                            Row {
-                                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
-                                                                Text {
-                                                                    width: Math.max(80, gmCol.width - 92)
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    text: "AUTO-DETECT GAMES"
-                                                                    font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold; color: themeHub.phoneInk
-                                                                }
-                                                                Rectangle {
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    width: 60; height: 26; radius: 13
-                                                                    color: GameModeService.autoDetect ? themeHub.accentB : "#E2E8F0"
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text {
-                                                                        anchors.centerIn: parent
-                                                                        text: GameModeService.autoDetect ? "ON" : "OFF"
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                    }
-                                                                }
-                                                            }
-                                                            MouseArea {
-                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                                onClicked: GameModeService.autoDetect = !GameModeService.autoDetect
-                                                            }
-                                                        }
-
-                                                        // Mode Selector (Hibernate vs Zero-Footprint)
-                                                        Column {
-                                                            width: gmCol.width; spacing: 6
-                                                            Row {
-                                                                width: gmCol.width; height: 38; spacing: 6
-                                                                Repeater {
-                                                                    model: [
-                                                                        { id: "hibernate", label: "HIBERNATE (INSTANT)" },
-                                                                        { id: "zero",      label: "ZERO-FOOTPRINT (~2MB)" }
-                                                                    ]
-                                                                    delegate: Rectangle {
-                                                                        required property var modelData
-                                                                        width: (gmCol.width - 6) / 2; height: 38; radius: 10
-                                                                        color: GameModeService.mode === modelData.id
-                                                                            ? themeHub.accentB
-                                                                            : (gmModeMa.containsMouse ? "#CBD5E1" : "#E2E8F0")
-                                                                        border.width: 2; border.color: "#1A1B2E"
-                                                                        Text {
-                                                                            anchors.centerIn: parent
-                                                                            text: modelData.label
-                                                                            font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                        }
-                                                                        MouseArea {
-                                                                            id: gmModeMa
-                                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                            onClicked: GameModeService.mode = modelData.id
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                            Text {
-                                                                width: gmCol.width; wrapMode: Text.WordWrap
-                                                                text: GameModeService.mode === "zero"
-                                                                    ? "Exits GUI into pure-Win32 --wait-game (~2MB, 0% CPU/VRAM) until game closes."
-                                                                    : (GameModeService.trimMemoryInHibernate
-                                                                        ? "Hides overlays, pauses workers, sets Win11 EcoQoS & purges RAM to ~15MB (1-2s Alt-Tab reload)."
-                                                                        : "Hides overlays, pauses workers & sets Win11 EcoQoS (0% CPU/GPU, <0.2s instant Alt-Tab wake).")
-                                                                font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
-                                                            }
-                                                        }
-
-                                                        // Aggressive Working-Set Trim in Hibernate
-                                                        Rectangle {
-                                                            visible: GameModeService.mode === "hibernate"
-                                                            width: gmCol.width; height: 42; radius: 12
-                                                            color: GameModeService.trimMemoryInHibernate ? (themeHub.phoneDarkMode ? "#17253B" : "#EFF6FF") : themeHub.phoneCardBg
-                                                            border.width: 2; border.color: themeHub.phoneBorder
-                                                            Row {
-                                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
-                                                                Text {
-                                                                    width: Math.max(80, gmCol.width - 92)
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    text: "ULTRA-LOW RAM TRIM (~15MB)"
-                                                                    font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: themeHub.phoneInk
-                                                                }
-                                                                Rectangle {
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    width: 60; height: 26; radius: 13
-                                                                    color: GameModeService.trimMemoryInHibernate ? themeHub.accentB : "#E2E8F0"
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text {
-                                                                        anchors.centerIn: parent
-                                                                        text: GameModeService.trimMemoryInHibernate ? "ON" : "OFF"
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                    }
-                                                                }
-                                                            }
-                                                            MouseArea {
-                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                                onClicked: GameModeService.trimMemoryInHibernate = !GameModeService.trimMemoryInHibernate
-                                                            }
-                                                        }
-
-                                                        // Restore Taskbar in Zero Mode
-                                                        Rectangle {
-                                                            visible: GameModeService.mode === "zero"
-                                                            width: gmCol.width; height: 42; radius: 12
-                                                            color: GameModeService.restoreTaskbarInZero ? (themeHub.phoneDarkMode ? "#17253B" : "#EFF6FF") : themeHub.phoneCardBg
-                                                            border.width: 2; border.color: themeHub.phoneBorder
-                                                            Row {
-                                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
-                                                                Text {
-                                                                    width: Math.max(80, gmCol.width - 92)
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    text: "RESTORE TASKBAR IN ZERO MODE"
-                                                                    font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: themeHub.phoneInk
-                                                                }
-                                                                Rectangle {
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    width: 60; height: 26; radius: 13
-                                                                    color: GameModeService.restoreTaskbarInZero ? themeHub.accentB : "#E2E8F0"
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text {
-                                                                        anchors.centerIn: parent
-                                                                        text: GameModeService.restoreTaskbarInZero ? "ON" : "OFF"
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                    }
-                                                                }
-                                                            }
-                                                            MouseArea {
-                                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                                onClicked: GameModeService.restoreTaskbarInZero = !GameModeService.restoreTaskbarInZero
-                                                            }
-                                                        }
-
-                                                        // Game List Header + Actions
-                                                        Row {
-                                                            width: gmCol.width; height: 30; spacing: 6
-                                                            Text {
-                                                                width: Math.max(60, gmCol.width - 250)
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: "GAME LIST (" + GameModeService.gameList.length + ")"
-                                                                font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk
-                                                            }
-                                                            Rectangle {
-                                                                width: 96; height: 28; radius: 8
-                                                                color: gmCard.runningPickerOpen ? themeHub.accentA : (gmRunBtnMa.containsMouse ? "#DBEAFE" : "#E0F2FE")
-                                                                border.width: 1.5; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: "+ RUNNING"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                MouseArea {
-                                                                    id: gmRunBtnMa
-                                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: {
-                                                                        gmCard.runningPickerOpen = !gmCard.runningPickerOpen
-                                                                        if (gmCard.runningPickerOpen)
-                                                                            gmCard.runningExes = WindowTracker.runningExeNames()
-                                                                    }
-                                                                }
-                                                            }
-                                                            Rectangle {
-                                                                width: 68; height: 28; radius: 8
-                                                                color: gmExeBtnMa.containsMouse ? "#FEF08A" : "#FEF9C3"
-                                                                border.width: 1.5; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: "+ .EXE"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                MouseArea {
-                                                                    id: gmExeBtnMa
-                                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: {
-                                                                        quickPanelWindow.pickingFile = true
-                                                                        const picked = SystemControl.pickExecutableFile("Select Game Executable")
-                                                                        quickPanelWindow.pickingFile = false
-                                                                        if (picked !== "")
-                                                                            GameModeService.addGameExe(picked)
-                                                                        quickPanelWindow.focusActivate()
-                                                                    }
-                                                                }
-                                                            }
-                                                            Rectangle {
-                                                                width: 68; height: 28; radius: 8
-                                                                color: gmResetBtnMa.containsMouse ? "#FCA5A5" : "#FEE2E2"
-                                                                border.width: 1.5; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: "RESET"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                MouseArea {
-                                                                    id: gmResetBtnMa
-                                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: GameModeService.resetDefaultLists()
-                                                                }
-                                                            }
-                                                        }
-
-                                                        // Expandable Running Apps Picker
-                                                        Rectangle {
-                                                            visible: gmCard.runningPickerOpen
-                                                            width: gmCol.width
-                                                            height: runningFlow.implicitHeight + 14
-                                                            radius: 12; color: "#EFF6FF"; border.width: 1.5; border.color: "#1A1B2E"
-                                                            Flow {
-                                                                id: runningFlow
-                                                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 7 }
-                                                                spacing: 6
-                                                                Text {
-                                                                    visible: gmCard.runningExes.length === 0
-                                                                    text: "No other app windows running."
-                                                                    font.family: "Segoe UI"; font.pixelSize: 13; color: "#64748B"
-                                                                }
-                                                                Repeater {
-                                                                    model: gmCard.runningExes
-                                                                    delegate: Rectangle {
-                                                                        required property var modelData
-                                                                        readonly property bool alreadyAdded: GameModeService.gameList.indexOf(modelData.exe) >= 0
-                                                                        width: runChipTxt.implicitWidth + 16; height: 28; radius: 8
-                                                                        color: alreadyAdded ? "#DCFCE7" : (runChipMa.containsMouse ? themeHub.accentB : "#FFFFFF")
-                                                                        border.width: 1.5; border.color: "#1A1B2E"
-                                                                        Text {
-                                                                            id: runChipTxt
-                                                                            anchors.centerIn: parent
-                                                                            text: (alreadyAdded ? "✓ " : "+ ") + modelData.exe
-                                                                            font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: "#1A1B2E"
-                                                                        }
-                                                                        MouseArea {
-                                                                            id: runChipMa
-                                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                            onClicked: GameModeService.addGameExe(modelData.exe)
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        // Game List Chips
-                                                        Flow {
-                                                            width: gmCol.width; spacing: 6
-                                                            Repeater {
-                                                                model: GameModeService.gameList
-                                                                delegate: Rectangle {
-                                                                    required property string modelData
-                                                                    width: gChipTxt.implicitWidth + 16; height: 28; radius: 8
-                                                                    color: gChipMa.containsMouse ? "#FFE4E6" : "#FFFFFF"
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text {
-                                                                        id: gChipTxt
-                                                                        anchors.centerIn: parent
-                                                                        text: modelData + " ×"
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: "#1A1B2E"
-                                                                    }
-                                                                    MouseArea {
-                                                                        id: gChipMa
-                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: {
-                                                                            const exe = modelData
-                                                                            Qt.callLater(function() { GameModeService.removeGameExe(exe) })
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        // Exclude List Header + Chips
-                                                        Row {
-                                                            width: gmCol.width; height: 30; spacing: 6
-                                                            Text {
-                                                                width: Math.max(60, gmCol.width - 74)
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: "EXCLUDE LIST (" + GameModeService.excludeList.length + ")"
-                                                                font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk
-                                                            }
-                                                            Rectangle {
-                                                                width: 68; height: 28; radius: 8
-                                                                color: gmExclBtnMa.containsMouse ? "#E2E8F0" : "#FFFFFF"
-                                                                border.width: 1.5; border.color: "#1A1B2E"
-                                                                Text { anchors.centerIn: parent; text: "+ .EXE"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                MouseArea {
-                                                                    id: gmExclBtnMa
-                                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: {
-                                                                        quickPanelWindow.pickingFile = true
-                                                                        const picked = SystemControl.pickExecutableFile("Select App to Exclude")
-                                                                        quickPanelWindow.pickingFile = false
-                                                                        if (picked !== "")
-                                                                            GameModeService.addExcludeExe(picked)
-                                                                        quickPanelWindow.focusActivate()
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        Flow {
-                                                            width: gmCol.width; spacing: 6
-                                                            Repeater {
-                                                                model: GameModeService.excludeList
-                                                                delegate: Rectangle {
-                                                                    required property string modelData
-                                                                    width: exChipTxt.implicitWidth + 16; height: 28; radius: 8
-                                                                    color: exChipMa.containsMouse ? "#FFE4E6" : "#E2E8F0"
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text {
-                                                                        id: exChipTxt
-                                                                        anchors.centerIn: parent
-                                                                        text: modelData + " ×"
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: "#334155"
-                                                                    }
-                                                                    MouseArea {
-                                                                        id: exChipMa
-                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: {
-                                                                            const exe = modelData
-                                                                            Qt.callLater(function() { GameModeService.removeExcludeExe(exe) })
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        // RTSS Guard
-                                                        Rectangle {
-                                                            width: gmCol.width; height: 42; radius: 11
-                                                            color: GameModeService.rtssExcluded
-                                                                ? "#DCFCE7"
-                                                                : (GameModeService.rtssDetected ? "#FEF3C7" : "#F1F5F9")
-                                                            border.width: 1.5; border.color: "#1A1B2E"
-                                                            Row {
-                                                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
-                                                                Text {
-                                                                    width: Math.max(80, gmCol.width - (GameModeService.rtssDetected && !GameModeService.rtssExcluded ? 202 : 94))
-                                                                    anchors.verticalCenter: parent.verticalCenter
-                                                                    elide: Text.ElideRight
-                                                                    text: GameModeService.rtssExcluded
-                                                                        ? "RTSS GUARD: Protected (SekaiDesk.exe.cfg)"
-                                                                        : (GameModeService.rtssDetected ? "RTSS Detected — Hooking Active" : "RTSS Not Detected")
-                                                                    font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: "#1A1B2E"
-                                                                }
-                                                                Rectangle {
-                                                                    width: 72; height: 28; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                                                    color: rtssRescanMa.containsMouse ? "#CBD5E1" : "#FFFFFF"
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text { anchors.centerIn: parent; text: "RESCAN"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                    MouseArea {
-                                                                        id: rtssRescanMa
-                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: GameModeService.refreshRtssStatus()
-                                                                    }
-                                                                }
-                                                                Rectangle {
-                                                                    visible: GameModeService.rtssDetected && !GameModeService.rtssExcluded
-                                                                    width: 102; height: 28; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                                                    color: rtssBlockMa.containsMouse ? "#FDE047" : themeHub.accentB
-                                                                    border.width: 1.5; border.color: "#1A1B2E"
-                                                                    Text { anchors.centerIn: parent; text: "BLOCK RTSS"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                    MouseArea {
-                                                                        id: rtssBlockMa
-                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: GameModeService.applyRtssExclusion()
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        Text {
-                                                            visible: GameModeService.lastStatus !== ""
-                                                            width: gmCol.width; elide: Text.ElideRight
-                                                            text: GameModeService.lastStatus
-                                                            font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: "#0369A1"
-                                                        }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width; height: 118; radius: 16
-                                                    color: TaskbarManager.active ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
-                                                    border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Column {
-                                                        anchors.fill: parent; anchors.margins: 12; spacing: 10
-                                                        Row {
-                                                            width: parent.width; height: 42; spacing: 8
-                                                            Column {
-                                                                width: parent.width - 116
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                spacing: 2
-                                                                Row {
-                                                                    spacing: 6
-                                                                    Image { anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "qrc:/qml/icons/monitor-dark.svg"; smooth: true }
-                                                                    Text {
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                        text: "HIDE WINDOWS TASKBAR"
-                                                                        font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk
-                                                                    }
-                                                                }
-                                                                Text {
-                                                                    text: TaskbarManager.statusText
-                                                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
-                                                                    elide: Text.ElideRight; width: parent.width
-                                                                }
-                                                            }
-                                                            Rectangle {
-                                                                width: 108; height: 34; radius: 11
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                color: restoreTbMa.containsMouse ? "#FDE68A" : "#FEF3C7"
-                                                                border.width: 2; border.color: "#1A1B2E"
-                                                                Row {
-                                                                    anchors.centerIn: parent; spacing: 5
-                                                                    Image { anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; source: "qrc:/qml/icons/restart-dark.svg"; smooth: true }
-                                                                    Text { anchors.verticalCenter: parent.verticalCenter; text: "RESTORE"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
-                                                                }
-                                                                MouseArea { id: restoreTbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: TaskbarManager.restoreNow() }
-                                                            }
-                                                        }
-                                                        Row {
-                                                            width: parent.width; height: 38; spacing: 6
-                                                            Repeater {
-                                                                model: [
-                                                                    { id: "primary", label: "PRIMARY ONLY" },
-                                                                    { id: "all",     label: "ALL DISPLAYS" },
-                                                                    { id: "off",     label: "OFF (SHOW)" }
-                                                                ]
-                                                                delegate: Rectangle {
-                                                                    required property var modelData
-                                                                    width: (parent.width - 12) / 3; height: 38; radius: 10
-                                                                    color: themeHub.taskbarHideMode === modelData.id ? themeHub.accentB : (tbSegMa.containsMouse ? "#CBD5E1" : "#E2E8F0")
-                                                                    border.width: 2; border.color: "#1A1B2E"
-                                                                    Text {
-                                                                        anchors.centerIn: parent
-                                                                        text: modelData.label
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                    }
-                                                                    MouseArea {
-                                                                        id: tbSegMa
-                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: themeHub.setTaskbarHideMode(modelData.id)
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width
-                                                    height: ramCardCol.implicitHeight + 24
-                                                    radius: 16
+                                                    width: parent.width; height: ramCardCol.implicitHeight + 18; radius: 15
                                                     color: RamCleanerService.autoEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#F0FDF4") : themeHub.phoneSubBg
                                                     border.width: 2.5; border.color: themeHub.phoneBorder
 
                                                     Column {
                                                         id: ramCardCol
-                                                        x: 16; y: 12
-                                                        width: parent.width - 32
-                                                        spacing: 10
+                                                        x: 12; y: 9; width: parent.width - 24; spacing: 6
 
                                                         Row {
-                                                            width: parent.width; height: 38
-                                                            Column {
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                width: parent.width - 78
-                                                                spacing: 1
-                                                                Row {
-                                                                    spacing: 8
-                                                                    Image { anchors.verticalCenter: parent.verticalCenter; width: 17; height: 17; source: "qrc:/qml/icons/rocket-dark.svg"; smooth: true }
-                                                                    Text {
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                        text: "AUTO CLEAN RAM (STUTTER-FREE)"
-                                                                        font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
-                                                                    }
-                                                                }
-                                                                Text {
-                                                                    text: "Priority-0 Standby only · Zero game stutter"
-                                                                    font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneMutedInk
-                                                                }
+                                                            width: parent.width; height: 28
+                                                            Text {
+                                                                anchors.verticalCenter: parent.verticalCenter; width: parent.width - 66; elide: Text.ElideRight
+                                                                text: themeHub.tr("🚀 AUTO CLEAN RAM (STUTTER-FREE)", "🚀 TỰ DỌN RAM (KHÔNG GIẬT LAG)")
+                                                                font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk
                                                             }
                                                             Rectangle {
                                                                 anchors.verticalCenter: parent.verticalCenter
-                                                                width: 72; height: 32; radius: 16
-                                                                color: RamCleanerService.autoEnabled ? themeHub.accentB : "#E2E8F0"
-                                                                border.width: 2; border.color: "#1A1B2E"
-                                                                Text {
-                                                                    anchors.centerIn: parent
-                                                                    text: RamCleanerService.autoEnabled ? "ON" : "OFF"
-                                                                    font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
-                                                                }
+                                                                width: 62; height: 26; radius: 13
+                                                                color: RamCleanerService.autoEnabled ? themeHub.accentB : "#E2E8F0"; border.width: 2; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: RamCleanerService.autoEnabled ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: RamCleanerService.setAutoEnabled(!RamCleanerService.autoEnabled) }
                                                             }
                                                         }
 
                                                         Row {
-                                                            width: parent.width; spacing: 6
-                                                            Text {
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: "TRIGGER"
-                                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneMutedInk
-                                                            }
+                                                            width: parent.width; spacing: 5
+                                                            Text { anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("TRIGGER", "NGƯỠNG"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneMutedInk }
                                                             Repeater {
                                                                 model: [70, 75, 80, 85]
                                                                 delegate: Rectangle {
                                                                     required property int modelData
-                                                                    width: 44; height: 28; radius: 8
+                                                                    width: 40; height: 24; radius: 7
                                                                     color: RamCleanerService.thresholdPercent === modelData ? themeHub.accentA : (ramThMa.containsMouse ? "#CBD5E1" : "#E2E8F0")
-                                                                    border.width: 2; border.color: "#1A1B2E"
-                                                                    Text { anchors.centerIn: parent; text: modelData + "%"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: modelData + "%"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
                                                                     MouseArea { id: ramThMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: RamCleanerService.setThresholdPercent(modelData) }
                                                                 }
                                                             }
-                                                            Item { width: 8; height: 1 }
-                                                            Text {
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: "EVERY"
-                                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneMutedInk
-                                                            }
+                                                            Item { width: 4; height: 1 }
+                                                            Text { anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("EVERY", "MỖI"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneMutedInk }
                                                             Repeater {
                                                                 model: [
-                                                                    { sec: 120, lbl: "2M" },
-                                                                    { sec: 300, lbl: "5M" },
-                                                                    { sec: 600, lbl: "10M" }
+                                                                    { sec: 120, lbl: themeHub.tr("2M", "2P") },
+                                                                    { sec: 300, lbl: themeHub.tr("5M", "5P") },
+                                                                    { sec: 600, lbl: themeHub.tr("10M", "10P") }
                                                                 ]
                                                                 delegate: Rectangle {
                                                                     required property var modelData
-                                                                    width: 44; height: 28; radius: 8
+                                                                    width: 40; height: 24; radius: 7
                                                                     color: RamCleanerService.intervalSeconds === modelData.sec ? themeHub.accentB : (ramIntMa.containsMouse ? "#CBD5E1" : "#E2E8F0")
-                                                                    border.width: 2; border.color: "#1A1B2E"
-                                                                    Text { anchors.centerIn: parent; text: modelData.lbl; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: modelData.lbl; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
                                                                     MouseArea { id: ramIntMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: RamCleanerService.setIntervalSeconds(modelData.sec) }
                                                                 }
                                                             }
@@ -10756,169 +10824,246 @@ PanelWindow {
                                                         Row {
                                                             width: parent.width; spacing: 8
                                                             Rectangle {
-                                                                width: 196; height: 34; radius: 10
+                                                                width: 176; height: 28; radius: 9
                                                                 color: RamCleanerService.cleaning ? "#FEF3C7" : (ramDeepMa.containsMouse ? "#4ADE80" : themeHub.accentB)
                                                                 border.width: 2; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: RamCleanerService.cleaning ? themeHub.tr("CLEANING...", "ĐANG DỌN...") : themeHub.tr("DEEP CLEAN RAM", "DỌN SÂU RAM NGAY"); font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: ramDeepMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: !RamCleanerService.cleaning; onClicked: RamCleanerService.cleanNowDeep() }
+                                                            }
+                                                            Text {
+                                                                anchors.verticalCenter: parent.verticalCenter; width: parent.width - 184; elide: Text.ElideRight
+                                                                text: RamCleanerService.lastResultText !== "" ? RamCleanerService.lastResultText : "Priority-0 Standby + WorkingSets"
+                                                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneMutedInk
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Compact Game Mode Card
+                                                Rectangle {
+                                                    id: gmCard
+                                                    width: parent.width; height: gmCol.implicitHeight + 18; radius: 15
+                                                    color: GameModeService.active ? (themeHub.phoneDarkMode ? "#2E151B" : "#FFF1F2") : themeHub.phoneSubBg
+                                                    border.width: 2.5; border.color: themeHub.phoneBorder
+
+                                                    property bool runningPickerOpen: false
+                                                    property var runningExes: []
+
+                                                    Column {
+                                                        id: gmCol
+                                                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                                                        spacing: 6
+
+                                                        Row {
+                                                            width: gmCol.width; height: 32; spacing: 6
+                                                            Column {
+                                                                width: Math.max(80, gmCol.width - 134); anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                                                                Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("GAME MODE & PERFORMANCE", "CHẾ ĐỘ CHƠI GAME & HIỆU NĂNG"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                 Text {
-                                                                    anchors.centerIn: parent
-                                                                    text: RamCleanerService.cleaning ? "CLEANING RAM..." : "DEEP CLEAN RAM NOW"
-                                                                    font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
-                                                                }
-                                                                MouseArea {
-                                                                    id: ramDeepMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                    enabled: !RamCleanerService.cleaning
-                                                                    onClicked: RamCleanerService.cleanNowDeep()
+                                                                    width: parent.width; elide: Text.ElideRight
+                                                                    text: GameModeService.active ? (themeHub.tr("ACTIVE · ", "ĐANG BẬT · ") + (GameModeService.activeGameExe || themeHub.tr("Manual", "Thủ công"))) : (GameModeService.autoDetect ? themeHub.tr("AUTO READY", "TỰ ĐỘNG SẴN SÀNG") : themeHub.tr("STANDBY", "ĐANG CHỜ"))
+                                                                    font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold
+                                                                    color: GameModeService.active ? "#FB7185" : (GameModeService.autoDetect ? (themeHub.phoneDarkMode ? "#34D399" : "#047857") : themeHub.phoneMutedInk)
                                                                 }
                                                             }
-                                                            Text {
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                width: parent.width - 204; elide: Text.ElideRight
-                                                                text: RamCleanerService.lastResultText !== ""
-                                                                      ? RamCleanerService.lastResultText
-                                                                      : "WorkingSets + Modified + Standby"
-                                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneMutedInk
+                                                            Rectangle {
+                                                                width: 128; height: 30; radius: 10; anchors.verticalCenter: parent.verticalCenter
+                                                                color: GameModeService.active ? (gmToggleMa.containsMouse ? "#FECDD3" : "#FFE4E6") : (gmToggleMa.containsMouse ? themeHub.accentA : themeHub.accentB)
+                                                                border.width: 2; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: GameModeService.active ? themeHub.tr("RESUME", "ĐÁNH THỨC") : themeHub.tr("SLEEP (C+A+G)", "NGỦ ĐÔNG"); font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: gmToggleMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { if (!GameModeService.active) { themeHub.settingsOpen = false; topBarWindow.quickPanelOpen = false } GameModeService.toggleManual() } }
                                                             }
                                                         }
-                                                    }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width; height: 54; radius: 16
-                                                    color: SystemControl.launchAtStartup ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
-                                                    border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Row {
-                                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 10
+
                                                         Row {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: parent.width - 82
-                                                            spacing: 8
-                                                            Image { anchors.verticalCenter: parent.verticalCenter; width: 17; height: 17; source: "qrc:/qml/icons/rocket-dark.svg"; smooth: true }
-                                                            Text {
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: "START WITH WINDOWS"
-                                                                font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            width: gmCol.width; spacing: 6
+                                                            Rectangle {
+                                                                width: (gmCol.width - 6) * 0.5; height: 34; radius: 10
+                                                                color: GameModeService.autoDetect ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneCardBg
+                                                                border.width: 2; border.color: themeHub.phoneBorder
+                                                                Row {
+                                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 4
+                                                                    Text { width: parent.width - 52; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("AUTO-DETECT", "TỰ ĐỘNG GAME"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneInk }
+                                                                    Rectangle {
+                                                                        anchors.verticalCenter: parent.verticalCenter; width: 46; height: 22; radius: 11; color: GameModeService.autoDetect ? themeHub.accentB : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                        Text { anchors.centerIn: parent; text: GameModeService.autoDetect ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    }
+                                                                }
+                                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.autoDetect = !GameModeService.autoDetect }
+                                                            }
+                                                            Rectangle {
+                                                                visible: GameModeService.mode === "hibernate"
+                                                                width: (gmCol.width - 6) * 0.5; height: 34; radius: 10
+                                                                color: GameModeService.trimMemoryInHibernate ? (themeHub.phoneDarkMode ? "#17253B" : "#EFF6FF") : themeHub.phoneCardBg
+                                                                border.width: 2; border.color: themeHub.phoneBorder
+                                                                Row {
+                                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 4
+                                                                    Text { width: parent.width - 52; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("LOW RAM ~15MB", "NÉN RAM ~15MB"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneInk }
+                                                                    Rectangle {
+                                                                        anchors.verticalCenter: parent.verticalCenter; width: 46; height: 22; radius: 11; color: GameModeService.trimMemoryInHibernate ? themeHub.accentB : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                        Text { anchors.centerIn: parent; text: GameModeService.trimMemoryInHibernate ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    }
+                                                                }
+                                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.trimMemoryInHibernate = !GameModeService.trimMemoryInHibernate }
+                                                            }
+                                                            Rectangle {
+                                                                visible: GameModeService.mode === "zero"
+                                                                width: (gmCol.width - 6) * 0.5; height: 34; radius: 10
+                                                                color: GameModeService.restoreTaskbarInZero ? (themeHub.phoneDarkMode ? "#17253B" : "#EFF6FF") : themeHub.phoneCardBg
+                                                                border.width: 2; border.color: themeHub.phoneBorder
+                                                                Row {
+                                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 4
+                                                                    Text { width: parent.width - 52; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("RESTORE BAR", "HIỆN TASKBAR"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneInk }
+                                                                    Rectangle {
+                                                                        anchors.verticalCenter: parent.verticalCenter; width: 46; height: 22; radius: 11; color: GameModeService.restoreTaskbarInZero ? themeHub.accentB : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                        Text { anchors.centerIn: parent; text: GameModeService.restoreTaskbarInZero ? themeHub.tr("ON", "BẬT") : themeHub.tr("OFF", "TẮT"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    }
+                                                                }
+                                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.restoreTaskbarInZero = !GameModeService.restoreTaskbarInZero }
                                                             }
                                                         }
-                                                        Rectangle {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: 72; height: 32; radius: 16
-                                                            color: SystemControl.launchAtStartup ? themeHub.accentB : "#E2E8F0"
-                                                            border.width: 2; border.color: "#1A1B2E"
-                                                            Text {
-                                                                anchors.centerIn: parent
-                                                                text: SystemControl.launchAtStartup ? "ON" : "OFF"
-                                                                font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
-                                                            }
-                                                        }
-                                                    }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.toggleLaunchAtStartup() }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width; height: 54; radius: 16
-                                                    color: SystemControl.customAltTabEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
-                                                    border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Row {
-                                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 10
-                                                        Column {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: parent.width - 82
-                                                            spacing: 1
-                                                            Text {
-                                                                text: "SLANTED ALT+TAB (//////)"
-                                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
-                                                            }
-                                                            Text {
-                                                                text: "Diagonal blade switcher · Auto-pauses in Game Mode"
-                                                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneMutedInk
-                                                                elide: Text.ElideRight; width: parent.width
-                                                            }
-                                                        }
-                                                        Rectangle {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: 72; height: 32; radius: 16
-                                                            color: SystemControl.customAltTabEnabled ? themeHub.accentB : "#E2E8F0"
-                                                            border.width: 2; border.color: "#1A1B2E"
-                                                            Text {
-                                                                anchors.centerIn: parent
-                                                                text: SystemControl.customAltTabEnabled ? "ON" : "OFF"
-                                                                font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
-                                                            }
-                                                        }
-                                                    }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.setCustomAltTabEnabled(!SystemControl.customAltTabEnabled) }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width; height: 54; radius: 16
-                                                    color: SystemControl.customDesktopMenuEnabled ? (themeHub.phoneDarkMode ? "#17302A" : "#ECFDF5") : themeHub.phoneSubBg
-                                                    border.width: 2.5; border.color: themeHub.phoneBorder
-                                                    Row {
-                                                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 10
-                                                        Column {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: parent.width - 82
-                                                            spacing: 1
-                                                            Text {
-                                                                text: "DESKTOP RIGHT-CLICK MENU"
-                                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk
-                                                            }
-                                                            Text {
-                                                                text: "Themed menu on empty desktop · Shift+RMB for Windows"
-                                                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneMutedInk
-                                                                elide: Text.ElideRight; width: parent.width
-                                                            }
-                                                        }
-                                                        Rectangle {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: 72; height: 32; radius: 16
-                                                            color: SystemControl.customDesktopMenuEnabled ? themeHub.accentB : "#E2E8F0"
-                                                            border.width: 2; border.color: "#1A1B2E"
-                                                            Text {
-                                                                anchors.centerIn: parent
-                                                                text: SystemControl.customDesktopMenuEnabled ? "ON" : "OFF"
-                                                                font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: "#1A1B2E"
-                                                            }
-                                                        }
-                                                    }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.setCustomDesktopMenuEnabled(!SystemControl.customDesktopMenuEnabled) }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width; height: 50; radius: 16; color: "#E0F2FE"; border.width: 2.5; border.color: "#1A1B2E"
-                                                    Row {
-                                                        anchors.centerIn: parent; spacing: 8
-                                                        Image { anchors.verticalCenter: parent.verticalCenter; width: 17; height: 17; source: "qrc:/qml/icons/settings-dark.svg"; smooth: true }
-                                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "OPEN WINDOWS SYSTEM SETTINGS"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
-                                                    }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemControl.openSettings("ms-settings:") }
-                                                }
-                                                Rectangle {
-                                                    width: parent.width; height: 50; radius: 16; color: "#FEF3C7"; border.width: 2.5; border.color: "#1A1B2E"
-                                                    Row {
-                                                        anchors.centerIn: parent; spacing: 8
-                                                        Image { anchors.verticalCenter: parent.verticalCenter; width: 17; height: 17; source: "qrc:/qml/icons/restart-dark.svg"; smooth: true }
-                                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "RESET ALL WIDGET POSITIONS"; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black; color: "#1A1B2E" }
-                                                    }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.resetWidgetPositions() }
-                                                }
-                                                Item {
-                                                    width: parent.width; height: 58
-                                                    Rectangle {
-                                                        x: 3; y: 3
-                                                        width: parent.width - 3; height: 54; radius: 16; color: "#1A1B2E"
-                                                    }
-                                                    Rectangle {
-                                                        x: quitSysMa.pressed ? 2 : 0
-                                                        y: quitSysMa.pressed ? 2 : 0
-                                                        width: parent.width - 3; height: 54; radius: 16
-                                                        color: quitSysMa.containsMouse ? "#FDA4AF" : "#FFE4E6"
-                                                        border.width: 2.5; border.color: "#1A1B2E"
+
                                                         Row {
-                                                            anchors.centerIn: parent; spacing: 8
-                                                            Image { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: "qrc:/qml/icons/power-dark.svg"; smooth: true }
-                                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "QUIT SEKAIDESK"; font.family: "Segoe UI"; font.pixelSize: 16; font.weight: Font.Black; color: "#1A1B2E" }
+                                                            width: gmCol.width; height: 32; spacing: 6
+                                                            Repeater {
+                                                                model: [
+                                                                    { id: "hibernate", label: themeHub.tr("HIBERNATE (INSTANT)", "NGỦ ĐÔNG (TỨC THÌ)") },
+                                                                    { id: "zero",      label: themeHub.tr("ZERO-FOOTPRINT (~2MB)", "SIÊU NHẸ (~2MB)") }
+                                                                ]
+                                                                delegate: Rectangle {
+                                                                    required property var modelData
+                                                                    width: (gmCol.width - 6) / 2; height: 32; radius: 9
+                                                                    color: GameModeService.mode === modelData.id ? themeHub.accentB : (gmModeMa.containsMouse ? "#CBD5E1" : "#E2E8F0")
+                                                                    border.width: 2; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: modelData.label; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    MouseArea { id: gmModeMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.mode = modelData.id }
+                                                                }
+                                                            }
                                                         }
-                                                        MouseArea {
-                                                            id: quitSysMa
-                                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                            onClicked: SystemControl.quitApp()
+
+                                                        Text {
+                                                            width: gmCol.width; elide: Text.ElideRight
+                                                            text: GameModeService.mode === "zero"
+                                                                ? themeHub.tr("Exits GUI to Win32 --wait-game (~2MB, 0% CPU) until exit.", "Thoát GUI sang tiến trình --wait-game (~2MB, 0% CPU) tới khi tắt game.")
+                                                                : (GameModeService.trimMemoryInHibernate
+                                                                    ? themeHub.tr("Hides overlays, EcoQoS & purges RAM ~15MB (1-2s reload).", "Ẩn lớp phủ, EcoQoS & dọn RAM ~15MB (1-2s khi Alt+Tab).")
+                                                                    : themeHub.tr("Hides overlays & EcoQoS (<0.2s instant Alt-Tab wake).", "Ẩn lớp phủ & EcoQoS (Alt+Tab hiện tức thì <0.2s)."))
+                                                            font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
+                                                        }
+
+                                                        Row {
+                                                            width: gmCol.width; height: 24; spacing: 5
+                                                            Text { width: Math.max(60, gmCol.width - 230); anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("GAME LIST (", "DS GAME (") + GameModeService.gameList.length + ")"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Rectangle {
+                                                                width: 88; height: 24; radius: 7; color: gmCard.runningPickerOpen ? themeHub.accentA : (gmRunBtnMa.containsMouse ? "#DBEAFE" : "#E0F2FE"); border.width: 1.5; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: themeHub.tr("+ RUNNING", "+ ĐANG CHẠY"); font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: gmRunBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { gmCard.runningPickerOpen = !gmCard.runningPickerOpen; if (gmCard.runningPickerOpen) gmCard.runningExes = WindowTracker.runningExeNames() } }
+                                                            }
+                                                            Rectangle {
+                                                                width: 62; height: 24; radius: 7; color: gmExeBtnMa.containsMouse ? "#FEF08A" : "#FEF9C3"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: "+ .EXE"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: gmExeBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { quickPanelWindow.pickingFile = true; const picked = SystemControl.pickExecutableFile(themeHub.tr("Select Game Executable", "Chọn tệp .exe của Game")); quickPanelWindow.pickingFile = false; if (picked !== "") GameModeService.addGameExe(picked); quickPanelWindow.focusActivate() } }
+                                                            }
+                                                            Rectangle {
+                                                                width: 62; height: 24; radius: 7; color: gmResetBtnMa.containsMouse ? "#FCA5A5" : "#FEE2E2"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: themeHub.tr("RESET", "MẶC ĐỊNH"); font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: gmResetBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.resetDefaultLists() }
+                                                            }
+                                                        }
+
+                                                        Rectangle {
+                                                            visible: gmCard.runningPickerOpen
+                                                            width: gmCol.width; height: runningFlow.implicitHeight + 10; radius: 10; color: "#EFF6FF"; border.width: 1.5; border.color: "#1A1B2E"
+                                                            Flow {
+                                                                id: runningFlow
+                                                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 5 }
+                                                                spacing: 4
+                                                                Text { visible: gmCard.runningExes.length === 0; text: "No other app windows running."; font.family: "Segoe UI"; font.pixelSize: 11; color: "#64748B" }
+                                                                Repeater {
+                                                                    model: gmCard.runningExes
+                                                                    delegate: Rectangle {
+                                                                        required property var modelData
+                                                                        readonly property bool alreadyAdded: GameModeService.gameList.indexOf(modelData.exe) >= 0
+                                                                        width: runChipTxt.implicitWidth + 12; height: 22; radius: 6
+                                                                        color: alreadyAdded ? "#DCFCE7" : (runChipMa.containsMouse ? themeHub.accentB : "#FFFFFF"); border.width: 1.5; border.color: "#1A1B2E"
+                                                                        Text { id: runChipTxt; anchors.centerIn: parent; text: (alreadyAdded ? "✓ " : "+ ") + modelData.exe; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: "#1A1B2E" }
+                                                                        MouseArea { id: runChipMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.addGameExe(modelData.exe) }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Flow {
+                                                            width: gmCol.width; spacing: 4
+                                                            Repeater {
+                                                                model: GameModeService.gameList
+                                                                delegate: Rectangle {
+                                                                    required property string modelData
+                                                                    width: gChipTxt.implicitWidth + 12; height: 22; radius: 6
+                                                                    color: gChipMa.containsMouse ? "#FFE4E6" : "#FFFFFF"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { id: gChipTxt; anchors.centerIn: parent; text: modelData + " ×"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: "#1A1B2E" }
+                                                                    MouseArea { id: gChipMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const exe = modelData; Qt.callLater(function() { GameModeService.removeGameExe(exe) }) } }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Row {
+                                                            width: gmCol.width; height: 24; spacing: 6
+                                                            Text { width: Math.max(60, gmCol.width - 68); anchors.verticalCenter: parent.verticalCenter; text: themeHub.tr("EXCLUDE LIST (", "LOẠI TRỪ (") + GameModeService.excludeList.length + ")"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                            Rectangle {
+                                                                width: 62; height: 24; radius: 7; color: gmExclBtnMa.containsMouse ? "#E2E8F0" : "#FFFFFF"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                Text { anchors.centerIn: parent; text: "+ .EXE"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                MouseArea { id: gmExclBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { quickPanelWindow.pickingFile = true; const picked = SystemControl.pickExecutableFile(themeHub.tr("Select App to Exclude", "Chọn ứng dụng cần loại trừ")); quickPanelWindow.pickingFile = false; if (picked !== "") GameModeService.addExcludeExe(picked); quickPanelWindow.focusActivate() } }
+                                                            }
+                                                        }
+
+                                                        Flow {
+                                                            width: gmCol.width; spacing: 4
+                                                            Repeater {
+                                                                model: GameModeService.excludeList
+                                                                delegate: Rectangle {
+                                                                    required property string modelData
+                                                                    width: exChipTxt.implicitWidth + 12; height: 22; radius: 6
+                                                                    color: exChipMa.containsMouse ? "#FFE4E6" : "#E2E8F0"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { id: exChipTxt; anchors.centerIn: parent; text: modelData + " ×"; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: "#334155" }
+                                                                    MouseArea { id: exChipMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const exe = modelData; Qt.callLater(function() { GameModeService.removeExcludeExe(exe) }) } }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Rectangle {
+                                                            width: gmCol.width; height: 32; radius: 9
+                                                            color: GameModeService.rtssExcluded ? "#DCFCE7" : (GameModeService.rtssDetected ? "#FEF3C7" : "#F1F5F9")
+                                                            border.width: 1.5; border.color: "#1A1B2E"
+                                                            Row {
+                                                                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 6
+                                                                Text {
+                                                                    width: Math.max(80, gmCol.width - (GameModeService.rtssDetected && !GameModeService.rtssExcluded ? 182 : 84))
+                                                                    anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                                                                    text: GameModeService.rtssExcluded ? themeHub.tr("RTSS GUARD: Protected", "BẢO VỆ RTSS: Đã chặn hook") : (GameModeService.rtssDetected ? themeHub.tr("RTSS Detected — Active", "Phát hiện RTSS — Đang hook") : themeHub.tr("RTSS Not Detected", "Không thấy RTSS"))
+                                                                    font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: "#1A1B2E"
+                                                                }
+                                                                Rectangle {
+                                                                    width: 66; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                                                                    color: rtssRescanMa.containsMouse ? "#CBD5E1" : "#FFFFFF"; border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: themeHub.tr("RESCAN", "QUÉT"); font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    MouseArea { id: rtssRescanMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.refreshRtssStatus() }
+                                                                }
+                                                                Rectangle {
+                                                                    visible: GameModeService.rtssDetected && !GameModeService.rtssExcluded
+                                                                    width: 92; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                                                                    color: rtssBlockMa.containsMouse ? "#FDE047" : themeHub.accentB; border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { anchors.centerIn: parent; text: themeHub.tr("BLOCK RTSS", "CHẶN RTSS"); font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                    MouseArea { id: rtssBlockMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: GameModeService.applyRtssExclusion() }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Text {
+                                                            visible: GameModeService.lastStatus !== ""
+                                                            width: gmCol.width; elide: Text.ElideRight
+                                                            text: GameModeService.lastStatus
+                                                            font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: "#0369A1"
                                                         }
                                                     }
                                                 }
@@ -10944,25 +11089,25 @@ PanelWindow {
 
                                     Column {
                                         anchors.fill: parent
-                                        spacing: 18
+                                        spacing: 12
 
                                         // Hero SekaiPlate Banner
                                         Item {
                                             width: parent.width
-                                            height: 158
+                                            height: 122
 
                                             Rectangle {
                                                 x: 5; y: 5
                                                 width: parent.width - 5
                                                 height: parent.height - 5
-                                                radius: 24
+                                                radius: 22
                                                 color: "#1A1B2E"
                                             }
 
                                             Rectangle {
                                                 width: parent.width - 5
                                                 height: parent.height - 5
-                                                radius: 24
+                                                radius: 22
                                                 border.width: 3.5
                                                 border.color: "#1A1B2E"
                                                 clip: true
@@ -10988,25 +11133,25 @@ PanelWindow {
 
                                                 Row {
                                                     anchors.fill: parent
-                                                    anchors.leftMargin: 22
-                                                    anchors.rightMargin: 22
-                                                    spacing: 20
+                                                    anchors.leftMargin: 18
+                                                    anchors.rightMargin: 18
+                                                    spacing: 16
 
                                                     // Interactive clickable Wonderhoy sticker emblem (click for combo bounce!)
                                                     Item {
-                                                        width: 96; height: 96
+                                                        width: 78; height: 78
                                                         anchors.verticalCenter: parent.verticalCenter
                                                         Rectangle {
-                                                            x: 4; y: 4; width: 92; height: 92; radius: 26
+                                                            x: 4; y: 4; width: 74; height: 74; radius: 22
                                                             color: "#1A1B2E"
                                                             rotation: (aboutSubpage.comboCount % 2 === 0) ? -4 : 4
                                                             Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
                                                         }
                                                         Rectangle {
                                                             id: abtEmblemCard
-                                                            width: 92; height: 92; radius: 26
+                                                            width: 74; height: 74; radius: 22
                                                             color: "#FFFDF7"
-                                                            border.width: 3.5; border.color: "#1A1B2E"
+                                                            border.width: 3; border.color: "#1A1B2E"
                                                             rotation: (aboutSubpage.comboCount % 2 === 0) ? -4 : 4
                                                             scale: abtEmblemMa.pressed ? 0.88 : (abtEmblemMa.containsMouse ? 1.08 : 1.0)
                                                             Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
@@ -11033,50 +11178,50 @@ PanelWindow {
                                                     // Center Title & Feature Chips
                                                     Column {
                                                         anchors.verticalCenter: parent.verticalCenter
-                                                        width: parent.width - 96 - 216 - 40
-                                                        spacing: 6
+                                                        width: parent.width - 78 - 208 - 32
+                                                        spacing: 4
 
                                                         Row {
-                                                            spacing: 10
+                                                            spacing: 8
                                                             Text {
                                                                 anchors.verticalCenter: parent.verticalCenter
                                                                 text: "SEKAIDESK SHELL"
-                                                                font.family: "Segoe UI"; font.pixelSize: 30; font.weight: Font.Black
+                                                                font.family: "Segoe UI"; font.pixelSize: 26; font.weight: Font.Black
                                                                 color: "#1A1B2E"
                                                             }
                                                             Rectangle {
                                                                 anchors.verticalCenter: parent.verticalCenter
-                                                                width: abtVerTxt.implicitWidth + 18; height: 28; radius: 14
+                                                                width: abtVerTxt.implicitWidth + 16; height: 24; radius: 12
                                                                 color: "#1A1B2E"
-                                                                Text { id: abtVerTxt; anchors.centerIn: parent; text: "v" + UpdateService.currentVersion + " · WIN64"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#FFFFFF" }
+                                                                Text { id: abtVerTxt; anchors.centerIn: parent; text: "v" + UpdateService.currentVersion + " · WIN64"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#FFFFFF" }
                                                             }
                                                             Rectangle {
                                                                 visible: aboutSubpage.comboCount > 0
                                                                 anchors.verticalCenter: parent.verticalCenter
-                                                                width: abtComboTxt.implicitWidth + 18; height: 28; radius: 14
+                                                                width: abtComboTxt.implicitWidth + 16; height: 24; radius: 12
                                                                 color: "#FEF3C7"; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { id: abtComboTxt; anchors.centerIn: parent; text: "WONDERHOY ×" + aboutSubpage.comboCount + "!"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                Text { id: abtComboTxt; anchors.centerIn: parent; text: "WONDERHOY ×" + aboutSubpage.comboCount + "!"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                                             }
                                                         }
 
                                                         Text {
                                                             width: parent.width
                                                             elide: Text.ElideRight
-                                                            text: "SekaiPop-Comic Desktop Environment for Windows · Qt 6.8.2 Quick & C++20 Win32 Layer"
-                                                            font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold
+                                                            text: themeHub.tr("SekaiPop-Comic Desktop Environment for Windows · Qt 6.8.2 Quick & C++20 Win32 Layer", "Môi trường Desktop SekaiPop-Comic cho Windows · Qt 6.8.2 Quick & C++20 Win32")
+                                                            font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold
                                                             color: Qt.rgba(26/255, 27/255, 46/255, 0.86)
                                                         }
 
                                                         Row {
-                                                            spacing: 8
+                                                            spacing: 6
                                                             topPadding: 2
                                                             Repeater {
-                                                                model: ["2.5D Phone Center", "SekaiOsd", "Live Visualizer", "Sticker Lyrics", "Weather Card"]
+                                                                model: [themeHub.tr("2.5D Phone Center", "Điện thoại 2.5D"), themeHub.tr("SekaiOsd", "Thanh HUD OSD"), themeHub.tr("Live Visualizer", "Sóng nhạc nền"), themeHub.tr("Sticker Lyrics", "Lời nhạc Sticker"), themeHub.tr("Weather Card", "Thẻ Thời tiết")]
                                                                 delegate: Rectangle {
                                                                     required property string modelData
-                                                                    width: abtFeatTxt.implicitWidth + 18; height: 28; radius: 14
-                                                                    color: Qt.rgba(1, 1, 1, 0.82); border.width: 2; border.color: "#1A1B2E"
-                                                                    Text { id: abtFeatTxt; anchors.centerIn: parent; text: modelData; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold; color: "#1A1B2E" }
+                                                                    width: abtFeatTxt.implicitWidth + 14; height: 24; radius: 12
+                                                                    color: Qt.rgba(1, 1, 1, 0.82); border.width: 1.5; border.color: "#1A1B2E"
+                                                                    Text { id: abtFeatTxt; anchors.centerIn: parent; text: modelData; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: "#1A1B2E" }
                                                                 }
                                                             }
                                                         }
@@ -11085,16 +11230,16 @@ PanelWindow {
                                                     // Right Active Band Sticker Card
                                                     Rectangle {
                                                         anchors.verticalCenter: parent.verticalCenter
-                                                        width: 216; height: 96; radius: 18
-                                                        color: "#FFFDF7"; border.width: 3; border.color: "#1A1B2E"
+                                                        width: 208; height: 82; radius: 16
+                                                        color: "#FFFDF7"; border.width: 2.5; border.color: "#1A1B2E"
                                                         Column {
                                                             anchors.centerIn: parent
-                                                            width: parent.width - 20
-                                                            spacing: 4
+                                                            width: parent.width - 16
+                                                            spacing: 3
                                                             Text {
                                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                                text: "ACTIVE UNIT THEME"
-                                                                font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black
+                                                                text: themeHub.tr("ACTIVE UNIT THEME", "NHÓM CHỦ ĐỀ ĐANG DÙNG")
+                                                                font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black
                                                                 color: "#64748B"
                                                             }
                                                             Text {
@@ -11103,14 +11248,14 @@ PanelWindow {
                                                                 horizontalAlignment: Text.AlignHCenter
                                                                 elide: Text.ElideRight
                                                                 text: themeHub.bandName.toUpperCase()
-                                                                font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Black
+                                                                font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Black
                                                                 color: "#1A1B2E"
                                                             }
                                                             Rectangle {
                                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                                width: abtShortTxt.implicitWidth + 18; height: 26; radius: 13
-                                                                color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { id: abtShortTxt; anchors.centerIn: parent; text: themeHub.bandShort; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                width: abtShortTxt.implicitWidth + 16; height: 22; radius: 11
+                                                                color: themeHub.accentA; border.width: 1.5; border.color: "#1A1B2E"
+                                                                Text { id: abtShortTxt; anchors.centerIn: parent; text: themeHub.bandShort; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                                             }
                                                         }
                                                     }
@@ -11121,12 +11266,12 @@ PanelWindow {
                                         // Bottom Twin Cards: Creator Passport + Active Loadout
                                         Row {
                                             width: parent.width
-                                            height: parent.height - 176
-                                            spacing: 20
+                                            height: parent.height - 134
+                                            spacing: 18
 
                                             // Left Card: Creator Passport & Handwritten Signature
                                             Rectangle {
-                                                width: (parent.width - 20) * 0.52
+                                                width: (parent.width - 18) * 0.5
                                                 height: parent.height
                                                 radius: 24
                                                 color: themeHub.phoneCardBg
@@ -11135,95 +11280,71 @@ PanelWindow {
 
                                                 Flickable {
                                                     id: abtLeftFlick
-                                                    anchors.fill: parent; anchors.margins: 22
+                                                    anchors.fill: parent; anchors.margins: 16
                                                     clip: true; boundsBehavior: Flickable.StopAtBounds
+                                                    interactive: contentHeight > height
                                                     contentWidth: width; contentHeight: abtLeftCol.implicitHeight
 
                                                     Column {
                                                         id: abtLeftCol
                                                         width: abtLeftFlick.width
-                                                        spacing: 12
+                                                        spacing: 10
 
                                                         Row {
                                                             width: parent.width
                                                             spacing: 10
                                                             Rectangle {
-                                                                width: abtPassLbl.implicitWidth + 18; height: 28; radius: 14
+                                                                width: abtPassLbl.implicitWidth + 16; height: 24; radius: 12
                                                                 color: themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { id: abtPassLbl; anchors.centerIn: parent; text: "CREATOR PASSPORT"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                Text { id: abtPassLbl; anchors.centerIn: parent; text: themeHub.tr("CREATOR PASSPORT", "THẺ TÁC GIẢ"); font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                                             }
                                                             Text {
                                                                 anchors.verticalCenter: parent.verticalCenter
-                                                                text: "WINDOWS PORT & CUSTOM STUDIO"
-                                                                font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: themeHub.phoneMutedInk
+                                                                text: themeHub.tr("WINDOWS PORT & CUSTOM STUDIO", "PHIÊN BẢN WINDOWS & TÙY BIẾN")
+                                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneMutedInk
                                                             }
                                                         }
 
                                                         // Profile / Attribution Row
                                                         Row {
                                                             width: parent.width
-                                                            spacing: 14
+                                                            spacing: 12
 
                                                             Item {
-                                                                width: 64; height: 64
-                                                                Rectangle {
-                                                                    anchors.fill: parent; radius: 32
-                                                                    color: themeHub.phonePillBg
-                                                                }
+                                                                width: 56; height: 56
+                                                                Rectangle { anchors.fill: parent; radius: 28; color: themeHub.phonePillBg }
                                                                 Image {
-                                                                    anchors.fill: parent
-                                                                    anchors.margins: 3
+                                                                    anchors.fill: parent; anchors.margins: 3
                                                                     source: "qrc:/qml/icons/author-pfp.png"
-                                                                    fillMode: Image.PreserveAspectFit
-                                                                    smooth: true
-                                                                    mipmap: true
-                                                                    antialiasing: true
+                                                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; antialiasing: true
                                                                 }
-                                                                Rectangle {
-                                                                    anchors.fill: parent; radius: 32
-                                                                    color: "transparent"; border.width: 3; border.color: themeHub.phoneBorder
-                                                                    antialiasing: true
-                                                                }
+                                                                Rectangle { anchors.fill: parent; radius: 28; color: "transparent"; border.width: 2.5; border.color: themeHub.phoneBorder; antialiasing: true }
                                                             }
 
                                                             Column {
                                                                 anchors.verticalCenter: parent.verticalCenter
-                                                                width: parent.width - 78
-                                                                spacing: 3
+                                                                width: parent.width - 68
+                                                                spacing: 2
                                                                 Row {
                                                                     spacing: 8
-                                                                    Text {
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                        text: "Yuukitake"
-                                                                        font.family: "Segoe UI"; font.pixelSize: 22; font.weight: Font.Black; color: themeHub.phoneInk
-                                                                    }
+                                                                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Yuukitake"; font.family: "Segoe UI"; font.pixelSize: 20; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                     Rectangle {
                                                                         anchors.verticalCenter: parent.verticalCenter
-                                                                        width: 78; height: 24; radius: 12
-                                                                        color: themeHub.accentB; border.width: 2; border.color: "#1A1B2E"
-                                                                        Text { anchors.centerIn: parent; text: "AUTHOR"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                        width: 72; height: 22; radius: 11
+                                                                        color: themeHub.accentB; border.width: 1.5; border.color: "#1A1B2E"
+                                                                        Text { anchors.centerIn: parent; text: themeHub.tr("AUTHOR", "TÁC GIẢ"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
                                                                     }
                                                                 }
-                                                                Text {
-                                                                    width: parent.width
-                                                                    elide: Text.ElideRight
-                                                                    text: "Windows Desktop Port, C++ Win32 & QML Craft"
-                                                                    font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold; color: themeHub.phoneInk
-                                                                }
-                                                                Text {
-                                                                    width: parent.width
-                                                                    elide: Text.ElideRight
-                                                                    text: "Inspired by SekaiPop (Hyprland) · Aesthetic Pop-Comic Shell"
-                                                                    font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
-                                                                }
+                                                                Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("Windows Desktop Port, C++ Win32 & QML Craft", "Windows Desktop Port, C++ Win32 & Giao diện QML"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold; color: themeHub.phoneInk }
+                                                                Text { width: parent.width; elide: Text.ElideRight; text: themeHub.tr("Inspired by SekaiPop (Hyprland) · Aesthetic Pop-Comic Shell", "Cảm hứng từ SekaiPop (Hyprland) · Phong cách Pop-Comic"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk }
                                                             }
                                                         }
 
                                                         // Handwritten Signature Box (keep warm white paper so dark ink signature stays crisp)
                                                         Rectangle {
                                                             width: parent.width
-                                                            height: Math.max(118, abtLeftFlick.height - 154)
-                                                            radius: 18
+                                                            height: Math.max(118, abtLeftFlick.height - 102)
+                                                            radius: 16
                                                             color: "#FFFDF7"
                                                             border.width: 2.5
                                                             border.color: themeHub.phoneBorder
@@ -11233,7 +11354,7 @@ PanelWindow {
                                                                 anchors.left: parent.left; anchors.leftMargin: 14
                                                                 anchors.top: parent.top; anchors.topMargin: 10
                                                                 text: "SIGNATURE // AUTHENTICATED"
-                                                                font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black
+                                                                font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black
                                                                 color: "#94A3B8"
                                                             }
 
@@ -11241,7 +11362,7 @@ PanelWindow {
                                                                 anchors.centerIn: parent
                                                                 anchors.verticalCenterOffset: 6
                                                                 width: parent.width - 48
-                                                                height: parent.height - 38
+                                                                height: parent.height - 34
                                                                 source: "qrc:/qml/icons/handsig-yozora.png"
                                                                 fillMode: Image.PreserveAspectFit
                                                                 smooth: true
@@ -11251,10 +11372,10 @@ PanelWindow {
                                                             Rectangle {
                                                                 anchors.right: parent.right; anchors.rightMargin: 14
                                                                 anchors.bottom: parent.bottom; anchors.bottomMargin: 10
-                                                                width: abtSealTxt.implicitWidth + 18; height: 26; radius: 13
+                                                                width: abtSealTxt.implicitWidth + 16; height: 24; radius: 12
                                                                 rotation: -4
                                                                 color: themeHub.accentB; border.width: 2; border.color: "#1A1B2E"
-                                                                Text { id: abtSealTxt; anchors.centerIn: parent; text: "✦ SEKAI CERTIFIED"; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                                                                Text { id: abtSealTxt; anchors.centerIn: parent; text: "✦ SEKAI CERTIFIED"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                                                             }
                                                         }
                                                     }
@@ -11263,7 +11384,7 @@ PanelWindow {
 
                                             // Right Card: Active Loadout & Stack
                                             Rectangle {
-                                                width: (parent.width - 20) * 0.48
+                                                width: (parent.width - 18) * 0.5
                                                 height: parent.height
                                                 radius: 24
                                                 color: themeHub.phoneCardBg
@@ -11272,82 +11393,79 @@ PanelWindow {
 
                                                 Flickable {
                                                     id: abtRightFlick
-                                                    anchors.fill: parent; anchors.margins: 22
+                                                    anchors.fill: parent; anchors.margins: 16
                                                     clip: true; boundsBehavior: Flickable.StopAtBounds
+                                                    interactive: contentHeight > height
                                                     contentWidth: width; contentHeight: abtRightCol.implicitHeight
 
                                                     Column {
                                                         id: abtRightCol
                                                         width: abtRightFlick.width
-                                                        spacing: 14
+                                                        spacing: 7
 
                                                         Text {
-                                                            text: "SYSTEM SPECS"
-                                                            font.family: "Segoe UI"; font.pixelSize: 20; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            text: themeHub.tr("SYSTEM SPECS", "CẤU HÌNH HỆ THỐNG")
+                                                            font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk
                                                         }
 
                                                         Grid {
                                                             width: parent.width
                                                             columns: 2
-                                                            columnSpacing: 12
-                                                            rowSpacing: 12
+                                                            columnSpacing: 8
+                                                            rowSpacing: 6
                                                             Repeater {
                                                                 model: [
                                                                     { k: "CPU", v: WindowTracker.cpuSpec },
                                                                     { k: "GPU", v: WindowTracker.gpuSpec },
                                                                     { k: "RAM", v: WindowTracker.ramSpec },
-                                                                    { k: "OS",  v: WindowTracker.osSpec }
+                                                                    { k: themeHub.tr("OS", "HĐH"), v: WindowTracker.osSpec }
                                                                 ]
                                                                 delegate: Rectangle {
                                                                     required property var modelData
-                                                                    width: (parent.width - 12) * 0.5
-                                                                    height: 68
-                                                                    radius: 14
+                                                                    width: (parent.width - 8) * 0.5
+                                                                    height: 38
+                                                                    radius: 10
                                                                     color: themeHub.phoneSubBg
-                                                                    border.width: 2.5
+                                                                    border.width: 2
                                                                     border.color: themeHub.phoneBorder
-                                                                    Column {
-                                                                        anchors.centerIn: parent
-                                                                        width: parent.width - 18
-                                                                        spacing: 2
-                                                                        Text { text: modelData.k; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneMutedInk }
-                                                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.v; font.family: "Consolas"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                                    Row {
+                                                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
+                                                                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.k; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneMutedInk }
+                                                                        Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 36; elide: Text.ElideRight; text: modelData.v; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                     }
                                                                 }
                                                             }
                                                         }
 
                                                         Text {
-                                                            text: "ACTIVE SHELL & STACK"
-                                                            font.family: "Segoe UI"; font.pixelSize: 20; font.weight: Font.Black; color: themeHub.phoneInk
+                                                            text: themeHub.tr("ACTIVE SHELL & STACK", "GIAO DIỆN & THÀNH PHẦN")
+                                                            font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black; color: themeHub.phoneInk
                                                         }
 
                                                         Grid {
                                                             width: parent.width
                                                             columns: 2
-                                                            columnSpacing: 12
-                                                            rowSpacing: 12
+                                                            columnSpacing: 8
+                                                            rowSpacing: 6
                                                             Repeater {
                                                                 model: [
-                                                                    { k: "TOP BAR",       v: themeHub.barStyle.toUpperCase() + (themeHub.barAutoHide ? " · AUTO" : "") },
-                                                                    { k: "BOTTOM DOCK",   v: themeHub.dockStyle.toUpperCase() + (themeHub.dockAutoHide ? " · DODGE" : "") },
-                                                                    { k: "NOTIFICATIONS", v: themeHub.notifyStyle.toUpperCase() + (themeHub.osdEnabled ? " · OSD" : "") },
-                                                                    { k: "DISPLAY",       v: themeHub.screenW + "×" + themeHub.screenH + " · " + aboutSubpage.activeWidgetCount + "/7 WGT" }
+                                                                    { k: themeHub.tr("BAR", "BAR"),         v: themeHub.barStyle.toUpperCase() + (themeHub.barAutoHide ? (" · " + themeHub.tr("AUTO", "TỰ ẨN")) : "") },
+                                                                    { k: themeHub.tr("DOCK", "DOCK"),       v: themeHub.dockStyle.toUpperCase() + (themeHub.dockAutoHide ? (" · " + themeHub.tr("AUTO", "NÉ")) : "") },
+                                                                    { k: themeHub.tr("NOTIFY", "THÔNG BÁO"),v: themeHub.notifyStyle.toUpperCase() + (themeHub.osdEnabled ? " · OSD" : "") },
+                                                                    { k: themeHub.tr("DISPLAY", "MÀN HÌNH"),v: themeHub.screenW + "×" + themeHub.screenH + " · " + aboutSubpage.activeWidgetCount + "/7" }
                                                                 ]
                                                                 delegate: Rectangle {
                                                                     required property var modelData
-                                                                    width: (parent.width - 12) * 0.5
-                                                                    height: 68
-                                                                    radius: 14
+                                                                    width: (parent.width - 8) * 0.5
+                                                                    height: 38
+                                                                    radius: 10
                                                                     color: themeHub.phoneSubBg
-                                                                    border.width: 2.5
+                                                                    border.width: 2
                                                                     border.color: themeHub.phoneBorder
-                                                                    Column {
-                                                                        anchors.centerIn: parent
-                                                                        width: parent.width - 18
-                                                                        spacing: 2
-                                                                        Text { text: modelData.k; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneMutedInk }
-                                                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.v; font.family: "Consolas"; font.pixelSize: 15; font.weight: Font.Black; color: themeHub.phoneInk }
+                                                                    Row {
+                                                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
+                                                                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.k; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneMutedInk }
+                                                                        Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54; elide: Text.ElideRight; text: modelData.v; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                     }
                                                                 }
                                                             }
@@ -11355,112 +11473,96 @@ PanelWindow {
 
                                                         Rectangle {
                                                             width: parent.width
-                                                            height: abtUpdCol.implicitHeight + 24
-                                                            radius: 16
+                                                            height: abtUpdCol.implicitHeight + 16
+                                                            radius: 14
                                                             color: UpdateService.updateAvailable ? (themeHub.phoneDarkMode ? "#302814" : "#FEF9C3") : themeHub.phoneSubBg
-                                                            border.width: 2.5
+                                                            border.width: 2
                                                             border.color: themeHub.phoneBorder
 
                                                             Column {
                                                                 id: abtUpdCol
-                                                                x: 14; y: 12
-                                                                width: parent.width - 28
-                                                                spacing: 8
+                                                                x: 12; y: 8
+                                                                width: parent.width - 24
+                                                                spacing: 5
 
                                                                 Row {
-                                                                    width: parent.width
-                                                                    spacing: 8
-
-                                                                    Text {
-                                                                        text: "AUTO UPDATER"
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                        font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneInk
-                                                                    }
-
+                                                                    width: parent.width; spacing: 8
+                                                                    Text { text: themeHub.tr("AUTO UPDATER", "CẬP NHẬT TỰ ĐỘNG"); anchors.verticalCenter: parent.verticalCenter; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                     Rectangle {
                                                                         anchors.verticalCenter: parent.verticalCenter
-                                                                        width: abtUpdVerTxt.implicitWidth + 14; height: 22; radius: 11
-                                                                        color: themeHub.phoneCardBg; border.width: 2; border.color: themeHub.phoneBorder
-                                                                        Text {
-                                                                            id: abtUpdVerTxt
-                                                                            anchors.centerIn: parent
-                                                                            text: "v" + UpdateService.currentVersion + " · " + (UpdateService.isInstallerInstall ? "INSTALLER" : "PORTABLE")
-                                                                            font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneInk
-                                                                        }
+                                                                        width: abtUpdVerTxt.implicitWidth + 12; height: 20; radius: 10
+                                                                        color: themeHub.phoneCardBg; border.width: 1.5; border.color: themeHub.phoneBorder
+                                                                        Text { id: abtUpdVerTxt; anchors.centerIn: parent; text: "v" + UpdateService.currentVersion + " · " + (UpdateService.isInstallerInstall ? themeHub.tr("INSTALLER", "CÀI ĐẶT") : themeHub.tr("PORTABLE", "DI ĐỘNG")); font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.phoneInk }
                                                                     }
                                                                 }
 
                                                                 Text {
-                                                                    width: parent.width
-                                                                    wrapMode: Text.WordWrap
-                                                                    text: UpdateService.status === "downloading"
-                                                                          ? ("Downloading v" + UpdateService.latestVersion + " · " + Math.round(UpdateService.downloadProgress * 100) + "%")
-                                                                          : UpdateService.statusText
-                                                                    font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold
+                                                                    width: parent.width; elide: Text.ElideRight
+                                                                    text: UpdateService.status === "downloading" ? (themeHub.tr("Downloading v", "Đang tải v") + UpdateService.latestVersion + " · " + Math.round(UpdateService.downloadProgress * 100) + "%") : UpdateService.statusText
+                                                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                                                                     color: UpdateService.status === "error" ? "#FB7185" : themeHub.phoneMutedInk
                                                                 }
 
                                                                 Rectangle {
                                                                     visible: UpdateService.status === "downloading" || UpdateService.status === "verifying" || UpdateService.status === "installing"
-                                                                    width: parent.width; height: 12; radius: 6
-                                                                    color: themeHub.phoneCardBg; border.width: 2; border.color: themeHub.phoneBorder
-                                                                    clip: true
-                                                                    Rectangle {
-                                                                        height: parent.height
-                                                                        width: parent.width * (UpdateService.status === "downloading" ? UpdateService.downloadProgress : 1.0)
-                                                                        color: UpdateService.status === "installing" ? "#4ADE80" : themeHub.accentA
-                                                                    }
+                                                                    width: parent.width; height: 8; radius: 4
+                                                                    color: themeHub.phoneCardBg; border.width: 1.5; border.color: themeHub.phoneBorder; clip: true
+                                                                    Rectangle { height: parent.height; width: parent.width * (UpdateService.status === "downloading" ? UpdateService.downloadProgress : 1.0); color: UpdateService.status === "installing" ? "#4ADE80" : themeHub.accentA }
                                                                 }
 
                                                                 Rectangle {
-                                                                    width: parent.width; height: 34; radius: 12
-                                                                    color: UpdateService.updateAvailable
-                                                                           ? (abtUpdMa.containsMouse ? "#4ADE80" : themeHub.accentA)
-                                                                           : (abtUpdMa.containsMouse ? themeHub.accentB : themeHub.phoneCardBg)
-                                                                    border.width: 2.5; border.color: (UpdateService.updateAvailable || abtUpdMa.containsMouse) ? "#1A1B2E" : themeHub.phoneBorder
+                                                                    width: parent.width; height: 30; radius: 10
+                                                                    color: UpdateService.updateAvailable ? (abtUpdMa.containsMouse ? "#4ADE80" : themeHub.accentA) : (abtUpdMa.containsMouse ? themeHub.accentB : themeHub.phoneCardBg)
+                                                                    border.width: 2; border.color: (UpdateService.updateAvailable || abtUpdMa.containsMouse) ? "#1A1B2E" : themeHub.phoneBorder
                                                                     Text {
                                                                         anchors.centerIn: parent
                                                                         text: {
-                                                                            if (UpdateService.status === "checking") return "CHECKING..."
-                                                                            if (UpdateService.status === "downloading") return "DOWNLOADING..."
-                                                                            if (UpdateService.status === "verifying") return "VERIFYING SHA-256..."
-                                                                            if (UpdateService.status === "installing") return "INSTALLING..."
-                                                                            if (UpdateService.updateAvailable) return "UPDATE TO v" + UpdateService.latestVersion + " & RESTART"
-                                                                            return "CHECK FOR UPDATES"
+                                                                            if (UpdateService.status === "checking") return themeHub.tr("CHECKING...", "ĐANG KIỂM TRA...")
+                                                                            if (UpdateService.status === "downloading") return themeHub.tr("DOWNLOADING...", "ĐANG TẢI VỀ...")
+                                                                            if (UpdateService.status === "verifying") return themeHub.tr("VERIFYING SHA-256...", "ĐANG KIỂM TRA...")
+                                                                            if (UpdateService.status === "installing") return themeHub.tr("INSTALLING...", "ĐANG CÀI ĐẶT...")
+                                                                            if (UpdateService.updateAvailable) return themeHub.tr("UPDATE TO v", "CẬP NHẬT LÊN v") + UpdateService.latestVersion + themeHub.tr(" & RESTART", " & KHỞI ĐỘNG LẠI")
+                                                                            return themeHub.tr("CHECK FOR UPDATES", "KIỂM TRA BẢN CẬP NHẬT")
                                                                         }
-                                                                        font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
+                                                                        font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black
                                                                         color: (UpdateService.updateAvailable || abtUpdMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
                                                                     }
                                                                     MouseArea {
-                                                                        id: abtUpdMa
-                                                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                        id: abtUpdMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                                         enabled: UpdateService.status !== "checking" && UpdateService.status !== "downloading" && UpdateService.status !== "verifying" && UpdateService.status !== "installing"
-                                                                        onClicked: {
-                                                                            if (UpdateService.updateAvailable)
-                                                                                UpdateService.startUpdate()
-                                                                            else
-                                                                                UpdateService.checkForUpdates(false)
-                                                                        }
+                                                                        onClicked: { if (UpdateService.updateAvailable) UpdateService.startUpdate(); else UpdateService.checkForUpdates(false) }
                                                                     }
                                                                 }
                                                             }
                                                         }
 
-                                                        Text {
-                                                            text: "ENGINE & TECHNOLOGIES"
-                                                            font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black; color: themeHub.phoneMutedInk
+                                                        Row {
+                                                            width: parent.width; spacing: 8
+                                                            Rectangle {
+                                                                width: (parent.width - 8) * 0.5; height: 32; radius: 10
+                                                                color: abtOnbMa.containsMouse ? themeHub.accentA : themeHub.phoneSubBg
+                                                                border.width: 2; border.color: abtOnbMa.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
+                                                                Text { anchors.centerIn: parent; text: themeHub.tr("✨ REPLAY ONBOARDING", "✨ XEM LẠI ONBOARDING"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: abtOnbMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk }
+                                                                MouseArea { id: abtOnbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { themeHub.settingsOpen = false; topBarWindow.quickPanelOpen = false; themeHub.requestReplayOnboarding() } }
+                                                            }
+                                                            Rectangle {
+                                                                width: (parent.width - 8) * 0.5; height: 32; radius: 10
+                                                                color: abtWnMa.containsMouse ? themeHub.accentB : themeHub.phoneSubBg
+                                                                border.width: 2; border.color: abtWnMa.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
+                                                                Text { anchors.centerIn: parent; text: themeHub.tr("🎉 WHAT'S NEW v", "🎉 CÓ GÌ MỚI v") + UpdateService.currentVersion; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: abtWnMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk }
+                                                                MouseArea { id: abtWnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: themeHub.requestReplayWhatsNew() }
+                                                            }
                                                         }
 
                                                         Flow {
-                                                            width: parent.width
-                                                            spacing: 8
+                                                            width: parent.width; spacing: 5
                                                             Repeater {
-                                                                model: ["Qt 6.8.2 Quick", "C++20 / Win32", "D3D11 RHI", "DWM Blur", "WASAPI Peak", "SMTC Media", "LRCLIB Sync", "Open-Meteo"]
+                                                                model: ["Qt 6.8.2", "C++20 / Win32", "D3D11 RHI", "DWM Blur", "WASAPI", "SMTC", "LRCLIB"]
                                                                 delegate: Rectangle {
                                                                     required property string modelData
-                                                                    width: abtTechTxt.implicitWidth + 20; height: 30; radius: 15
-                                                                    color: themeHub.phoneSubBg; border.width: 2; border.color: themeHub.phoneBorder
-                                                                    Text { id: abtTechTxt; anchors.centerIn: parent; text: modelData; font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Bold; color: themeHub.phoneInk }
+                                                                    width: abtTechTxt.implicitWidth + 14; height: 22; radius: 11
+                                                                    color: themeHub.phoneSubBg; border.width: 1.5; border.color: themeHub.phoneBorder
+                                                                    Text { id: abtTechTxt; anchors.centerIn: parent; text: modelData; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneInk }
                                                                 }
                                                             }
                                                         }
@@ -11502,7 +11604,7 @@ PanelWindow {
                                                 Text {
                                                     id: pstActiveBadgeTxt
                                                     anchors.centerIn: parent
-                                                    text: "ACTIVE: " + ThemeStore.activePreset.toUpperCase()
+                                                    text: themeHub.tr("ACTIVE: ", "ĐANG DÙNG: ") + ThemeStore.activePreset.toUpperCase()
                                                     font.family: "Consolas"; font.pixelSize: 13; font.weight: Font.Black
                                                     color: "#1A1B2E"
                                                 }
@@ -11510,7 +11612,7 @@ PanelWindow {
 
                                             Text {
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                width: 480
+                                                width: 420
                                                 elide: Text.ElideRight
                                                 text: ThemeStore.errorMessage !== "" ? ThemeStore.errorMessage : ThemeStore.statusMessage
                                                 font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold
@@ -11525,12 +11627,12 @@ PanelWindow {
                                             spacing: 10
 
                                             Rectangle {
-                                                width: 158; height: 38; radius: 12
+                                                width: 172; height: 38; radius: 12
                                                 color: pstFolderMa.containsMouse ? themeHub.accentB : themeHub.phoneSubBg
                                                 border.width: 2.5; border.color: themeHub.phoneBorder
                                                 Text {
                                                     anchors.centerIn: parent
-                                                    text: "📁 OPEN FOLDER"
+                                                    text: themeHub.tr("📁 OPEN FOLDER", "📁 MỞ THƯ MỤC")
                                                     font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
                                                     color: pstFolderMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
                                                 }
@@ -11542,12 +11644,12 @@ PanelWindow {
                                             }
 
                                             Rectangle {
-                                                width: 158; height: 38; radius: 12
+                                                width: 172; height: 38; radius: 12
                                                 color: pstRefMa.containsMouse ? themeHub.accentA : themeHub.phoneSubBg
                                                 border.width: 2.5; border.color: themeHub.phoneBorder
                                                 Text {
                                                     anchors.centerIn: parent
-                                                    text: ThemeStore.refreshing ? "↻ SYNCING..." : "↻ REFRESH STORE"
+                                                    text: ThemeStore.refreshing ? themeHub.tr("↻ SYNCING...", "↻ ĐANG ĐỒNG BỘ...") : themeHub.tr("↻ REFRESH STORE", "↻ LÀM MỚI KHO")
                                                     font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
                                                     color: pstRefMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
                                                 }
@@ -11638,9 +11740,9 @@ PanelWindow {
 
                                                                 Rectangle {
                                                                     visible: isActive
-                                                                    width: 78; height: 26; radius: 13
+                                                                    width: 92; height: 26; radius: 13
                                                                     color: "#1A1B2E"
-                                                                    Text { anchors.centerIn: parent; text: "ACTIVE"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#4ADE80" }
+                                                                    Text { anchors.centerIn: parent; text: themeHub.tr("ACTIVE", "ĐANG DÙNG"); font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: "#4ADE80" }
                                                                 }
 
                                                                 Rectangle {
@@ -11663,9 +11765,9 @@ PanelWindow {
 
                                                             Text {
                                                                 width: parent.width
-                                                                text: "by " + (modelData.author || "Community")
+                                                                text: themeHub.tr("by ", "bởi ") + (modelData.author || themeHub.tr("Community", "Cộng đồng"))
                                                                       + " · " + (modelData.license || "MIT")
-                                                                      + (modelData.sizeKb > 0 ? (" · " + modelData.sizeKb + " KB") : " · Built-in")
+                                                                      + (modelData.sizeKb > 0 ? (" · " + modelData.sizeKb + " KB") : themeHub.tr(" · Built-in", " · Tích hợp sẵn"))
                                                                 font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold
                                                                 color: themeHub.phoneMutedInk
                                                                 elide: Text.ElideRight
@@ -11677,7 +11779,7 @@ PanelWindow {
                                                                 wrapMode: Text.WordWrap
                                                                 maximumLineCount: 2
                                                                 elide: Text.ElideRight
-                                                                text: modelData.description || "Custom SekaiDesk desktop shell preset."
+                                                                text: modelData.description || themeHub.tr("Custom SekaiDesk desktop shell preset.", "Gói giao diện tùy chỉnh cho SekaiDesk.")
                                                                 font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.DemiBold
                                                                 color: themeHub.phoneInk
                                                             }
@@ -11739,9 +11841,9 @@ PanelWindow {
                                                                     Text {
                                                                         anchors.centerIn: parent
                                                                         text: {
-                                                                            if (isActive) return "✓ CURRENTLY ACTIVE"
-                                                                            if (isInstalled) return "APPLY PRESET"
-                                                                            return "⬇ DOWNLOAD PRESET"
+                                                                            if (isActive) return themeHub.tr("✓ CURRENTLY ACTIVE", "✓ ĐANG ÁP DỤNG")
+                                                                            if (isInstalled) return themeHub.tr("APPLY PRESET", "ÁP DỤNG GIAO DIỆN")
+                                                                            return themeHub.tr("⬇ DOWNLOAD PRESET", "⬇ TẢI GIAO DIỆN")
                                                                         }
                                                                         font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Black
                                                                         color: (isActive || !isInstalled || pstPrimaryMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
@@ -11780,7 +11882,7 @@ PanelWindow {
 
                                                                     Text {
                                                                         anchors.centerIn: parent
-                                                                        text: hasUpdate ? "UPDATE" : "DELETE"
+                                                                        text: hasUpdate ? themeHub.tr("UPDATE", "CẬP NHẬT") : themeHub.tr("DELETE", "XÓA")
                                                                         font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
                                                                         color: (hasUpdate || pstSecMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
                                                                     }
@@ -12035,7 +12137,7 @@ PanelWindow {
                             width: parent.width - 10
                             elide: Text.ElideRight
                             horizontalAlignment: Text.AlignHCenter
-                            text: (notifPeekWindow.peekItem && notifPeekWindow.peekItem.app ? notifPeekWindow.peekItem.app : "NOTIFICATION").toUpperCase()
+                            text: (notifPeekWindow.peekItem && notifPeekWindow.peekItem.app ? notifPeekWindow.peekItem.app : themeHub.tr("NOTIFICATION", "THÔNG BÁO")).toUpperCase()
                             font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E"
                         }
                     }
@@ -12134,7 +12236,7 @@ PanelWindow {
                                     id: stAppTxt
                                     anchors.centerIn: parent
                                     width: parent.width - 8; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-                                    text: (modelData.app || "NOTIFICATION").toUpperCase()
+                                    text: (modelData.app || themeHub.tr("NOTIFICATION", "THÔNG BÁO")).toUpperCase()
                                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E"
                                 }
                             }
@@ -12256,12 +12358,12 @@ PanelWindow {
                         elide: Text.ElideRight
                         text: {
                             const st = UpdateService.status
-                            if (st === "available") return "UPDATE AVAILABLE · v" + UpdateService.latestVersion
-                            if (st === "downloading") return "DOWNLOADING v" + UpdateService.latestVersion + " · " + Math.round(UpdateService.downloadProgress * 100) + "%"
-                            if (st === "verifying") return "VERIFYING SHA-256..."
-                            if (st === "installing") return "INSTALLING & RESTARTING..."
-                            if (st === "error") return "UPDATE FAILED"
-                            return "SEKAIDESK UPDATER"
+                            if (st === "available") return themeHub.tr("UPDATE AVAILABLE · v", "CÓ BẢN CẬP NHẬT · v") + UpdateService.latestVersion
+                            if (st === "downloading") return themeHub.tr("DOWNLOADING v", "ĐANG TẢI v") + UpdateService.latestVersion + " · " + Math.round(UpdateService.downloadProgress * 100) + "%"
+                            if (st === "verifying") return themeHub.tr("VERIFYING SHA-256...", "ĐANG KIỂM TRA SHA-256...")
+                            if (st === "installing") return themeHub.tr("INSTALLING & RESTARTING...", "ĐANG CÀI ĐẶT & KHỞI ĐỘNG LẠI...")
+                            if (st === "error") return themeHub.tr("UPDATE FAILED", "CẬP NHẬT THẤT BẠI")
+                            return themeHub.tr("SEKAIDESK UPDATER", "TRÌNH CẬP NHẬT SEKAIDESK")
                         }
                         font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E"
                     }
@@ -12271,8 +12373,8 @@ PanelWindow {
                         width: parent.width
                         elide: Text.ElideRight
                         text: UpdateService.status === "error"
-                              ? (UpdateService.errorMessage + " · Click to retry")
-                              : "Click to download & install automatically"
+                              ? (UpdateService.errorMessage + themeHub.tr(" · Click to retry", " · Nhấn để thử lại"))
+                              : themeHub.tr("Click to download & install automatically", "Nhấn để tự động tải và cài đặt")
                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                         color: UpdateService.status === "error" ? "#E11D48" : "#475569"
                     }
@@ -12345,8 +12447,8 @@ PanelWindow {
         clickThrough: false
         color: "transparent"
 
-        width: 486
-        height: 360
+        width: 510
+        height: 386
         x: Math.round((themeHub.screenW - width) * 0.5)
         y: Math.round((themeHub.screenH - height) * 0.45)
         mask: [{ x: 0, y: 0, width: width, height: height }]
@@ -12358,9 +12460,22 @@ PanelWindow {
             running: true
             onTriggered: {
                 const seen = ConfigStore.stringValue("app.whatsNewSeenVersion", "")
+                const onboardingDone = ConfigStore.boolValue("app.onboardingDone", false)
+                // Fresh install: Onboarding handles the first boot; don't stack What's New on top
+                if (!onboardingDone && seen === "")
+                    return
+                if (!onboardingDone && seen !== "")
+                    ConfigStore.set("app.onboardingDone", true)
                 if (seen !== UpdateService.currentVersion) {
                     whatsNewModalWindow.modalOpen = true
                 }
+            }
+        }
+
+        Connections {
+            target: themeHub
+            function onReplayWhatsNewRequested() {
+                whatsNewModalWindow.modalOpen = true
             }
         }
         Timer {
@@ -12438,7 +12553,7 @@ PanelWindow {
                             Text {
                                 id: wnBadgeTxt
                                 anchors.centerIn: parent
-                                text: "WHAT'S NEW · v" + UpdateService.currentVersion
+                                text: themeHub.tr("WHAT'S NEW · v", "CÓ GÌ MỚI · v") + UpdateService.currentVersion
                                 font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black
                                 color: "#1A1B2E"
                             }
@@ -12466,7 +12581,7 @@ PanelWindow {
                         width: parent.width; spacing: 8
                         Text {
                             width: parent.width
-                            text: "SekaiDesk v0.4.0 is here!"
+                            text: themeHub.tr("SekaiDesk v" + UpdateService.currentVersion + " is here!", "SekaiDesk v" + UpdateService.currentVersion + " đã có mặt!")
                             font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black
                             color: themeHub.phoneInk
                         }
@@ -12474,11 +12589,11 @@ PanelWindow {
                             width: parent.width; spacing: 5
                             Repeater {
                                 model: [
-                                    "• Slanted Alt+Tab Switcher with live DWM window previews",
-                                    "• SekaiPop Desktop Right-Click Menu (Shift+RMB for Windows menu)",
-                                    "• Unified Bar: scrollable dock, 2-col tools & dedicated Settings button",
-                                    "• Editable Profile / User Card + DPI-smart Alacritty & clean RAM readout",
-                                    "• Win11 System Tray hook fix & Blur bar default on fresh installs"
+                                    themeHub.tr("• 5-step Onboarding Studio with EN/VI language, Startup toggle & live desktop preview", "• Studio Chào mừng (Onboarding) 5 bước: chọn ngôn ngữ, chạy cùng Win & xem trước live"),
+                                    themeHub.tr("• Full Bilingual EN/VI UI for SekaiPop, Material You & Services (original widget skins kept)", "• Việt hóa toàn diện SekaiPop, Material You & Dịch vụ nền (giữ nguyên skin Widget)"),
+                                    themeHub.tr("• Pin & drag-to-reorder Tray icons on the Bar with smart slot limit + Unified scroll", "• Ghim & kéo đổi chỗ icon Tray ngay trên Bar · tự khóa khi đầy · cuộn Dock Unified"),
+                                    themeHub.tr("• Fixed Win+D dock loss, Alt-Tab black dock, half-card Flip Clock & Liquid Glass menus", "• Sửa mất Dock khi Win+D, đen Dock sau Alt-Tab, Flip Clock nửa thẻ & menu Liquid Glass"),
+                                    themeHub.tr("• Zero-scroll 6-tab PJSK Settings · standalone Dock Auto-hide · Custom Alt-Tab OFF by default", "• Settings PJSK 6 mục không cần cuộn · Dock tách lẻ mặc định Tự ẩn · Alt tab đặc biệt mặc định TẮT")
                                 ]
                                 delegate: Text {
                                     required property string modelData
@@ -12498,7 +12613,10 @@ PanelWindow {
                         border.width: 2; border.color: themeHub.phoneBorder
                         Text {
                             anchors.centerIn: parent
-                            text: "✦ Tip: Shift + Right-Click desktop anytime for the classic Windows menu!"
+                            width: parent.width - 16
+                            elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter
+                            text: themeHub.tr("✦ Tip: Drag pinned Tray icons on the Bar to reorder, or middle-click to unpin!", "✦ Mẹo: Kéo icon Tray đã ghim trên Bar để đổi chỗ, hoặc chuột giữa để bỏ ghim!")
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                             color: themeHub.phoneInk
                         }
@@ -12514,7 +12632,7 @@ PanelWindow {
                             border.width: 2.5; border.color: "#1A1B2E"
                             Text {
                                 anchors.centerIn: parent
-                                text: "Got it"
+                                text: themeHub.tr("Got it", "Đã hiểu!")
                                 font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
                                 color: "#1A1B2E"
                             }
@@ -12618,7 +12736,7 @@ PanelWindow {
                     Text {
                         width: parent.width
                         elide: Text.ElideRight
-                        text: (lowBatteryToastWindow.alertCritical ? "CRITICAL BATTERY · " : "LOW BATTERY · ") + lowBatteryToastWindow.alertPercent + "%"
+                        text: (lowBatteryToastWindow.alertCritical ? themeHub.tr("CRITICAL BATTERY · ", "PIN RẤT YẾU · ") : themeHub.tr("LOW BATTERY · ", "PIN YẾU · ")) + lowBatteryToastWindow.alertPercent + "%"
                         font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black
                         color: lowBatteryToastWindow.alertCritical ? "#FB7185" : themeHub.phoneInk
                     }
@@ -12626,7 +12744,7 @@ PanelWindow {
                     Text {
                         width: parent.width
                         elide: Text.ElideRight
-                        text: (WindowTracker.batteryTimeText !== "" ? (WindowTracker.batteryTimeText + " · ") : "") + "Plug in charger"
+                        text: (WindowTracker.batteryTimeText !== "" ? (WindowTracker.batteryTimeText + " · ") : "") + themeHub.tr("Plug in charger", "Hãy cắm sạc")
                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                         color: themeHub.phoneMutedInk
                     }
@@ -12671,12 +12789,19 @@ PanelWindow {
         property int viewYear: (new Date()).getFullYear()
         property int viewMonth: (new Date()).getMonth() // 0..11
 
-        readonly property var monthNames: [
+        readonly property var monthNames: themeHub.isVi ? [
+            "Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6",
+            "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"
+        ] : [
             "January", "February", "March", "April", "May", "June",
             "July", "August", "September", "October", "November", "December"
         ]
-        readonly property var dayShortNames: ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
-        readonly property var dayFullNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+        readonly property var dayShortNames: themeHub.isVi
+            ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
+            : ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+        readonly property var dayFullNames: themeHub.isVi
+            ? ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"]
+            : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
         function isoWeekNumber(d) {
             const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
@@ -12878,7 +13003,7 @@ PanelWindow {
 
                         Text {
                             readonly property var nowDate: new Date()
-                            text: calendarPopupWindow.dayFullNames[nowDate.getDay()] + " · Week " + calendarPopupWindow.isoWeekNumber(nowDate)
+                            text: calendarPopupWindow.dayFullNames[nowDate.getDay()] + themeHub.tr(" · Week ", " · Tuần ") + calendarPopupWindow.isoWeekNumber(nowDate)
                             font.family: "Segoe UI"
                             font.pixelSize: 10
                             font.weight: Font.Bold
@@ -12888,7 +13013,7 @@ PanelWindow {
                         Text {
                             readonly property var nowDate: new Date()
                             readonly property int daysLeft: new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, 0).getDate() - nowDate.getDate()
-                            text: daysLeft + " days left in " + calendarPopupWindow.monthNames[nowDate.getMonth()]
+                            text: themeHub.isVi ? ("Còn " + daysLeft + " ngày trong " + calendarPopupWindow.monthNames[nowDate.getMonth()]) : (daysLeft + " days left in " + calendarPopupWindow.monthNames[nowDate.getMonth()])
                             font.family: "Segoe UI"
                             font.pixelSize: 9
                             font.weight: Font.DemiBold
@@ -12911,7 +13036,7 @@ PanelWindow {
                         anchors.rightMargin: 6
                         spacing: 2
                         Repeater {
-                            model: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+                            model: themeHub.isVi ? ["T2", "T3", "T4", "T5", "T6", "T7", "CN"] : ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
                             delegate: Item {
                                 required property string modelData
                                 required property int index
@@ -13223,7 +13348,7 @@ PanelWindow {
                             }
                         }
                         Text {
-                            text: SystemControl.localIp ? SystemControl.localIp : "No IPv4 address"
+                            text: SystemControl.localIp ? SystemControl.localIp : themeHub.tr("No IPv4 address", "Chưa có địa chỉ IPv4")
                             font.family: "Consolas"
                             font.pixelSize: 10
                             color: themeHub.phoneMutedInk
@@ -13242,7 +13367,7 @@ PanelWindow {
                     Text {
                         x: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        text: SystemControl.wifiSupported ? "Wi-Fi" : "Wi-Fi (No adapter)"
+                        text: SystemControl.wifiSupported ? "Wi-Fi" : themeHub.tr("Wi-Fi (No adapter)", "Wi-Fi (Không có card mạng)")
                         font.family: "Segoe UI"
                         font.pixelSize: 12
                         font.weight: Font.Bold
@@ -13295,7 +13420,7 @@ PanelWindow {
                         anchors.fill: parent; anchors.margins: 7; spacing: 5
                         Text {
                             width: parent.width; elide: Text.ElideRight
-                            text: "🔒 Password · " + wifiPopupWindow.passwordSsid
+                            text: themeHub.tr("🔒 Password · ", "🔒 Mật khẩu · ") + wifiPopupWindow.passwordSsid
                             font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.phoneInk
                         }
                         Row {
@@ -13321,7 +13446,7 @@ PanelWindow {
                             }
                             Rectangle {
                                 width: 54; height: 26; radius: 7; color: themeHub.accentA; border.width: 1.5; border.color: "#1A1B2E"
-                                Text { anchors.centerIn: parent; text: "Join"; font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
+                                Text { anchors.centerIn: parent; text: themeHub.tr("Join", "Kết nối"); font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: "#1A1B2E" }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
@@ -13359,7 +13484,7 @@ PanelWindow {
                         spacing: 4
                         Text {
                             visible: SystemControl.wifiNetworks.length === 0
-                            text: SystemControl.wifiScanning ? "Scanning networks..." : "No networks found"
+                            text: SystemControl.wifiScanning ? themeHub.tr("Scanning networks...", "Đang quét mạng...") : themeHub.tr("No networks found", "Không tìm thấy mạng")
                             font.family: "Segoe UI"
                             font.pixelSize: 11
                             color: themeHub.phoneMutedInk
@@ -13409,7 +13534,7 @@ PanelWindow {
                                     anchors.right: canForget ? wifiFgtBtn.left : parent.right
                                     anchors.rightMargin: canForget ? 6 : 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: isConnecting ? "Connecting..." : (modelData.signal + "%")
+                                    text: isConnecting ? themeHub.tr("Connecting...", "Đang kết nối...") : (modelData.signal + "%")
                                     font.family: "Consolas"
                                     font.pixelSize: 10
                                     color: (modelData.connected || isConnecting || wnMouse.containsMouse) ? "#1A1B2E" : themeHub.phoneMutedInk
@@ -13466,7 +13591,7 @@ PanelWindow {
                     border.color: netSetMouse.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
                     Text {
                         anchors.centerIn: parent
-                        text: "Network Settings"
+                        text: themeHub.tr("Network Settings", "Cài đặt Mạng")
                         font.family: "Segoe UI"
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -13561,7 +13686,7 @@ PanelWindow {
                     Text {
                         x: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        text: SystemControl.bluetoothSupported ? "Bluetooth" : "Bluetooth (Unavailable)"
+                        text: SystemControl.bluetoothSupported ? "Bluetooth" : themeHub.tr("Bluetooth (Unavailable)", "Bluetooth (Không khả dụng)")
                         font.family: "Segoe UI"
                         font.pixelSize: 12
                         font.weight: Font.Bold
@@ -13582,7 +13707,7 @@ PanelWindow {
                         Text {
                             id: btScanLbl
                             anchors.centerIn: parent
-                            text: SystemControl.btScanning ? "Scanning..." : "Scan"
+                            text: SystemControl.btScanning ? themeHub.tr("Scanning...", "Đang quét...") : themeHub.tr("Scan", "Quét")
                             font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black
                             color: (SystemControl.btScanning || btScanMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
                         }
@@ -13639,7 +13764,7 @@ PanelWindow {
                         spacing: 4
                         Text {
                             visible: SystemControl.bluetoothDevices.length === 0
-                            text: SystemControl.btScanning ? "Scanning nearby Bluetooth devices..." : "No paired devices · Click Scan"
+                            text: SystemControl.btScanning ? themeHub.tr("Scanning nearby Bluetooth devices...", "Đang quét thiết bị Bluetooth gần đây...") : themeHub.tr("No paired devices · Click Scan", "Chưa ghép đôi thiết bị nào · Nhấn Quét")
                             font.family: "Segoe UI"
                             font.pixelSize: 11
                             color: themeHub.phoneMutedInk
@@ -13687,7 +13812,7 @@ PanelWindow {
                                     anchors.right: canForget ? btFgtBtn.left : parent.right
                                     anchors.rightMargin: canForget ? 6 : 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.connected ? "Connected" : (modelData.paired !== false ? "Paired" : "Nearby")
+                                    text: modelData.connected ? themeHub.tr("Connected", "Đã kết nối") : (modelData.paired !== false ? themeHub.tr("Paired", "Đã ghép đôi") : themeHub.tr("Nearby", "Ở gần"))
                                     font.family: "Segoe UI"
                                     font.pixelSize: 10
                                     color: modelData.connected ? "#3730A3" : themeHub.phoneMutedInk
@@ -13740,7 +13865,7 @@ PanelWindow {
                         border.color: "#1A1B2E"
                         Text {
                             anchors.centerIn: parent
-                            text: "+ Add"
+                            text: themeHub.tr("+ Add", "+ Thêm")
                             font.family: "Segoe UI"
                             font.pixelSize: 11
                             font.weight: Font.Black
@@ -13767,7 +13892,7 @@ PanelWindow {
                         border.color: btSetMouse.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
                         Text {
                             anchors.centerIn: parent
-                            text: "Bluetooth Settings"
+                            text: themeHub.tr("Bluetooth Settings", "Cài đặt Bluetooth")
                             font.family: "Segoe UI"
                             font.pixelSize: 11
                             font.weight: Font.Bold
@@ -13893,38 +14018,76 @@ PanelWindow {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Master Volume"
+                                    text: themeHub.tr("Master Volume", "Âm lượng tổng")
                                     font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: themeHub.phoneInk
                                 }
                             }
                             Text {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: AudioService.masterMuted ? "Muted" : (AudioService.masterVolume + "%")
+                                text: AudioService.masterMuted ? themeHub.tr("Muted", "Đã tắt tiếng") : (AudioService.masterVolume + "%")
                                 font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black
                                 color: AudioService.masterMuted ? "#FB7185" : themeHub.phoneInk
                             }
                         }
 
                         Item {
-                            width: parent.width; height: 16
+                            id: vpMasterSliderHost
+                            width: parent.width; height: 24
+                            property int localMaster: AudioService.masterVolume
+                            property bool draggingMaster: false
+                            Connections {
+                                target: AudioService
+                                function onMasterChanged() {
+                                    if (!vpMasterSliderHost.draggingMaster)
+                                        vpMasterSliderHost.localMaster = AudioService.masterVolume
+                                }
+                            }
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width; height: 12; radius: 6
                                 color: themeHub.phonePillBg; border.width: 1.5; border.color: themeHub.phoneBorder
                                 Rectangle {
                                     x: 2; y: 2; height: 8; radius: 4
-                                    width: Math.max(0, (parent.width - 4) * (AudioService.masterVolume / 100.0))
+                                    width: Math.max(0, (parent.width - 4) * ((AudioService.masterMuted ? 0 : vpMasterSliderHost.localMaster) / 100.0))
                                     color: AudioService.masterMuted ? "#94A3B8" : themeHub.accentA
                                 }
                             }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                function applyMaster(mx) {
-                                    AudioService.setMasterVolume(Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100))
+                            Rectangle {
+                                readonly property real ratio: Math.max(0, Math.min(1, (AudioService.masterMuted ? 0 : vpMasterSliderHost.localMaster) / 100.0))
+                                width: (vpMasterSliderHost.draggingMaster || vpMasterMa.containsMouse) ? 18 : 14
+                                height: width; radius: width * 0.5
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: Math.max(0, Math.min(parent.width - width, parent.width * ratio - width * 0.5))
+                                color: AudioService.masterMuted ? "#94A3B8" : themeHub.accentA
+                                border.width: 2; border.color: "#1A1B2E"
+                            }
+                            WheelHandler {
+                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                onWheel: event => {
+                                    const next = Math.max(0, Math.min(100, vpMasterSliderHost.localMaster + (event.angleDelta.y > 0 ? 4 : -4)))
+                                    vpMasterSliderHost.localMaster = next
+                                    AudioService.setMasterVolume(next)
+                                    event.accepted = true
                                 }
-                                onPressed: mouse => applyMaster(mouse.x)
-                                onPositionChanged: mouse => { if (pressed) applyMaster(mouse.x) }
+                            }
+                            MouseArea {
+                                id: vpMasterMa
+                                anchors.fill: parent; hoverEnabled: true; preventStealing: true; cursorShape: Qt.PointingHandCursor
+                                property double lastCommitMs: 0
+                                function applyMaster(mx, forceCommit) {
+                                    const pct = Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100)
+                                    vpMasterSliderHost.localMaster = pct
+                                    const now = Date.now()
+                                    if (forceCommit || (now - lastCommitMs) >= 24) {
+                                        lastCommitMs = now
+                                        AudioService.setMasterVolume(pct)
+                                    }
+                                }
+                                onPressed: mouse => { vpMasterSliderHost.draggingMaster = true; applyMaster(mouse.x, true) }
+                                onPositionChanged: mouse => { if (pressed) applyMaster(mouse.x, false) }
+                                onReleased: mouse => { applyMaster(mouse.x, true); vpMasterSliderHost.draggingMaster = false }
+                                onCanceled: { vpMasterSliderHost.draggingMaster = false }
                             }
                         }
                     }
@@ -13966,38 +14129,67 @@ PanelWindow {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Microphone"
+                                    text: "Micro"
                                     font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: themeHub.phoneInk
                                 }
                             }
                             Text {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: AudioService.micMuted ? "Muted" : (AudioService.micVolume + "%")
+                                text: AudioService.micMuted ? themeHub.tr("Muted", "Đã tắt tiếng") : (AudioService.micVolume + "%")
                                 font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black
                                 color: AudioService.micMuted ? "#FB7185" : themeHub.phoneInk
                             }
                         }
 
                         Item {
-                            width: parent.width; height: 14
+                            id: vpMicSliderHost
+                            width: parent.width; height: 22
+                            property int localMic: AudioService.micVolume
+                            property bool draggingMic: false
+                            Connections {
+                                target: AudioService
+                                function onMicChanged() {
+                                    if (!vpMicSliderHost.draggingMic)
+                                        vpMicSliderHost.localMic = AudioService.micVolume
+                                }
+                            }
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width; height: 10; radius: 5
                                 color: themeHub.phonePillBg; border.width: 1.5; border.color: themeHub.phoneBorder
                                 Rectangle {
                                     x: 2; y: 2; height: 6; radius: 3
-                                    width: Math.max(0, (parent.width - 4) * (AudioService.micVolume / 100.0))
+                                    width: Math.max(0, (parent.width - 4) * ((AudioService.micMuted ? 0 : vpMicSliderHost.localMic) / 100.0))
                                     color: AudioService.micMuted ? "#94A3B8" : themeHub.accentB
                                 }
                             }
+                            Rectangle {
+                                readonly property real ratio: Math.max(0, Math.min(1, (AudioService.micMuted ? 0 : vpMicSliderHost.localMic) / 100.0))
+                                width: (vpMicSliderHost.draggingMic || vpMicMa.containsMouse) ? 16 : 12
+                                height: width; radius: width * 0.5
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: Math.max(0, Math.min(parent.width - width, parent.width * ratio - width * 0.5))
+                                color: AudioService.micMuted ? "#94A3B8" : themeHub.accentB
+                                border.width: 2; border.color: "#1A1B2E"
+                            }
                             MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                function applyMic(mx) {
-                                    AudioService.setMicVolume(Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100))
+                                id: vpMicMa
+                                anchors.fill: parent; hoverEnabled: true; preventStealing: true; cursorShape: Qt.PointingHandCursor
+                                property double lastCommitMs: 0
+                                function applyMic(mx, forceCommit) {
+                                    const pct = Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100)
+                                    vpMicSliderHost.localMic = pct
+                                    const now = Date.now()
+                                    if (forceCommit || (now - lastCommitMs) >= 24) {
+                                        lastCommitMs = now
+                                        AudioService.setMicVolume(pct)
+                                    }
                                 }
-                                onPressed: mouse => applyMic(mouse.x)
-                                onPositionChanged: mouse => { if (pressed) applyMic(mouse.x) }
+                                onPressed: mouse => { vpMicSliderHost.draggingMic = true; applyMic(mouse.x, true) }
+                                onPositionChanged: mouse => { if (pressed) applyMic(mouse.x, false) }
+                                onReleased: mouse => { applyMic(mouse.x, true); vpMicSliderHost.draggingMic = false }
+                                onCanceled: { vpMicSliderHost.draggingMic = false }
                             }
                         }
                     }
@@ -14006,7 +14198,7 @@ PanelWindow {
                 // Output Device Picker
                 Text {
                     visible: AudioService.outputDevices.length > 0
-                    text: "OUTPUT DEVICE"
+                    text: themeHub.tr("OUTPUT DEVICE", "THIẾT BỊ ĐẦU RA")
                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.phoneMutedInk
                 }
 
@@ -14027,7 +14219,7 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 width: Math.min(implicitWidth, volPopupCol.width - 20)
                                 elide: Text.ElideRight
-                                text: (modelData.isDefault ? "✓ " : "") + (modelData.name || "Output")
+                                text: (modelData.isDefault ? "✓ " : "") + (modelData.name || themeHub.tr("Output", "Đầu ra"))
                                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                                 color: (modelData.isDefault || vpDevMa.containsMouse) ? "#1A1B2E" : themeHub.phoneInk
                             }
@@ -14042,7 +14234,7 @@ PanelWindow {
 
                 // Per-App Volume Mixer
                 Text {
-                    text: "APP MIXER (" + AudioService.sessions.length + ")"
+                    text: themeHub.tr("APP MIXER (", "ÂM LƯỢNG TỪNG ỨNG DỤNG (") + AudioService.sessions.length + ")"
                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Black; color: themeHub.phoneMutedInk
                 }
 
@@ -14060,76 +14252,127 @@ PanelWindow {
 
                         Text {
                             visible: AudioService.sessions.length === 0
-                            text: "No active audio apps right now."
+                            text: themeHub.tr("No active audio apps right now.", "Chưa có ứng dụng nào đang phát âm thanh.")
                             font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: themeHub.phoneMutedInk
                         }
 
                         Repeater {
                             model: AudioService.sessions
                             delegate: Row {
+                                id: vpMixRow
                                 required property var modelData
+                                readonly property string sid: String(modelData.id || "")
+                                property int localVol: Number(modelData.volume || 0)
+                                property bool localMuted: !!modelData.muted
+                                property bool draggingVol: false
+                                onModelDataChanged: {
+                                    if (!draggingVol) {
+                                        localVol = Number(modelData.volume || 0)
+                                        localMuted = !!modelData.muted
+                                    }
+                                }
+                                Connections {
+                                    target: AudioService
+                                    function onSessionVolumeUpdated(sessionId, vol, muted) {
+                                        if (sessionId === vpMixRow.sid && !vpMixRow.draggingVol) {
+                                            vpMixRow.localVol = vol
+                                            vpMixRow.localMuted = muted
+                                        }
+                                    }
+                                }
+
                                 width: vpMixCol.width
-                                height: 30
+                                height: 34
                                 spacing: 8
 
                                 Image {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 18; height: 18
-                                    source: modelData.iconUrl || ""
+                                    source: vpMixRow.modelData.iconUrl || ""
                                     smooth: true; mipmap: true
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 94; elide: Text.ElideRight
-                                    text: modelData.name || "App"
+                                    text: vpMixRow.modelData.name || themeHub.tr("App", "Ứng dụng")
                                     font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: themeHub.phoneInk
                                 }
                                 Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 22; radius: 7
-                                    color: modelData.muted ? "#FDE68A" : themeHub.phoneCardBg
-                                    border.width: 1.5; border.color: modelData.muted ? "#1A1B2E" : themeHub.phoneBorder
+                                    color: vpMixRow.localMuted ? "#FDE68A" : themeHub.phoneCardBg
+                                    border.width: 1.5; border.color: vpMixRow.localMuted ? "#1A1B2E" : themeHub.phoneBorder
                                     Image {
                                         anchors.centerIn: parent; width: 12; height: 12; sourceSize.width: 24; sourceSize.height: 24; smooth: true
-                                        source: modelData.muted
+                                        source: vpMixRow.localMuted
                                             ? "qrc:/qml/icons/volume-cross-dark.svg"
                                             : (themeHub.phoneDarkMode ? "qrc:/qml/icons/volume-loud-light.svg" : "qrc:/qml/icons/volume-loud-dark.svg")
                                     }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            const aid = modelData.id
-                                            Qt.callLater(function() { AudioService.toggleAppMute(aid) })
+                                            if (vpMixRow.sid !== "")
+                                                AudioService.toggleAppMute(vpMixRow.sid)
                                         }
                                     }
                                 }
                                 Item {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 196; height: 18
+                                    width: parent.width - 196; height: 26
                                     Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width; height: 10; radius: 5
                                         color: themeHub.phonePillBg; border.width: 1.5; border.color: themeHub.phoneBorder
                                         Rectangle {
                                             x: 2; y: 2; height: 6; radius: 3
-                                            width: Math.max(0, (parent.width - 4) * (modelData.volume / 100.0))
-                                            color: modelData.muted ? "#94A3B8" : themeHub.accentA
+                                            width: Math.max(0, (parent.width - 4) * ((vpMixRow.localMuted ? 0 : vpMixRow.localVol) / 100.0))
+                                            color: vpMixRow.localMuted ? "#94A3B8" : themeHub.accentA
+                                        }
+                                    }
+                                    Rectangle {
+                                        readonly property real ratio: Math.max(0, Math.min(1, (vpMixRow.localMuted ? 0 : vpMixRow.localVol) / 100.0))
+                                        width: (vpMixRow.draggingVol || vpMixMa.containsMouse) ? 16 : 12
+                                        height: width; radius: width * 0.5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        x: Math.max(0, Math.min(parent.width - width, parent.width * ratio - width * 0.5))
+                                        color: vpMixRow.localMuted ? "#94A3B8" : themeHub.accentA
+                                        border.width: 2; border.color: "#1A1B2E"
+                                    }
+                                    WheelHandler {
+                                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                        onWheel: event => {
+                                            if (vpMixRow.sid === "") return
+                                            const next = Math.max(0, Math.min(100, vpMixRow.localVol + (event.angleDelta.y > 0 ? 5 : -5)))
+                                            vpMixRow.localVol = next
+                                            AudioService.setAppVolume(vpMixRow.sid, next)
+                                            event.accepted = true
                                         }
                                     }
                                     MouseArea {
-                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                        function setSessionVol(mx) {
-                                            AudioService.setAppVolume(modelData.id, Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100))
+                                        id: vpMixMa
+                                        anchors.fill: parent; hoverEnabled: true; preventStealing: true; cursorShape: Qt.PointingHandCursor
+                                        property double lastCommitMs: 0
+                                        function setSessionVol(mx, forceCommit) {
+                                            const pct = Math.round(Math.max(0, Math.min(1, mx / Math.max(1, width))) * 100)
+                                            vpMixRow.localVol = pct
+                                            const now = Date.now()
+                                            if (vpMixRow.sid !== "" && (forceCommit || (now - lastCommitMs) >= 24)) {
+                                                lastCommitMs = now
+                                                AudioService.setAppVolume(vpMixRow.sid, pct)
+                                            }
                                         }
-                                        onPressed: mouse => setSessionVol(mouse.x)
-                                        onPositionChanged: mouse => { if (pressed) setSessionVol(mouse.x) }
+                                        onPressed: mouse => { vpMixRow.draggingVol = true; setSessionVol(mouse.x, true) }
+                                        onPositionChanged: mouse => { if (pressed) setSessionVol(mouse.x, false) }
+                                        onReleased: mouse => { setSessionVol(mouse.x, true); vpMixRow.draggingVol = false }
+                                        onCanceled: { vpMixRow.draggingVol = false }
                                     }
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 36; horizontalAlignment: Text.AlignRight
-                                    text: modelData.volume + "%"
-                                    font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black; color: themeHub.phoneInk
+                                    text: vpMixRow.localMuted ? themeHub.tr("Muted", "Tắt") : (vpMixRow.localVol + "%")
+                                    font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Black
+                                    color: vpMixRow.localMuted ? "#FB7185" : themeHub.phoneInk
                                 }
                             }
                         }
@@ -14146,7 +14389,7 @@ PanelWindow {
                     border.color: volSetMa.containsMouse ? "#1A1B2E" : themeHub.phoneBorder
                     Text {
                         anchors.centerIn: parent
-                        text: "Sound Settings"
+                        text: themeHub.tr("Sound Settings", "Cài đặt Âm thanh")
                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold; color: volSetMa.containsMouse ? "#1A1B2E" : themeHub.phoneInk
                     }
                     MouseArea {
@@ -14271,7 +14514,7 @@ PanelWindow {
 
     Loader {
         id: slantedAltTabLoader
-        readonly property bool wantActive: !dockWindow.externalPresetActive || (!!externalPresetLoader.item && !dockWindow.presetHandlesAltTab)
+        readonly property bool wantActive: SystemControl.customAltTabEnabled && (!dockWindow.externalPresetActive || (!!externalPresetLoader.item && !dockWindow.presetHandlesAltTab))
         function sync() { dockWindow.syncLazyLoader(this, wantActive, "SlantedAltTab.qml", { themeHub: themeHub, fullscreenActive: topBarWindow.effectiveFullscreen, suppressedByPreset: dockWindow.presetHandlesAltTab }) }
         onWantActiveChanged: sync()
         Component.onCompleted: sync()
@@ -14554,7 +14797,7 @@ PanelWindow {
                     spacing: 2
 
                     Text {
-                        text: "loading... "
+                        text: themeHub.tr("loading... ", "đang tải... ")
                         font.family: "Segoe UI"
                         font.pixelSize: 15
                         color: "#94A3B8"
@@ -14569,5 +14812,11 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    // First-Run Animated Onboarding & Setup Wizard
+    OnboardingOverlay {
+        id: onboardingWindow
+        themeHub: themeHub
     }
 }

@@ -227,13 +227,13 @@ AppLauncher::AppLauncher(SettingsStore* settings, QObject* parent)
                  QStringLiteral("Custom"));
     }
 #ifdef Q_OS_WIN
-    addQuick(QStringLiteral("Task Manager"), QStringLiteral("taskmgr.exe"), QStringLiteral("System"));
-    addQuick(QStringLiteral("Control Panel"), QStringLiteral("control.exe"), QStringLiteral("System"));
-    addQuick(QStringLiteral("Display Settings"), QStringLiteral("ms-settings:display"), QStringLiteral("System"));
-    addQuick(QStringLiteral("Sound Settings"), QStringLiteral("ms-settings:sound"), QStringLiteral("System"));
-    addQuick(QStringLiteral("Windows Settings"), QStringLiteral("ms-settings:"), QStringLiteral("System"));
-    addQuick(QStringLiteral("Device Manager"), QStringLiteral("devmgmt.msc"), QStringLiteral("System"));
-    addQuick(QStringLiteral("Registry Editor"), QStringLiteral("regedit.exe"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Trình quản lý tác vụ"), QStringLiteral("taskmgr.exe"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Bảng điều khiển"), QStringLiteral("control.exe"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Cài đặt hiển thị"), QStringLiteral("ms-settings:display"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Cài đặt âm thanh"), QStringLiteral("ms-settings:sound"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Cài đặt Windows"), QStringLiteral("ms-settings:"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Trình quản lý thiết bị"), QStringLiteral("devmgmt.msc"), QStringLiteral("System"));
+    addQuick(QStringLiteral("Trình chỉnh sửa Registry"), QStringLiteral("regedit.exe"), QStringLiteral("System"));
 #endif
     m_installedApps = std::move(quickOut);
     refreshInstalledApps();
@@ -292,7 +292,7 @@ void AppLauncher::seedDefaultsIfEmpty()
         return QVariant(m);
     };
 
-    m_pinnedApps << makeEntry(QStringLiteral("Files"),
+    m_pinnedApps << makeEntry(QStringLiteral("Tệp"),
                               QStringLiteral("C:\\Windows\\explorer.exe"));
 
 #ifdef Q_OS_WIN
@@ -318,9 +318,9 @@ void AppLauncher::seedDefaultsIfEmpty()
 
     m_pinnedApps << makeEntry(QStringLiteral("Notepad"),
                               QStringLiteral("C:\\Windows\\System32\\notepad.exe"));
-    m_pinnedApps << makeEntry(QStringLiteral("Calculator"),
+    m_pinnedApps << makeEntry(QStringLiteral("Máy tính"),
                               QStringLiteral("C:\\Windows\\System32\\calc.exe"));
-    m_pinnedApps << makeEntry(QStringLiteral("Settings"),
+    m_pinnedApps << makeEntry(QStringLiteral("Cài đặt"),
                               QStringLiteral("ms-settings:"));
 
     savePinnedApps();
@@ -873,7 +873,7 @@ QString AppLauncher::createFolder(const QString& name, const QString& targetA,
     const QString fid = QStringLiteral("fld_%1").arg(QDateTime::currentMSecsSinceEpoch());
     QString cleanName = name.trimmed();
     if (cleanName.isEmpty())
-        cleanName = QStringLiteral("Folder");
+        cleanName = QStringLiteral("Thư mục");
 
     QVariantMap folder;
     folder.insert(QStringLiteral("id"), fid);
@@ -906,7 +906,7 @@ QString AppLauncher::createFolderMulti(const QString& name, const QStringList& t
     const QString fid = QStringLiteral("fld_%1").arg(QDateTime::currentMSecsSinceEpoch());
     QString cleanName = name.trimmed();
     if (cleanName.isEmpty())
-        cleanName = QStringLiteral("Folder");
+        cleanName = QStringLiteral("Thư mục");
 
     QVariantMap folder;
     folder.insert(QStringLiteral("id"), fid);
@@ -1134,13 +1134,13 @@ static QVariantList scanInstalledAppsSnapshot(const QVariantList& pinnedApps,
     }
 
 #ifdef Q_OS_WIN
-    addItem(QStringLiteral("Task Manager"), QStringLiteral("taskmgr.exe"), QStringLiteral("System"));
-    addItem(QStringLiteral("Control Panel"), QStringLiteral("control.exe"), QStringLiteral("System"));
-    addItem(QStringLiteral("Display Settings"), QStringLiteral("ms-settings:display"), QStringLiteral("System"));
-    addItem(QStringLiteral("Sound Settings"), QStringLiteral("ms-settings:sound"), QStringLiteral("System"));
-    addItem(QStringLiteral("Windows Settings"), QStringLiteral("ms-settings:"), QStringLiteral("System"));
-    addItem(QStringLiteral("Device Manager"), QStringLiteral("devmgmt.msc"), QStringLiteral("System"));
-    addItem(QStringLiteral("Registry Editor"), QStringLiteral("regedit.exe"), QStringLiteral("System"));
+    addItem(QStringLiteral("Trình quản lý tác vụ"), QStringLiteral("taskmgr.exe"), QStringLiteral("System"));
+    addItem(QStringLiteral("Bảng điều khiển"), QStringLiteral("control.exe"), QStringLiteral("System"));
+    addItem(QStringLiteral("Cài đặt hiển thị"), QStringLiteral("ms-settings:display"), QStringLiteral("System"));
+    addItem(QStringLiteral("Cài đặt âm thanh"), QStringLiteral("ms-settings:sound"), QStringLiteral("System"));
+    addItem(QStringLiteral("Cài đặt Windows"), QStringLiteral("ms-settings:"), QStringLiteral("System"));
+    addItem(QStringLiteral("Trình quản lý thiết bị"), QStringLiteral("devmgmt.msc"), QStringLiteral("System"));
+    addItem(QStringLiteral("Trình chỉnh sửa Registry"), QStringLiteral("regedit.exe"), QStringLiteral("System"));
 
     const QString progData = qEnvironmentVariable("ProgramData");
     const QString appData = qEnvironmentVariable("AppData");

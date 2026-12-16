@@ -57,7 +57,7 @@ PanelWindow {
             const entry = {
                 seq: m3NotifPopWin.nextSeq++,
                 ts: Date.now(),
-                app: item.app || item.appName || "Notification",
+                app: item.app || item.appName || "",
                 title: item.title || "",
                 body: item.body || ""
             }
@@ -73,6 +73,7 @@ PanelWindow {
         Repeater {
             model: m3NotifPopWin.toasts
             delegate: Rectangle {
+                id: notifToastCard
                 required property var modelData
                 width: parent.width; height: 78; radius: 22
                 color: m3Root.colLayer1
@@ -90,7 +91,7 @@ PanelWindow {
                         width: parent.width - 74
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.app + (modelData.title !== "" ? (" · " + modelData.title) : ""); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
+                        Text { width: parent.width; elide: Text.ElideRight; text: (modelData.app !== "" ? modelData.app : m3Root.tr("Notification", "Thông báo")) + (modelData.title !== "" ? (" · " + modelData.title) : ""); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                         Text { width: parent.width; elide: Text.ElideRight; text: modelData.body || ""; font.family: "Segoe UI"; font.pixelSize: 11; color: m3Root.colOnLayer1 }
                     }
                     Rectangle {

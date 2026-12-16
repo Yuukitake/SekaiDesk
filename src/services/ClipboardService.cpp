@@ -44,10 +44,10 @@ QString formatImageLabel(int w, int h, qint64 bytes)
         const QString num = (mib >= 10.0)
             ? QString::number(qRound(mib))
             : QString::number(mib, 'f', 1);
-        return QStringLiteral("Image \u00B7 %1 MiB png %2x%3").arg(num).arg(w).arg(h);
+        return QStringLiteral("Ảnh \u00B7 %1 MiB PNG %2x%3").arg(num).arg(w).arg(h);
     }
     const qint64 kib = qMax<qint64>(1, (bytes + 512) / 1024);
-    return QStringLiteral("Image \u00B7 %1 KiB png %2x%3").arg(kib).arg(w).arg(h);
+    return QStringLiteral("Ảnh \u00B7 %1 KiB PNG %2x%3").arg(kib).arg(w).arg(h);
 }
 
 } // namespace

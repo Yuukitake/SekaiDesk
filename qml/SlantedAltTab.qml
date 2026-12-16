@@ -279,7 +279,7 @@ PanelWindow {
                     Text {
                         id: tagTxt
                         anchors.centerIn: parent
-                        text: "SEKAI // SWITCHER"
+                        text: themeHub ? themeHub.tr("SEKAI // SWITCHER", "SEKAI // CHUYỂN CỬA SỔ") : "SEKAI // SWITCHER"
                         font.family: "Consolas"
                         font.pixelSize: 11
                         font.weight: Font.Black
@@ -300,7 +300,7 @@ PanelWindow {
             Text {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: "TAB · ARROWS · ESC"
+                text: themeHub ? themeHub.tr("TAB · ARROWS · ESC", "TAB · MŨI TÊN · ESC") : "TAB · ARROWS · ESC"
                 font.family: "Consolas"
                 font.pixelSize: 11
                 font.weight: Font.Bold
@@ -536,7 +536,7 @@ PanelWindow {
                                         Text {
                                             width: Math.max(40, parent.width - (statusTag.visible ? statusTag.width + 6 : 0))
                                             elide: Text.ElideRight
-                                            text: modelData.appName || "App"
+                                            text: modelData.appName || (themeHub ? themeHub.tr("App", "Ứng dụng") : "App")
                                             font.family: "Segoe UI"
                                             font.pixelSize: 14
                                             font.weight: Font.Black
@@ -555,7 +555,9 @@ PanelWindow {
                                             Text {
                                                 id: stLbl
                                                 anchors.centerIn: parent
-                                                text: modelData.active ? "NOW" : "MIN"
+                                                text: modelData.active
+                                                    ? (themeHub ? themeHub.tr("NOW", "ĐANG MỞ") : "NOW")
+                                                    : (themeHub ? themeHub.tr("MIN", "THU NHỎ") : "MIN")
                                                 font.family: "Consolas"
                                                 font.pixelSize: 9
                                                 font.weight: Font.Black
@@ -688,7 +690,8 @@ PanelWindow {
             horizontalAlignment: Text.AlignHCenter
             text: {
                 const it = altTabWin.windowsList[altTabWin.selectedIndex]
-                return it ? ((it.appName || "App") + " — " + (it.title || "")) : ""
+                const fallbackApp = themeHub ? themeHub.tr("App", "Ứng dụng") : "App"
+                return it ? ((it.appName || fallbackApp) + " — " + (it.title || "")) : ""
             }
             font.family: "Segoe UI"
             font.pixelSize: 12

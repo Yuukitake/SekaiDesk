@@ -415,13 +415,13 @@ void TerminalService::refreshEnvironment()
 void TerminalService::updateStatusText()
 {
     QStringList parts;
-    parts << (m_hasBundledAlacritty ? QStringLiteral("Alacritty bundled") : QStringLiteral("Alacritty missing"));
+    parts << (m_hasBundledAlacritty ? QStringLiteral("Có sẵn Alacritty") : QStringLiteral("Thiếu Alacritty"));
     if (m_hasWindowsTerminal)
-        parts << QStringLiteral("WT ready");
+        parts << QStringLiteral("WT sẵn sàng");
     if (m_syncColorsEnabled)
-        parts << QStringLiteral("Sync %1").arg(m_lastSyncedHex);
+        parts << QStringLiteral("Đồng bộ %1").arg(m_lastSyncedHex);
     else
-        parts << QStringLiteral("Color sync off");
+        parts << QStringLiteral("Tắt đồng bộ màu");
     const QString next = parts.join(QStringLiteral(" · "));
     if (m_statusText != next) {
         m_statusText = next;

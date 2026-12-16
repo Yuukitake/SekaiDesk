@@ -8,7 +8,6 @@
 //  - Click-through empty zones use WS_EX_TRANSPARENT via `clickThrough`.
 
 #include <QColor>
-#include <QElapsedTimer>
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -151,6 +150,8 @@ class PanelWindow : public QQuickWindow {
     Q_PROPERTY(bool desktopAllowFocus READ desktopAllowFocus WRITE setDesktopAllowFocus NOTIFY desktopAllowFocusChanged)
     Q_PROPERTY(bool noActivate READ noActivate WRITE setNoActivate NOTIFY noActivateChanged)
     Q_PROPERTY(bool acceptFileDrops READ acceptFileDrops WRITE setAcceptFileDrops NOTIFY acceptFileDropsChanged)
+    Q_PROPERTY(int primaryScreenWidth READ primaryScreenWidth NOTIFY primaryScreenSizeChanged)
+    Q_PROPERTY(int primaryScreenHeight READ primaryScreenHeight NOTIFY primaryScreenSizeChanged)
 
 public:
     explicit PanelWindow(QWindow* parent = nullptr);
@@ -162,6 +163,8 @@ public:
     void setDesktopLayer(bool on);
     bool desktopAllowFocus() const { return m_desktopAllowFocus; }
     void setDesktopAllowFocus(bool on);
+    int primaryScreenWidth() const;
+    int primaryScreenHeight() const;
     bool noActivate() const { return m_noActivate; }
     void setNoActivate(bool on);
     bool acceptFileDrops() const { return m_acceptFileDrops; }
@@ -236,6 +239,7 @@ signals:
     void noActivateChanged();
     void acceptFileDropsChanged();
     void filesDropped(const QStringList& paths);
+    void primaryScreenSizeChanged();
 
 protected:
     bool event(QEvent* e) override;
@@ -289,12 +293,6 @@ private:
     bool m_noActivate = false;
     bool m_acceptFileDrops = false;
     bool m_addedLayeredForClickThrough = false;
-    bool m_awaitingWakeFrame = false;
-    bool m_loggedWakeSync = false;
-    bool m_loggedWakeRender = false;
-    bool m_loggedWakeAfter = false;
-    QElapsedTimer m_wakePaintTimer;
-    QTimer m_wakeTraceTimer;
     bool m_inNativeDrag = false;
     int m_dragStartCursorPxX = 0;
     int m_dragStartCursorPxY = 0;
@@ -308,4 +306,5 @@ private:
     QTimer m_fsGuardTimer;
     QTimer m_appBarDebounceTimer;
     QMetaObject::Connection m_screenGeoConn;
+    bool m_destroying = false;
 };

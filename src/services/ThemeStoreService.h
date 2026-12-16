@@ -64,8 +64,11 @@ signals:
 
 private:
     void joinWorkerIfFinished();
+    void applyPendingUpdates();
     void seedBundledPresets();
     void maybeAutoUpdatePresets();
+    void startRefreshCatalog(bool silent);
+    void startInstallPreset(const QString& rawId, bool silent);
     void rescanAndRebuild();
     QVariantMap scanLocalPreset(const QString& dirPath, const QString& folderId) const;
     static QString sanitizePresetId(const QString& id);
@@ -82,7 +85,7 @@ private:
     bool m_autoUpdateAttempted = false;
     QString m_busyPresetId;
     double m_downloadProgress = 0.0;
-    QString m_statusMessage = QStringLiteral("Built-in PJSK active · Ready");
+    QString m_statusMessage = QStringLiteral("Đang dùng PJSK mặc định · Sẵn sàng");
     QString m_errorMessage;
 
     std::atomic<bool> m_workerBusy{false};

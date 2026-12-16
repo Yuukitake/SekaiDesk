@@ -1,4 +1,5 @@
 #include "SystemControlService.h"
+#include "DeskGlassProvider.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -8,7 +9,11 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QHostAddress>
+#include <QImage>
+#include <QLinearGradient>
 #include <QNetworkInterface>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
 #include <QProcess>
 #include <QScreen>
@@ -67,7 +72,7 @@ constexpr UINT kHookSyncMsg = WM_APP + 0x5B;
 constexpr UINT kLlAltTabCloseMsg = WM_APP + 0x5C;
 
 std::atomic<HWND> s_hotkeyMsgHwnd{nullptr};
-std::atomic<bool> s_customAltTabEnabled{true};
+std::atomic<bool> s_customAltTabEnabled{false};
 std::atomic<bool> s_altTabActive{false};
 std::atomic<bool> s_altTabDown{false};
 std::atomic<bool> s_customDesktopMenuEnabled{true};
@@ -1174,6 +1179,94 @@ bool SystemControlService::openGpuControlPanel()
 #endif
 }
 
+int SystemControlService::captureGlassRegion(int logicalX, int logicalY, int logicalW, int logicalH,
+                                             int cornerRadius, bool darkMode)
+{
+#ifdef Q_OS_WIN
+    if (logicalW < 8 || logicalH < 8)
+        return 0;
+
+    QScreen* pri = QGuiApplication::primaryScreen();
+    const qreal dpr = (pri && pri->devicePixelRatio() > 0.0) ? pri->devicePixelRatio() : 1.0;
+    const QRect priGeo = pri ? pri->geometry() : QRect(0, 0, 1920, 1080);
+
+    const int px = qRound((priGeo.left() + logicalX) * dpr);
+    const int py = qRound((priGeo.top() + logicalY) * dpr);
+    const int pw = qBound(8, qRound(logicalW * dpr), 2048);
+    const int ph = qBound(8, qRound(logicalH * dpr), 2048);
+
+    HDC screenDc = GetDC(nullptr);
+    if (!screenDc)
+        return 0;
+    HDC memDc = CreateCompatibleDC(screenDc);
+    if (!memDc) {
+        ReleaseDC(nullptr, screenDc);
+        return 0;
+    }
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = pw;
+    bmi.bmiHeader.biHeight = -ph;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(memDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    QImage rawCopy;
+    if (dib && bits) {
+        HGDIOBJ oldBmp = SelectObject(memDc, dib);
+        if (BitBlt(memDc, 0, 0, pw, ph, screenDc, px, py, SRCCOPY)) {
+            rawCopy = QImage(static_cast<const uchar*>(bits), pw, ph, pw * 4, QImage::Format_RGB32).copy();
+        }
+        SelectObject(memDc, oldBmp);
+        DeleteObject(dib);
+    } else if (dib) {
+        DeleteObject(dib);
+    }
+    DeleteDC(memDc);
+    ReleaseDC(nullptr, screenDc);
+
+    if (rawCopy.isNull())
+        return 0;
+
+    const QImage blurred = DeskGlassProvider::smoothBlur(rawCopy, 2);
+    QImage out(pw, ph, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+
+    QPainter painter(&out);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    const qreal radPx = qMax<qreal>(0.0, cornerRadius * dpr);
+    if (radPx > 0.5) {
+        QPainterPath clipPath;
+        clipPath.addRoundedRect(QRectF(0.0, 0.0, pw, ph), radPx, radPx);
+        painter.setClipPath(clipPath);
+    }
+    painter.drawImage(QRect(0, 0, pw, ph), blurred);
+
+    painter.fillRect(QRect(0, 0, pw, ph),
+                     darkMode ? QColor(14, 18, 28, 152) : QColor(244, 248, 255, 118));
+    QLinearGradient sheen(0, 0, 0, ph);
+    sheen.setColorAt(0.0, QColor(255, 255, 255, darkMode ? 34 : 72));
+    sheen.setColorAt(0.35, QColor(255, 255, 255, 4));
+    sheen.setColorAt(1.0, QColor(0, 0, 0, darkMode ? 32 : 12));
+    painter.fillRect(QRect(0, 0, pw, ph), sheen);
+    painter.end();
+
+    return DeskGlassProvider::storeRegionCapture(out);
+#else
+    Q_UNUSED(logicalX)
+    Q_UNUSED(logicalY)
+    Q_UNUSED(logicalW)
+    Q_UNUSED(logicalH)
+    Q_UNUSED(cornerRadius)
+    Q_UNUSED(darkMode)
+    return 0;
+#endif
+}
+
 void SystemControlService::setBeforeQuitCallback(std::function<void()> cb)
 {
     m_beforeQuitCallback = std::move(cb);
@@ -1502,7 +1595,7 @@ void SystemControlService::readBrightness()
                 if (name.isEmpty())
                     name = QString::fromWCharArray(mons[i].szPhysicalMonitorDescription).trimmed();
                 if (name.isEmpty())
-                    name = QStringLiteral("Display %1").arg(idx + 1);
+                    name = QStringLiteral("Màn hình %1").arg(idx + 1);
 
                 QVariantMap m;
                 m.insert(QStringLiteral("index"), idx);
@@ -1748,8 +1841,8 @@ QString SystemControlService::pickImageFile(const QString& title)
 {
 #ifdef Q_OS_WIN
     return openFileDialogWin(
-        title, QStringLiteral("Select Image"),
-        L"Image Files (*.png;*.jpg;*.jpeg;*.webp)\0*.png;*.jpg;*.jpeg;*.webp\0All Files (*.*)\0*.*\0\0",
+        title, QStringLiteral("Chọn hình ảnh"),
+        L"Tệp hình ảnh (*.png;*.jpg;*.jpeg;*.webp)\0*.png;*.jpg;*.jpeg;*.webp\0Tất cả tệp (*.*)\0*.*\0\0",
         true);
 #else
     Q_UNUSED(title);
@@ -1761,8 +1854,8 @@ QString SystemControlService::pickExecutableFile(const QString& title)
 {
 #ifdef Q_OS_WIN
     return openFileDialogWin(
-        title, QStringLiteral("Select Game Executable"),
-        L"Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0\0",
+        title, QStringLiteral("Chọn tệp thực thi game"),
+        L"Tệp thực thi (*.exe)\0*.exe\0Tất cả tệp (*.*)\0*.*\0\0",
         false);
 #else
     Q_UNUSED(title);
@@ -2175,7 +2268,7 @@ void SystemControlService::connectWifi(const QString& ssid)
     if (ssid.isEmpty())
         return;
     m_wifiConnectingSsid = ssid;
-    m_wifiStatusText = QStringLiteral("Connecting to %1...").arg(ssid);
+    m_wifiStatusText = QStringLiteral("Đang kết nối tới %1...").arg(ssid);
     emit wifiChanged();
 
     QPointer<SystemControlService> self(this);
@@ -2220,7 +2313,7 @@ void SystemControlService::connectWifi(const QString& ssid)
                 return;
             if (!ok) {
                 self->m_wifiConnectingSsid.clear();
-                self->m_wifiStatusText = QStringLiteral("Failed to connect to %1").arg(ssid);
+                self->m_wifiStatusText = QStringLiteral("Không thể kết nối tới %1").arg(ssid);
                 emit self->wifiChanged();
                 return;
             }
@@ -2247,7 +2340,7 @@ void SystemControlService::connectWifiWithPassword(const QString& ssid, const QS
     if (ssid.isEmpty())
         return;
     m_wifiConnectingSsid = ssid;
-    m_wifiStatusText = QStringLiteral("Connecting to %1...").arg(ssid);
+    m_wifiStatusText = QStringLiteral("Đang kết nối tới %1...").arg(ssid);
     emit wifiChanged();
 
     auto xmlEscape = [](QString s) {
@@ -2289,7 +2382,7 @@ void SystemControlService::connectWifiWithPassword(const QString& ssid, const QS
     QPointer<SystemControlService> self(this);
     std::thread([self, ssid, xmlProfile]() {
         bool ok = false;
-        QString errMsg = QStringLiteral("Failed to connect to %1").arg(ssid);
+        QString errMsg = QStringLiteral("Không thể kết nối tới %1").arg(ssid);
         HMODULE mod = LoadLibraryW(L"wlanapi.dll");
         if (mod) {
             using FnOpen = DWORD(WINAPI*)(DWORD, PVOID, PDWORD, PHANDLE);
@@ -2324,7 +2417,7 @@ void SystemControlService::connectWifiWithPassword(const QString& ssid, const QS
                             if (pConn(hClient, &guid, &cp, nullptr) == ERROR_SUCCESS)
                                 ok = true;
                         } else {
-                            errMsg = QStringLiteral("Invalid Wi-Fi password or security mismatch");
+                            errMsg = QStringLiteral("Mật khẩu Wi-Fi không đúng hoặc không khớp bảo mật");
                         }
                         pFree(ifList);
                     }
@@ -2366,7 +2459,7 @@ void SystemControlService::forgetWifi(const QString& profileName)
 #ifdef Q_OS_WIN
     if (profileName.isEmpty())
         return;
-    m_wifiStatusText = QStringLiteral("Forgetting %1...").arg(profileName);
+    m_wifiStatusText = QStringLiteral("Đang quên mạng %1...").arg(profileName);
     emit wifiChanged();
 
     QPointer<SystemControlService> self(this);
@@ -2406,11 +2499,11 @@ void SystemControlService::forgetWifi(const QString& profileName)
             if (!self)
                 return;
             self->m_wifiStatusText = ok
-                ? QStringLiteral("Forgot %1").arg(profileName)
-                : QStringLiteral("Could not forget %1").arg(profileName);
+                ? QStringLiteral("Đã quên mạng %1").arg(profileName)
+                : QStringLiteral("Không thể quên mạng %1").arg(profileName);
             self->refreshWifi();
             QTimer::singleShot(2500, self, [self]() {
-                if (self && self->m_wifiStatusText.startsWith(QStringLiteral("Forgot "))) {
+                if (self && self->m_wifiStatusText.startsWith(QStringLiteral("Đã quên mạng "))) {
                     self->m_wifiStatusText.clear();
                     emit self->wifiChanged();
                 }

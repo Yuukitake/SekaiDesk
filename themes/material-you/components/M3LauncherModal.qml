@@ -241,7 +241,7 @@ PanelWindow {
                 if (isPinnedTarget(a.target))
                     AppLauncher.removePinnedByTarget(a.target)
                 else
-                    AppLauncher.addPinnedApp(a.name || "App", a.target, a.args || "")
+                    AppLauncher.addPinnedApp(a.name || m3Root.tr("App", "Ứng dụng"), a.target, a.args || "")
             } else if (id === "hide" && a.target) {
                 preserveScrollAndRun(() => AppLauncher.hideApp(a.target, a.name || ""))
             }
@@ -362,7 +362,7 @@ PanelWindow {
                 result.push({
                     kind: "folder",
                     id: String(fld.id),
-                    name: String(fld.name || "Folder"),
+                    name: String(fld.name || m3Root.tr("Folder", "Thư mục")),
                     target: "",
                     args: "",
                     category: "Folder",
@@ -406,21 +406,21 @@ PanelWindow {
             return []
         if (actionTargetItem.kind === "folder") {
             return [
-                { id: "open_folder",   icon: "folder_open",   fallback: "📂", label: "Open Folder",    shortcut: "Alt+1", shortcutKey: "1" },
-                { id: "rename_folder", icon: "edit",          fallback: "✎",  label: "Rename Folder",  shortcut: "Alt+2", shortcutKey: "2" },
-                { id: "delete_folder", icon: "folder_delete", fallback: "✕",  label: "Ungroup Folder", shortcut: "Alt+3", shortcutKey: "3" }
+                { id: "open_folder",   icon: "folder_open",   fallback: "📂", label: m3Root.tr("Open Folder", "Mở thư mục"),        shortcut: "Alt+1", shortcutKey: "1" },
+                { id: "rename_folder", icon: "edit",          fallback: "✎",  label: m3Root.tr("Rename Folder", "Đổi tên thư mục"),   shortcut: "Alt+2", shortcutKey: "2" },
+                { id: "delete_folder", icon: "folder_delete", fallback: "✕",  label: m3Root.tr("Ungroup Folder", "Tách nhóm thư mục"), shortcut: "Alt+3", shortcutKey: "3" }
             ]
         }
         const pinned = isPinnedTarget(actionTargetItem.target)
         const list = []
         if (actionFolderId !== "")
-            list.push({ id: "remove_folder", icon: "folder_off", fallback: "↩", label: "Remove from Folder", shortcut: "Alt+R", shortcutKey: "r" })
-        list.push({ id: "diff_user",         icon: "switch_account",       fallback: "👤", label: "Run As Different User", shortcut: "Alt+1", shortcutKey: "1" })
-        list.push({ id: "admin",             icon: "admin_panel_settings", fallback: "🛡", label: "Run As Administrator",  shortcut: "Alt+2", shortcutKey: "2" })
-        list.push({ id: "containing_folder", icon: "folder_open",          fallback: "📁", label: "Open containing folder", shortcut: "Alt+3", shortcutKey: "3" })
-        list.push({ id: "target_folder",     icon: "snippet_folder",       fallback: "📂", label: "Open target folder",     shortcut: "Alt+4", shortcutKey: "4" })
-        list.push({ id: "pin_toggle",        icon: pinned ? "keep_off" : "keep", fallback: "📌", label: pinned ? "Unpin from Dock" : "Pin to Dock", shortcut: "Alt+5", shortcutKey: "5" })
-        list.push({ id: "hide",              icon: "visibility_off",       fallback: "⊖",  label: "Hide",                   shortcut: "Alt+6", shortcutKey: "6" })
+            list.push({ id: "remove_folder", icon: "folder_off", fallback: "↩", label: m3Root.tr("Remove from Folder", "Xóa khỏi thư mục"), shortcut: "Alt+R", shortcutKey: "r" })
+        list.push({ id: "diff_user",         icon: "switch_account",       fallback: "👤", label: m3Root.tr("Run As Different User", "Chạy với người dùng khác"), shortcut: "Alt+1", shortcutKey: "1" })
+        list.push({ id: "admin",             icon: "admin_panel_settings", fallback: "🛡", label: m3Root.tr("Run As Administrator", "Chạy với quyền Quản trị"),  shortcut: "Alt+2", shortcutKey: "2" })
+        list.push({ id: "containing_folder", icon: "folder_open",          fallback: "📁", label: m3Root.tr("Open containing folder", "Mở thư mục chứa"),          shortcut: "Alt+3", shortcutKey: "3" })
+        list.push({ id: "target_folder",     icon: "snippet_folder",       fallback: "📂", label: m3Root.tr("Open target folder", "Mở thư mục đích"),          shortcut: "Alt+4", shortcutKey: "4" })
+        list.push({ id: "pin_toggle",        icon: pinned ? "keep_off" : "keep", fallback: "📌", label: pinned ? m3Root.tr("Unpin from Dock", "Bỏ ghim khỏi Dock") : m3Root.tr("Pin to Dock", "Ghim vào Dock"), shortcut: "Alt+5", shortcutKey: "5" })
+        list.push({ id: "hide",              icon: "visibility_off",       fallback: "⊖",  label: m3Root.tr("Hide", "Ẩn ứng dụng"),              shortcut: "Alt+6", shortcutKey: "6" })
         return list
     }
 
@@ -667,7 +667,7 @@ PanelWindow {
                         Text {
                             visible: parent.text === ""
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Search apps, math (e.g. 128*4), or press Tab for actions..."
+                            text: m3Root.tr("Search apps, math (e.g. 128*4), or press Tab for actions...", "Tìm ứng dụng, tính toán (vd: 128*4), hoặc nhấn Tab mở tùy chọn...")
                             font.family: "Segoe UI"; font.pixelSize: 14
                             color: m3Root.colOnLayer1; opacity: 0.58
                         }
@@ -724,7 +724,7 @@ PanelWindow {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
-                                text: m3LauncherWin.selectMode ? ("Done (" + m3LauncherWin.selectedCount + ")") : "Select"
+                                text: m3LauncherWin.selectMode ? m3Root.tr("Done (" + m3LauncherWin.selectedCount + ")", "Xong (" + m3LauncherWin.selectedCount + ")") : m3Root.tr("Select", "Chọn")
                                 color: m3LauncherWin.selectMode ? m3Root.colOnPrimary : m3Root.colOnLayer0
                             }
                         }
@@ -823,13 +823,13 @@ PanelWindow {
                         color: m3Root.colOnPrimaryContainer
                         text: m3LauncherWin.calcResult !== ""
                               ? (m3LauncherWin.trimmedQuery + "  =  " + m3LauncherWin.calcResult)
-                              : ("Search web for \u201c" + m3LauncherWin.trimmedQuery + "\u201d")
+                              : m3Root.tr("Search web for \u201c" + m3LauncherWin.trimmedQuery + "\u201d", "Tìm trên web cho \u201c" + m3LauncherWin.trimmedQuery + "\u201d")
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
                         color: m3Root.colPrimary
-                        text: m3LauncherWin.calcResult !== "" ? "Enter / Copy" : "Enter / Open"
+                        text: m3LauncherWin.calcResult !== "" ? m3Root.tr("Enter / Copy", "Enter / Sao chép") : m3Root.tr("Enter / Open", "Enter / Mở")
                     }
                 }
                 MouseArea {
@@ -1082,10 +1082,10 @@ PanelWindow {
                                                         m3LauncherWin.clearSelection()
                                                     if (targets.length > 1) {
                                                         const combined = [dstTarget].concat(targets)
-                                                        Qt.callLater(() => m3LauncherWin.preserveScrollAndRun(() => AppLauncher.createFolderMulti("Folder", combined)))
+                                                        Qt.callLater(() => m3LauncherWin.preserveScrollAndRun(() => AppLauncher.createFolderMulti(m3Root.tr("Folder", "Thư mục"), combined)))
                                                     } else {
                                                         const t0 = targets[0]
-                                                        Qt.callLater(() => m3LauncherWin.preserveScrollAndRun(() => AppLauncher.createFolder("Folder", dstTarget, t0)))
+                                                        Qt.callLater(() => m3LauncherWin.preserveScrollAndRun(() => AppLauncher.createFolder(m3Root.tr("Folder", "Thư mục"), dstTarget, t0)))
                                                     }
                                                 }
                                             }
@@ -1159,7 +1159,7 @@ PanelWindow {
                         anchors.centerIn: parent; spacing: 10
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: m3LauncherWin.selectedCount + " selected"
+                            text: m3Root.tr(m3LauncherWin.selectedCount + " selected", "Đã chọn " + m3LauncherWin.selectedCount)
                             font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Bold
                             color: m3Root.colOnLayer0
                         }
@@ -1171,7 +1171,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             color: m3MsGroupMa.containsMouse && enabled ? m3Root.colPrimary : m3Root.colPrimaryContainer
                             Text {
-                                anchors.centerIn: parent; text: "Group"
+                                anchors.centerIn: parent; text: m3Root.tr("Group", "Nhóm")
                                 font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
                                 color: m3MsGroupMa.containsMouse && m3MsGroupBtn.enabled ? m3Root.colOnPrimary : m3Root.colPrimary
                             }
@@ -1191,7 +1191,7 @@ PanelWindow {
                                     m3LauncherWin.clearSelection()
                                     if (targets.length >= 2) {
                                         Qt.callLater(() => m3LauncherWin.preserveScrollAndRun(() => {
-                                            const fid = AppLauncher.createFolderMulti("Folder", targets)
+                                            const fid = AppLauncher.createFolderMulti(m3Root.tr("Folder", "Thư mục"), targets)
                                             if (fid && fid.length > 0) {
                                                 m3LauncherWin.openFolderId = fid
                                                 m3FolderRenameFocusTimer.restart()
@@ -1210,7 +1210,7 @@ PanelWindow {
                             color: m3MsHideMa.containsMouse && enabled ? m3Root.colSurfaceVariant : m3Root.colLayer1
                             border.width: 1; border.color: m3Root.colLayer0Border
                             Text {
-                                anchors.centerIn: parent; text: "Hide"
+                                anchors.centerIn: parent; text: m3Root.tr("Hide", "Ẩn")
                                 font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                                 color: m3Root.colOnLayer0
                             }
@@ -1265,7 +1265,7 @@ PanelWindow {
                 elide: Text.ElideRight
                 font.family: "Segoe UI"; font.pixelSize: 11
                 color: m3Root.colOnLayer1; opacity: 0.7
-                text: "Enter Launch  \u00B7  Shift+Enter Admin  \u00B7  Right-Click / Tab Actions  \u00B7  Drag to Group  \u00B7  Ctrl+Click Select"
+                text: m3Root.tr("Enter Launch  \u00B7  Shift+Enter Admin  \u00B7  Right-Click / Tab Actions  \u00B7  Drag to Group  \u00B7  Ctrl+Click Select", "Enter: Mở  \u00B7  Shift+Enter: Quản trị  \u00B7  Chuột phải / Tab: Tùy chọn  \u00B7  Kéo để nhóm  \u00B7  Ctrl+Nhấp: Chọn")
             }
         }
 
@@ -1316,7 +1316,7 @@ PanelWindow {
                                 font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold
                                 color: m3Root.colOnLayer0
                                 selectByMouse: true
-                                text: m3LauncherWin.openFolderObj ? (m3LauncherWin.openFolderObj.name || "Folder") : "Folder"
+                                text: m3LauncherWin.openFolderObj ? (m3LauncherWin.openFolderObj.name || m3Root.tr("Folder", "Thư mục")) : m3Root.tr("Folder", "Thư mục")
                                 function commitName() {
                                     const fid = m3LauncherWin.openFolderId
                                     const nm = text.trim()
@@ -1348,7 +1348,7 @@ PanelWindow {
                                     }
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: "Ungroup"
+                                        text: m3Root.tr("Ungroup", "Tách nhóm")
                                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                                         color: m3Root.colOnLayer0
                                     }
@@ -1385,7 +1385,7 @@ PanelWindow {
                         width: parent.width
                         font.family: "Segoe UI"; font.pixelSize: 11
                         color: m3Root.colOnLayer1; opacity: 0.72
-                        text: "Drag an app outside this card to remove it from the folder  \u00B7  Right-click for actions"
+                        text: m3Root.tr("Drag an app outside this card to remove it from the folder  \u00B7  Right-click for actions", "Kéo ứng dụng ra ngoài thẻ để xóa khỏi thư mục  \u00B7  Chuột phải để xem tùy chọn")
                     }
 
                     GridView {
@@ -1539,17 +1539,18 @@ PanelWindow {
                         width: parent.width; height: 34
                         Text {
                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                            text: "Hidden Apps (" + (AppLauncher.hiddenApps || []).length + ")"
+                            text: m3Root.tr("Hidden Apps (" + (AppLauncher.hiddenApps || []).length + ")", "Ứng dụng đã ẩn (" + (AppLauncher.hiddenApps || []).length + ")")
                             font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.Bold
                             color: m3Root.colOnLayer0
                         }
                         Row {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                             Rectangle {
-                                height: 32; width: 88; radius: 16
+                                height: 32; width: Math.max(96, m3UnhideAllTxt.implicitWidth + 22); radius: 16
                                 color: m3UnhideAllMa.containsMouse ? m3Root.colPrimary : m3Root.colPrimaryContainer
                                 Text {
-                                    anchors.centerIn: parent; text: "Restore All"
+                                    id: m3UnhideAllTxt
+                                    anchors.centerIn: parent; text: m3Root.tr("Restore All", "Khôi phục hết")
                                     font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                                     color: m3UnhideAllMa.containsMouse ? m3Root.colOnPrimary : m3Root.colPrimary
                                 }
@@ -1590,16 +1591,17 @@ PanelWindow {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - 120; elide: Text.ElideRight
-                                    text: m3HidRow.modelData.name || m3HidRow.modelData.target || "App"
+                                    text: m3HidRow.modelData.name || m3HidRow.modelData.target || m3Root.tr("App", "Ứng dụng")
                                     font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold
                                     color: m3Root.colOnLayer0
                                 }
                                 Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 72; height: 30; radius: 15
+                                    width: Math.max(76, m3HidRestTxt.implicitWidth + 20); height: 30; radius: 15
                                     color: m3HidRestMa.containsMouse ? m3Root.colPrimary : m3Root.colPrimaryContainer
                                     Text {
-                                        anchors.centerIn: parent; text: "Restore"
+                                        id: m3HidRestTxt
+                                        anchors.centerIn: parent; text: m3Root.tr("Restore", "Khôi phục")
                                         font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                                         color: m3HidRestMa.containsMouse ? m3Root.colOnPrimary : m3Root.colPrimary
                                     }
@@ -1673,7 +1675,7 @@ PanelWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(130, implicitWidth)
                                 elide: Text.ElideRight
-                                text: m3LauncherWin.actionTargetItem ? (m3LauncherWin.actionTargetItem.name || "App") : ""
+                                text: m3LauncherWin.actionTargetItem ? (m3LauncherWin.actionTargetItem.name || m3Root.tr("App", "Ứng dụng")) : ""
                                 font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Bold
                                 color: m3Root.colPrimary
                             }
@@ -1723,7 +1725,7 @@ PanelWindow {
                                 Text {
                                     visible: parent.text === ""
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Type here to search..."
+                                    text: m3Root.tr("Type here to search...", "Nhập để tìm tùy chọn...")
                                     font.family: "Segoe UI"; font.pixelSize: 13
                                     color: m3Root.colOnLayer1; opacity: 0.55
                                 }
@@ -1858,7 +1860,7 @@ PanelWindow {
                 Text {
                     id: m3DropRemoveTxt
                     anchors.centerIn: parent
-                    text: "Remove from folder"
+                    text: m3Root.tr("Remove from folder", "Xóa khỏi thư mục")
                     font.family: "Segoe UI"; font.pixelSize: 10; font.weight: Font.Bold
                     color: "#FFFFFF"
                 }

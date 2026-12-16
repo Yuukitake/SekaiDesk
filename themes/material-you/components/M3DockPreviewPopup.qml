@@ -102,7 +102,7 @@ PanelWindow {
                                 anchors.left: parent.left
                                 anchors.right: prevHdrBtns.left; anchors.rightMargin: 6
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: prevTileCard.modelData.title || m3Root.previewAppName || "Window"
+                                text: prevTileCard.modelData.title || m3Root.previewAppName || m3Root.tr("Window", "Cửa sổ")
                                 font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Bold
                                 color: m3Root.colOnLayer0
                                 elide: Text.ElideRight

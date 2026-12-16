@@ -7,7 +7,7 @@
 #include <QList>
 #include <QPointer>
 #include <QQuickItem>
-#include <QSGRendererInterface>
+#include <QScreen>
 #include <QSet>
 #include <QVector>
 
@@ -24,10 +24,7 @@
 #include <ole2.h>
 #include <shellapi.h>
 
-#include <atomic>
 #include <condition_variable>
-#include <cstdio>
-#include <cstring>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -143,142 +140,6 @@ QTimer* s_followupRestackTimer = nullptr;
 QTimer* s_showDesktopWatchTimer = nullptr;
 bool s_inRestack = false;
 bool s_showDesktopPromoted = false;
-std::atomic<DWORD> s_guiTid{0};
-std::atomic<uint64_t> s_wakeEpoch{0};
-std::atomic<bool> s_awaitingBarFrame{false};
-
-QString formatAddrWithSymbol(DWORD64 addr)
-{
-    if (addr < 0x10000ULL)
-        return {};
-    HMODULE hMod = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
-                                | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(static_cast<uintptr_t>(addr)),
-                            &hMod)
-        || !hMod) {
-        return {};
-    }
-    wchar_t path[MAX_PATH]{};
-    DWORD len = GetModuleFileNameW(hMod, path, MAX_PATH);
-    QString modName = QStringLiteral("?");
-    if (len > 0) {
-        const wchar_t* slash = wcsrchr(path, L'\\');
-        modName = QString::fromWCharArray(slash ? slash + 1 : path);
-    }
-    const DWORD64 rva = addr - reinterpret_cast<DWORD64>(hMod);
-
-    using SymInitFn = BOOL(WINAPI*)(HANDLE, PCSTR, BOOL);
-    using SymFromAddrFn = BOOL(WINAPI*)(HANDLE, DWORD64, PDWORD64, void*);
-    static std::once_flag s_symOnce;
-    static HMODULE s_dbghelp = nullptr;
-    static SymFromAddrFn s_symFromAddr = nullptr;
-    static std::mutex s_symMutex;
-    std::call_once(s_symOnce, []() {
-        s_dbghelp = LoadLibraryW(L"dbghelp.dll");
-        if (s_dbghelp) {
-            auto pInit = reinterpret_cast<SymInitFn>(GetProcAddress(s_dbghelp, "SymInitialize"));
-            s_symFromAddr = reinterpret_cast<SymFromAddrFn>(GetProcAddress(s_dbghelp, "SymFromAddr"));
-            if (pInit)
-                pInit(GetCurrentProcess(), nullptr, TRUE);
-        }
-    });
-
-    if (s_symFromAddr) {
-        struct SymBuf {
-            ULONG SizeOfStruct;
-            ULONG TypeIndex;
-            ULONG64 Reserved[2];
-            ULONG Index;
-            ULONG Size;
-            ULONG64 ModBase;
-            ULONG Flags;
-            ULONG64 Value;
-            ULONG64 Address;
-            ULONG Register;
-            ULONG Scope;
-            ULONG Tag;
-            ULONG NameLen;
-            ULONG MaxNameLen;
-            char Name[256];
-        };
-        std::lock_guard<std::mutex> lk(s_symMutex);
-        SymBuf sb{};
-        sb.SizeOfStruct = sizeof(SymBuf) - 256 + 1;
-        sb.MaxNameLen = 255;
-        DWORD64 disp = 0;
-        if (s_symFromAddr(GetCurrentProcess(), addr, &disp, &sb) && sb.NameLen > 0) {
-            return QStringLiteral("%1!%2+0x%3(rva=0x%4)")
-                .arg(modName,
-                     QString::fromLatin1(sb.Name, qMin<int>(sb.NameLen, 120)),
-                     QString::number(disp, 16),
-                     QString::number(rva, 16));
-        }
-    }
-    return QStringLiteral("%1+0x%2").arg(modName, QString::number(rva, 16));
-}
-
-void dumpGuiThreadSnapshot(const char* tag, qint64 elapsedMs)
-{
-    const DWORD tid = s_guiTid.load(std::memory_order_acquire);
-    if (!tid)
-        return;
-    HANDLE hThread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
-    if (!hThread)
-        return;
-
-    DWORD64 rip = 0;
-    DWORD64 stackWords[80]{};
-    SIZE_T stackBytes = 0;
-    BOOL ctxOk = FALSE;
-
-    if (SuspendThread(hThread) != static_cast<DWORD>(-1)) {
-        alignas(16) CONTEXT ctx{};
-        ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-        ctxOk = GetThreadContext(hThread, &ctx);
-        if (ctxOk) {
-#if defined(_M_AMD64) || defined(__x86_64__)
-            rip = ctx.Rip;
-            ReadProcessMemory(GetCurrentProcess(),
-                              reinterpret_cast<LPCVOID>(ctx.Rsp),
-                              stackWords, sizeof(stackWords), &stackBytes);
-#endif
-        }
-        ResumeThread(hThread);
-    }
-    CloseHandle(hThread);
-
-    QStringList frames;
-    const QString ripSym = formatAddrWithSymbol(rip);
-    if (!ripSym.isEmpty())
-        frames << (QStringLiteral("RIP=") + ripSym);
-    const int nWords = static_cast<int>(stackBytes / sizeof(DWORD64));
-    for (int i = 0; i < nWords && frames.size() < 16; ++i) {
-        const QString s = formatAddrWithSymbol(stackWords[i]);
-        if (!s.isEmpty() && !frames.contains(s))
-            frames << s;
-    }
-    qInfo("PanelWindow: GUI STALL SNAP [%s +%lld ms] ctxOk=%d %s",
-          tag, elapsedMs, ctxOk ? 1 : 0, qPrintable(frames.join(QStringLiteral(" | "))));
-}
-
-void launchWakeStallWatcher(uint64_t epoch)
-{
-    std::thread([epoch]() {
-        Sleep(550);
-        if (s_wakeEpoch.load(std::memory_order_acquire) != epoch
-            || !s_awaitingBarFrame.load(std::memory_order_acquire)) {
-            return;
-        }
-        dumpGuiThreadSnapshot("550ms", 550);
-        Sleep(1100);
-        if (s_wakeEpoch.load(std::memory_order_acquire) != epoch
-            || !s_awaitingBarFrame.load(std::memory_order_acquire)) {
-            return;
-        }
-        dumpGuiThreadSnapshot("1650ms", 1650);
-    }).detach();
-}
 
 bool isShellOrSystemWindowClass(HWND hwnd)
 {
@@ -1152,13 +1013,30 @@ PanelWindow::PanelWindow(QWindow* parent)
     : QQuickWindow(parent)
     , m_anchors(new WindowAnchors(this))
 {
-#ifdef Q_OS_WIN
-    DWORD expectedTid = 0;
-    s_guiTid.compare_exchange_strong(expectedTid, GetCurrentThreadId(), std::memory_order_acq_rel);
-#endif
     s_allPanels.append(this);
     setFlags(flags() | Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setColor(Qt::transparent);
+    if (QScreen* pri = QGuiApplication::primaryScreen()) {
+        setScreen(pri);
+        m_screenGeoConn = connect(pri, &QScreen::geometryChanged, this, [this](const QRect&) {
+            emit primaryScreenSizeChanged();
+            recompute();
+        });
+    }
+    if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        connect(guiApp, &QGuiApplication::primaryScreenChanged, this, [this](QScreen* pri) {
+            disconnect(m_screenGeoConn);
+            if (pri) {
+                setScreen(pri);
+                m_screenGeoConn = connect(pri, &QScreen::geometryChanged, this, [this](const QRect&) {
+                    emit primaryScreenSizeChanged();
+                    recompute();
+                });
+            }
+            emit primaryScreenSizeChanged();
+            recompute();
+        });
+    }
 
     // Request an alpha channel so per-pixel translucency actually works.
     QSurfaceFormat fmt = format();
@@ -1167,6 +1045,8 @@ PanelWindow::PanelWindow(QWindow* parent)
 
     connect(m_anchors, &WindowAnchors::changed, this, &PanelWindow::recompute);
     connect(this, &QWindow::activeChanged, this, [this]() {
+        if (m_destroying)
+            return;
         if (!isActive())
             emit windowDeactivated();
     });
@@ -1174,67 +1054,10 @@ PanelWindow::PanelWindow(QWindow* parent)
     // placement honest whenever the window size changes.
     connect(this, &QWindow::widthChanged, this, &PanelWindow::recompute);
     connect(this, &QWindow::heightChanged, this, &PanelWindow::recompute);
-    connect(this, &QQuickWindow::beforeSynchronizing, this, [this]() {
-        if (m_awaitingWakeFrame && !m_loggedWakeSync && m_reserveTopBar) {
-            m_loggedWakeSync = true;
-            qInfo("PanelWindow: bar beforeSync +%lld ms", m_wakePaintTimer.elapsed());
-        }
-    }, Qt::DirectConnection);
-    connect(this, &QQuickWindow::beforeRendering, this, [this]() {
-        if (m_awaitingWakeFrame && !m_loggedWakeRender && m_reserveTopBar) {
-            m_loggedWakeRender = true;
-            qInfo("PanelWindow: bar beforeRender +%lld ms", m_wakePaintTimer.elapsed());
-        }
-    }, Qt::DirectConnection);
-    connect(this, &QQuickWindow::afterRendering, this, [this]() {
-        if (m_awaitingWakeFrame && !m_loggedWakeAfter && m_reserveTopBar) {
-            m_loggedWakeAfter = true;
-            qInfo("PanelWindow: bar afterRender +%lld ms", m_wakePaintTimer.elapsed());
-        }
-    }, Qt::DirectConnection);
-    connect(this, &QQuickWindow::frameSwapped, this, [this]() {
-        if (m_awaitingWakeFrame) {
-            m_awaitingWakeFrame = false;
-            m_wakeTraceTimer.stop();
-            if (m_reserveTopBar) {
-#ifdef Q_OS_WIN
-                s_awaitingBarFrame.store(false, std::memory_order_release);
-#endif
-                qInfo("PanelWindow: bar first frameSwapped %lld ms after show",
-                      m_wakePaintTimer.elapsed());
-            }
-        }
-    });
-    m_wakeTraceTimer.setInterval(200);
-    connect(&m_wakeTraceTimer, &QTimer::timeout, this, [this]() {
-        if (!m_awaitingWakeFrame || !m_reserveTopBar) {
-            m_wakeTraceTimer.stop();
-            return;
-        }
-        const qint64 ms = m_wakePaintTimer.elapsed();
-        qInfo("PanelWindow: bar guiHeartbeat +%lld ms exposed=%d sync=%d ren=%d after=%d vis=%d",
-              ms, isExposed() ? 1 : 0, m_loggedWakeSync ? 1 : 0,
-              m_loggedWakeRender ? 1 : 0, m_loggedWakeAfter ? 1 : 0, isVisible() ? 1 : 0);
-        if (ms > 6000)
-            m_wakeTraceTimer.stop();
-    });
     connect(this, &QWindow::visibleChanged, this, [this](bool vis) {
+        if (m_destroying)
+            return;
         if (vis) {
-            m_wakePaintTimer.start();
-            m_awaitingWakeFrame = true;
-            m_loggedWakeSync = false;
-            m_loggedWakeRender = false;
-            m_loggedWakeAfter = false;
-            if (m_reserveTopBar) {
-                const int api = rendererInterface() ? static_cast<int>(rendererInterface()->graphicsApi()) : -1;
-                qInfo("PanelWindow: bar show start api=%d exposed=%d", api, isExposed() ? 1 : 0);
-                m_wakeTraceTimer.start();
-#ifdef Q_OS_WIN
-                const uint64_t epoch = s_wakeEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-                s_awaitingBarFrame.store(true, std::memory_order_release);
-                launchWakeStallWatcher(epoch);
-#endif
-            }
             m_hasAppliedMask = false;
             recomputeGeometry();
             applyClickThrough();
@@ -1299,7 +1122,26 @@ PanelWindow::PanelWindow(QWindow* parent)
     m_appBarDebounceTimer.setSingleShot(true);
     m_appBarDebounceTimer.setInterval(40);
     connect(&m_appBarDebounceTimer, &QTimer::timeout, this, &PanelWindow::syncAppBarNow);
-    connect(this, &QWindow::screenChanged, this, [this](QScreen*) {
+    connect(this, &QWindow::screenChanged, this, [this](QScreen* newScr) {
+        if (m_destroying)
+            return;
+        QScreen* pri = QGuiApplication::primaryScreen();
+        if (m_geometryOwned && pri && newScr != pri) {
+            const QPointer<PanelWindow> safeThis(this);
+            QTimer::singleShot(0, this, [safeThis]() {
+                if (!safeThis)
+                    return;
+                if (QScreen* p = QGuiApplication::primaryScreen()) {
+                    if (safeThis->screen() != p)
+                        safeThis->setScreen(p);
+                }
+                safeThis->recomputeGeometry();
+                safeThis->updateMask();
+                if (safeThis->m_reserveTopBar && safeThis->isVisible())
+                    safeThis->scheduleAppBarSync();
+            });
+            return;
+        }
         recomputeGeometry();
         updateMask();
         if (m_reserveTopBar && isVisible())
@@ -1317,8 +1159,18 @@ PanelWindow::PanelWindow(QWindow* parent)
 
 PanelWindow::~PanelWindow()
 {
+    if (isVisible())
+        setVisible(false);
+    m_destroying = true;
     s_allPanels.removeOne(this);
+    disconnect(m_screenGeoConn);
+    disconnect(this, nullptr, this, nullptr);
+    if (m_anchors)
+        m_anchors->disconnect(this);
+    if (auto* app = QCoreApplication::instance())
+        app->disconnect(this);
     m_fsGuardTimer.stop();
+    m_appBarDebounceTimer.stop();
     m_inNativeDrag = false;
 #ifdef Q_OS_WIN
     if (handle())
@@ -1330,6 +1182,8 @@ PanelWindow::~PanelWindow()
 
 void PanelWindow::recompute()
 {
+    if (m_destroying)
+        return;
     recomputeGeometry();
     updateMask();
     if (m_blurBehind && isVisible())
@@ -1374,13 +1228,35 @@ void PanelWindow::setPanelGeometry(int gx, int gy, int gw, int gh)
         applyBlurBehind();
 }
 
+int PanelWindow::primaryScreenWidth() const
+{
+    if (const QScreen* pri = QGuiApplication::primaryScreen()) {
+        const int w = pri->geometry().width();
+        if (w > 0)
+            return w;
+    }
+    return 1920;
+}
+
+int PanelWindow::primaryScreenHeight() const
+{
+    if (const QScreen* pri = QGuiApplication::primaryScreen()) {
+        const int h = pri->geometry().height();
+        if (h > 0)
+            return h;
+    }
+    return 1080;
+}
+
 void PanelWindow::recomputeGeometry()
 {
-    QScreen* scr = screen();
+    QScreen* scr = QGuiApplication::primaryScreen();
     if (!scr)
-        scr = QGuiApplication::primaryScreen();
+        scr = screen();
     if (!scr)
         return;
+    if (screen() != scr)
+        setScreen(scr);
 
     const QRect geo = scr->geometry();
     const MarginGroup* mg = m_anchors->margins();
@@ -1424,8 +1300,37 @@ void PanelWindow::recomputeGeometry()
         ny = geo.center().y() - nh / 2;
     }
 
+    // Keep owned panels inside primary screen bounds so transient QWindow resizes
+    // never spill across monitor edges onto an adjacent portrait/secondary display.
+    if (m_geometryOwned) {
+        if (nw <= geo.width())
+            nx = qBound(geo.left(), nx, geo.right() + 1 - nw);
+        if (nh <= geo.height())
+            ny = qBound(geo.top(), ny, geo.bottom() + 1 - nh);
+    }
+
     if (x() != nx || y() != ny || width() != nw || height() != nh)
         setGeometry(nx, ny, nw, nh);
+
+#ifdef Q_OS_WIN
+    if (m_geometryOwned && isVisible() && handle() && (x() != nx || y() != ny || width() != nw || height() != nh)) {
+        HWND hwnd = reinterpret_cast<HWND>(winId());
+        if (hwnd && IsWindow(hwnd)) {
+            const qreal dpr = (scr->devicePixelRatio() > 0.0) ? scr->devicePixelRatio() : 1.0;
+            const HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(mi);
+            if (GetMonitorInfoW(mon, &mi)) {
+                const int px = mi.rcMonitor.left + qRound((nx - geo.left()) * dpr);
+                const int py = mi.rcMonitor.top + qRound((ny - geo.top()) * dpr);
+                const int pw = qMax(1, qRound(nw * dpr));
+                const int ph = qMax(1, qRound(nh * dpr));
+                SetWindowPos(hwnd, nullptr, px, py, pw, ph,
+                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            }
+        }
+    }
+#endif
 }
 
 void PanelWindow::setClickThrough(bool on)
@@ -1468,12 +1373,6 @@ void PanelWindow::applyClickThrough()
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, nextEx);
         SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    }
-    if (m_reserveTopBar && nextEx != exStyle) {
-        qInfo("PanelWindow::applyClickThrough ct=%d noRedir=%d ex=0x%llX->0x%llX",
-              m_clickThrough ? 1 : 0, hasNoRedir ? 1 : 0,
-              static_cast<unsigned long long>(exStyle),
-              static_cast<unsigned long long>(nextEx));
     }
 #endif
 }
@@ -1705,15 +1604,6 @@ void PanelWindow::setGlobalHibernated(bool hibernated)
             }
             if (p->m_blurBehind)
                 p->applyBlurBehind();
-            if (p->m_reserveTopBar) {
-                p->m_wakePaintTimer.restart();
-                p->m_awaitingWakeFrame = true;
-                p->m_loggedWakeSync = false;
-                p->m_loggedWakeRender = false;
-                p->m_loggedWakeAfter = false;
-                s_awaitingBarFrame.store(true, std::memory_order_release);
-                qInfo("PanelWindow: bar wake z-order raised (exposed=%d)", p->isExposed() ? 1 : 0);
-            }
             p->update();
         }
     }
@@ -1833,7 +1723,7 @@ void PanelWindow::registerOrUpdateAppBar()
             const int actual = (uEdge == ABE_TOP || uEdge == ABE_BOTTOM)
                 ? (rc.bottom - rc.top)
                 : (rc.right - rc.left);
-            if (actual > 0)
+            if (actual >= 24)
                 physT = actual;
         }
     }
@@ -1971,14 +1861,16 @@ void PanelWindow::applyOverlayZOrder()
         return;
     if (s_globalHibernated || m_fullscreenActive) {
         s_overlayTopmostHwnds.remove(hwnd);
-        qInfo("PanelWindow: bury %dx%d fs=%d hib=%d", width(), height(),
-              m_fullscreenActive ? 1 : 0, s_globalHibernated ? 1 : 0);
         SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
     } else {
         s_overlayTopmostHwnds.insert(hwnd);
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
+        if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_FRAMECHANGED);
+        }
     }
 #endif
 }
@@ -1992,32 +1884,11 @@ void PanelWindow::verifyFullscreenState()
                         : false;
     if (m_fullscreenActive != fs) {
         m_fullscreenActive = fs;
-        qInfo("PanelWindow: fsChange -> %d %dx%d visible=%d", fs ? 1 : 0, width(), height(), isVisible() ? 1 : 0);
         emit fullscreenActiveChanged();
         applyOverlayZOrder();
-    } else if (!fs && !m_desktopLayer && isVisible() && hwnd && IsWindow(hwnd)) {
-        // Self-heal a lost raise: if the TOPMOST raise was missed at the
-        // fs->false transition (handle/visibility not ready that instant),
-        // fs no longer changes afterwards, so nothing would ever re-raise
-        // this panel and it stays buried under normal windows forever.
-        if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
-            qInfo("PanelWindow: self-heal topmost %dx%d", width(), height());
+    } else if (!s_globalHibernated && !fs && !m_desktopLayer && isVisible() && hwnd && IsWindow(hwnd)) {
+        if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0)
             applyOverlayZOrder();
-            const LONG_PTR after = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            qInfo("PanelWindow: self-heal result topmost=%d ex=0x%llX",
-                  (after & WS_EX_TOPMOST) != 0 ? 1 : 0,
-                  static_cast<unsigned long long>(after));
-            if ((after & WS_EX_TOPMOST) == 0) {
-                // Plain TOPMOST raise did not stick for this window; retry
-                // with FRAMECHANGED (the form used when leaving desktop layer).
-                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-                const LONG_PTR after2 = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                qInfo("PanelWindow: self-heal retry topmost=%d ex=0x%llX",
-                      (after2 & WS_EX_TOPMOST) != 0 ? 1 : 0,
-                      static_cast<unsigned long long>(after2));
-            }
-        }
     }
 #endif
 }
@@ -2047,7 +1918,6 @@ void PanelWindow::handleAppBarFullscreenHint(bool fsHint)
                         && isGenuineFullscreenForeground(selfHwnd);
     if (m_fullscreenActive != fs) {
         m_fullscreenActive = fs;
-        qInfo("PanelWindow: fsChange -> %d %dx%d visible=%d", fs ? 1 : 0, width(), height(), isVisible() ? 1 : 0);
         emit fullscreenActiveChanged();
         applyOverlayZOrder();
     }
@@ -2058,13 +1928,9 @@ void PanelWindow::handleAppBarFullscreenHint(bool fsHint)
 
 bool PanelWindow::event(QEvent* e)
 {
-#ifdef Q_OS_WIN
-    if (e->type() == QEvent::Expose && m_awaitingWakeFrame && m_reserveTopBar) {
-        qInfo("PanelWindow: bar pre-Expose +%lld ms isExposed=%d",
-              m_wakePaintTimer.elapsed(), isExposed() ? 1 : 0);
-    }
-#endif
     const bool res = QQuickWindow::event(e);
+    if (m_destroying)
+        return res;
 #ifdef Q_OS_WIN
     if (e->type() == QEvent::WinIdChange) {
         m_inNativeDrag = false;
@@ -2100,15 +1966,8 @@ bool PanelWindow::event(QEvent* e)
             applyFileDrops();
     } else if (e->type() == QEvent::Hide) {
         m_inNativeDrag = false;
-        m_wakeTraceTimer.stop();
-        m_awaitingWakeFrame = false;
-        if (m_reserveTopBar)
-            s_awaitingBarFrame.store(false, std::memory_order_release);
         if (handle())
             s_overlayTopmostHwnds.remove(reinterpret_cast<HWND>(winId()));
-    } else if (e->type() == QEvent::Expose && m_awaitingWakeFrame && m_reserveTopBar) {
-        qInfo("PanelWindow: bar post-Expose +%lld ms isExposed=%d",
-              m_wakePaintTimer.elapsed(), isExposed() ? 1 : 0);
     }
 #endif
     return res;
@@ -2116,6 +1975,8 @@ bool PanelWindow::event(QEvent* e)
 
 bool PanelWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result)
 {
+    if (m_destroying)
+        return QQuickWindow::nativeEvent(eventType, message, result);
 #ifdef Q_OS_WIN
     if (eventType == "windows_generic_MSG" || eventType == "windows_dispatcher_MSG") {
         const MSG* msg = static_cast<const MSG*>(message);

@@ -1,4 +1,5 @@
 #include "TrayService.h"
+#include "core/SettingsStore.h"
 
 #ifdef Q_OS_WIN
 #include "trayhook/TrayHookProtocol.h"
@@ -11,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QMetaObject>
 #include <QTimer>
 #include <QUrl>
@@ -1329,6 +1331,8 @@ void TrayService::rebuildVisibleItems()
 
     QVariantList nextItems;
     QVector<int> nextIndices;
+    QHash<QString, QVariantMap> pinnedLookup;
+    int nextUnpinned = 0;
     nextItems.reserve(m_tracked.size());
     nextIndices.reserve(m_tracked.size());
 
@@ -1343,24 +1347,176 @@ void TrayService::rebuildVisibleItems()
         if (displayTip.isEmpty() && !it.exePath.isEmpty())
             displayTip = QFileInfo(it.exePath).completeBaseName();
         if (displayTip.isEmpty())
-            displayTip = QStringLiteral("Tray App");
+            displayTip = QStringLiteral("Ứng dụng khay hệ thống");
+
+        const QString pinKey = computePinKey(it);
+        const bool isPinned = !pinKey.isEmpty() && m_pinnedKeys.contains(pinKey);
+        if (!isPinned)
+            ++nextUnpinned;
 
         QVariantMap vm;
         vm.insert(QStringLiteral("index"), nextItems.size());
         vm.insert(QStringLiteral("tip"), displayTip);
         vm.insert(QStringLiteral("iconUrl"), it.iconUrl);
+        vm.insert(QStringLiteral("pinKey"), pinKey);
+        vm.insert(QStringLiteral("pinned"), isPinned);
         nextItems.append(vm);
         nextIndices.append(i);
+
+        if (isPinned && !pinnedLookup.contains(pinKey))
+            pinnedLookup.insert(pinKey, vm);
+    }
+
+    QVariantList nextPinned;
+    nextPinned.reserve(m_pinnedKeys.size());
+    for (const QString& key : m_pinnedKeys) {
+        auto it = pinnedLookup.constFind(key);
+        if (it != pinnedLookup.constEnd()) {
+            QVariantMap pvm = it.value();
+            pvm.insert(QStringLiteral("pinOrder"), nextPinned.size());
+            nextPinned.append(pvm);
+        }
+    }
+
+    QHash<QString, int> pinOrderByKey;
+    for (int p = 0; p < nextPinned.size(); ++p) {
+        pinOrderByKey.insert(nextPinned.at(p).toMap().value(QStringLiteral("pinKey")).toString(), p);
+    }
+    for (int j = 0; j < nextItems.size(); ++j) {
+        QVariantMap vm = nextItems.at(j).toMap();
+        const QString pk = vm.value(QStringLiteral("pinKey")).toString();
+        vm.insert(QStringLiteral("pinOrder"), pinOrderByKey.value(pk, -1));
+        nextItems[j] = vm;
     }
 
     m_visibleIndices = nextIndices;
-    if (m_items != nextItems) {
+    if (m_items != nextItems || m_pinnedItems != nextPinned || m_unpinnedCount != nextUnpinned) {
         m_items = nextItems;
+        m_pinnedItems = nextPinned;
+        m_unpinnedCount = nextUnpinned;
         m_model.syncItems(m_items);
         emit itemsChanged();
     }
 }
+
 #endif // Q_OS_WIN
+
+QString TrayService::computePinKey(const InternalItem& item)
+{
+    if (item.hasGuid && !item.guid.isEmpty())
+        return QStringLiteral("guid:") + item.guid.toLower();
+    if (!item.exePath.isEmpty())
+        return QStringLiteral("exe:") + item.exePath.toLower() + QLatin1Char('#') + QString::number(item.uID);
+    return QStringLiteral("uid:") + QString::number(item.uID) + QLatin1Char(':') + item.tip.left(32).toLower();
+}
+
+void TrayService::setSettings(SettingsStore* settings)
+{
+    m_settings = settings;
+    loadPinnedKeys();
+#ifdef Q_OS_WIN
+    rebuildVisibleItems();
+#endif
+}
+
+void TrayService::loadPinnedKeys()
+{
+    m_pinnedKeys.clear();
+    if (!m_settings)
+        return;
+    const QStringList loaded = m_settings->get(QStringLiteral("tray.pinnedKeys")).toStringList();
+    for (const QString& k : loaded) {
+        const QString trimmed = k.trimmed();
+        if (!trimmed.isEmpty() && !m_pinnedKeys.contains(trimmed))
+            m_pinnedKeys.append(trimmed);
+    }
+}
+
+void TrayService::savePinnedKeys() const
+{
+    if (!m_settings)
+        return;
+    m_settings->set(QStringLiteral("tray.pinnedKeys"), QVariant::fromValue(m_pinnedKeys));
+}
+
+bool TrayService::togglePin(int index, int maxAllowed)
+{
+    if (index < 0 || index >= m_items.size())
+        return false;
+    const QVariantMap vm = m_items.at(index).toMap();
+    const QString key = vm.value(QStringLiteral("pinKey")).toString();
+    if (key.isEmpty())
+        return false;
+    return setPinned(key, !m_pinnedKeys.contains(key), maxAllowed);
+}
+
+bool TrayService::setPinned(const QString& pinKey, bool pinned, int maxAllowed)
+{
+    if (pinKey.isEmpty())
+        return false;
+
+    if (pinned) {
+        if (m_pinnedKeys.contains(pinKey))
+            return true;
+        if (maxAllowed >= 0 && m_pinnedItems.size() >= maxAllowed)
+            return false;
+        m_pinnedKeys.append(pinKey);
+        savePinnedKeys();
+#ifdef Q_OS_WIN
+        rebuildVisibleItems();
+#endif
+        return true;
+    }
+
+    const int removed = m_pinnedKeys.removeAll(pinKey);
+    if (removed > 0) {
+        savePinnedKeys();
+#ifdef Q_OS_WIN
+        rebuildVisibleItems();
+#endif
+    }
+    return true;
+}
+
+bool TrayService::reorderPinned(int fromPinnedIndex, int toPinnedIndex)
+{
+    if (fromPinnedIndex < 0 || toPinnedIndex < 0
+        || fromPinnedIndex >= m_pinnedItems.size()
+        || toPinnedIndex >= m_pinnedItems.size()
+        || fromPinnedIndex == toPinnedIndex) {
+        return false;
+    }
+
+    const QString fromKey = m_pinnedItems.at(fromPinnedIndex).toMap().value(QStringLiteral("pinKey")).toString();
+    const QString toKey = m_pinnedItems.at(toPinnedIndex).toMap().value(QStringLiteral("pinKey")).toString();
+    const int kFrom = m_pinnedKeys.indexOf(fromKey);
+    const int kTo = m_pinnedKeys.indexOf(toKey);
+    if (kFrom < 0 || kTo < 0 || kFrom == kTo)
+        return false;
+
+    m_pinnedKeys.move(kFrom, kTo);
+    savePinnedKeys();
+#ifdef Q_OS_WIN
+    rebuildVisibleItems();
+#endif
+    return true;
+}
+
+bool TrayService::movePinnedKey(const QString& pinKey, int delta)
+{
+    if (pinKey.isEmpty() || delta == 0)
+        return false;
+    int pos = -1;
+    for (int i = 0; i < m_pinnedItems.size(); ++i) {
+        if (m_pinnedItems.at(i).toMap().value(QStringLiteral("pinKey")).toString() == pinKey) {
+            pos = i;
+            break;
+        }
+    }
+    if (pos < 0)
+        return false;
+    return reorderPinned(pos, pos + delta);
+}
 
 void TrayService::refresh()
 {

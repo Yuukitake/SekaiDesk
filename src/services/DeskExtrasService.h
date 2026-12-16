@@ -143,7 +143,7 @@ private:
     QTimer m_refreshTimer;
     bool m_loading = false;
     bool m_ready = false;
-    QString m_city = QStringLiteral("Ho Chi Minh");
+    QString m_city = QStringLiteral("TP. Hồ Chí Minh");
     double m_lat = 10.8231;
     double m_lon = 106.6297;
     int m_temperature = 28;
@@ -160,7 +160,7 @@ private:
     int m_tempMin = 24;
     int m_tempMax = 33;
     int m_weatherCode = 2;
-    QString m_conditionText = QStringLiteral("Partly Cloudy");
+    QString m_conditionText = QStringLiteral("Có mây rải rác");
     bool m_isDay = true;
     QVariantList m_hourlyForecast;
     QVariantList m_dailyForecast;

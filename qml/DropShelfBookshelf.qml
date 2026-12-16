@@ -10,6 +10,10 @@ PanelWindow {
 
     required property var themeHub
     required property bool fullscreenActive
+    property var dockWindow: null
+    property int anchorScreenX: -1
+    property int anchorScreenY: -1
+    readonly property bool isM3: !!(themeHub && themeHub.activePresetId === "material-you")
 
     property bool shown: false
     property real popK: 0.0
@@ -119,8 +123,34 @@ PanelWindow {
 
     width: cardW + shadowOff + 8
     height: topRoom + cardH + shadowOff + 8
-    x: Math.max(12, themeHub.screenW - width - 16)
-    y: 44
+    x: {
+        const scrW = (themeHub && themeHub.screenW > 0) ? themeHub.screenW : 1920
+        if (isM3 && dockWindow) {
+            if (dockWindow.isLeft) return Math.min(scrW - width - 12, dockWindow.x + dockWindow.width + 8)
+            if (dockWindow.isRight) return Math.max(12, dockWindow.x - width - 8)
+            if (anchorScreenX >= 0) return Math.max(12, Math.min(scrW - width - 12, Math.round(anchorScreenX - width * 0.5)))
+        }
+        return Math.max(12, scrW - width - 16)
+    }
+    y: {
+        const scrH = (themeHub && themeHub.screenH > 0) ? themeHub.screenH : 1080
+        if (isM3 && dockWindow) {
+            if (dockWindow.isTop) return Math.min(scrH - height - 12, dockWindow.y + dockWindow.height + 8)
+            if (dockWindow.isVertical) {
+                if (anchorScreenY >= 0) return Math.max(12, Math.min(scrH - height - 12, Math.round(anchorScreenY - height * 0.5)))
+                return Math.max(12, Math.min(scrH - height - 12, Math.round((scrH - height) * 0.5)))
+            }
+            return Math.max(12, dockWindow.y - height + 12)
+        }
+        return 44
+    }
+    function syncGeo() { setPanelGeometry(x, y, width, height) }
+    Component.onCompleted: syncGeo()
+    onXChanged: if (visible) syncGeo()
+    onYChanged: if (visible) syncGeo()
+    onWidthChanged: if (visible) syncGeo()
+    onHeightChanged: if (visible) syncGeo()
+    onVisibleChanged: if (visible) syncGeo()
 
     Item {
         id: cardRoot
@@ -134,12 +164,13 @@ PanelWindow {
 
         // Hard offset shadow
         Rectangle {
+            visible: !shelfWin.isM3
             x: shelfWin.shadowOff
             y: shelfWin.shadowOff
             width: parent.width
             height: parent.height
             radius: 22
-            color: themeHub.darkInk
+            color: themeHub ? themeHub.darkInk : "#1A1B2E"
             antialiasing: true
         }
 
@@ -148,13 +179,14 @@ PanelWindow {
             id: cardBody
             anchors.fill: parent
             radius: 22
-            color: "#FFFFFF"
-            border.width: 3
-            border.color: themeHub.darkInk
+            color: shelfWin.isM3 ? "#131722" : "#FFFFFF"
+            border.width: shelfWin.isM3 ? 1 : 3
+            border.color: shelfWin.isM3 ? "#334155" : (themeHub ? themeHub.darkInk : "#1A1B2E")
             antialiasing: true
 
             // Halftone dot wall
             SekaiDotField {
+                visible: !shelfWin.isM3
                 anchors.fill: parent
                 anchors.margins: 8
                 corner: "tr"
@@ -189,8 +221,8 @@ PanelWindow {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Shelf"
-                        color: "#1A1B2E"
+                        text: themeHub ? themeHub.tr("Shelf", "Kệ thả tệp") : "Shelf"
+                        color: shelfWin.isM3 ? "#F8FAFC" : "#1A1B2E"
                         font.family: "Segoe UI"
                         font.pixelSize: 17
                         font.weight: Font.Black
@@ -234,7 +266,7 @@ PanelWindow {
                         }
                         MouseArea {
                             id: addHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onEntered: shelfWin.hintText = "Add files from Explorer"
+                            onEntered: shelfWin.hintText = themeHub.tr("Add files from Explorer", "Thêm tệp từ Explorer")
                             onExited: shelfWin.hintText = ""
                             onClicked: DropShelfService.pickFiles()
                         }
@@ -252,7 +284,7 @@ PanelWindow {
                         }
                         MouseArea {
                             id: pasteHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onEntered: shelfWin.hintText = "Add file or text from clipboard"
+                            onEntered: shelfWin.hintText = themeHub.tr("Add file or text from clipboard", "Dán tệp hoặc chữ từ bảng nhớ tạm")
                             onExited: shelfWin.hintText = ""
                             onClicked: DropShelfService.pasteFromClipboard()
                         }
@@ -271,7 +303,7 @@ PanelWindow {
                         }
                         MouseArea {
                             id: copyAllHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onEntered: shelfWin.hintText = "Copy everything on the shelf"
+                            onEntered: shelfWin.hintText = themeHub.tr("Copy everything on the shelf", "Sao chép tất cả trên kệ")
                             onExited: shelfWin.hintText = ""
                             onClicked: {
                                 DropShelfService.copyAllPaths()
@@ -294,7 +326,7 @@ PanelWindow {
                         }
                         MouseArea {
                             id: clearHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onEntered: shelfWin.hintText = "Clear the shelf"
+                            onEntered: shelfWin.hintText = themeHub.tr("Clear the shelf", "Dọn sạch kệ")
                             onExited: shelfWin.hintText = ""
                             onClicked: DropShelfService.clear()
                         }
@@ -330,7 +362,7 @@ PanelWindow {
                     x: 0; y: 2
                     width: parent.width
                     wrapMode: Text.WordWrap
-                    text: shelfWin.hintText !== "" ? shelfWin.hintText : "Drop files here from Explorer, or press Add / Paste."
+                    text: shelfWin.hintText !== "" ? shelfWin.hintText : themeHub.tr("Drop files here from Explorer, or press Add / Paste.", "Thả tệp từ Explorer vào đây, hoặc nhấn Thêm / Dán.")
                     color: "#475569"
                     font.family: "Segoe UI"
                     font.pixelSize: 13
@@ -382,7 +414,7 @@ PanelWindow {
                     width: parent.width - (moreTag.visible ? moreTag.width + 10 : 0)
                     elide: Text.ElideMiddle
                     maximumLineCount: 1
-                    text: shelfWin.hoverItem ? shelfWin.hoverItem.name : (shelfWin.hintText !== "" ? shelfWin.hintText : "Pick one to open or copy")
+                    text: shelfWin.hoverItem ? shelfWin.hoverItem.name : (shelfWin.hintText !== "" ? shelfWin.hintText : themeHub.tr("Pick one to open or copy", "Chọn một mục để mở hoặc sao chép"))
                     color: (shelfWin.hoverItem || shelfWin.hintText !== "") ? "#1A1B2E" : "#64748B"
                     font.family: "Segoe UI"
                     font.pixelSize: 13

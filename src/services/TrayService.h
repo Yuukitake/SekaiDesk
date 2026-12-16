@@ -10,7 +10,10 @@
 #include <QImage>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
+
+class SettingsStore;
 
 #include <atomic>
 #include <cstdint>
@@ -49,6 +52,8 @@ private:
 class TrayService : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    Q_PROPERTY(QVariantList pinnedItems READ pinnedItems NOTIFY itemsChanged)
+    Q_PROPERTY(int unpinnedCount READ unpinnedCount NOTIFY itemsChanged)
     Q_PROPERTY(QAbstractListModel* model READ model CONSTANT)
 
 public:
@@ -70,11 +75,19 @@ public:
     explicit TrayService(QObject* parent = nullptr);
     ~TrayService() override;
 
+    void setSettings(SettingsStore* settings);
+
     QVariantList items() const { return m_items; }
+    QVariantList pinnedItems() const { return m_pinnedItems; }
+    int unpinnedCount() const { return m_unpinnedCount; }
     QAbstractListModel* model() { return &m_model; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void activateItem(int index, bool rightClick);
+    Q_INVOKABLE bool togglePin(int index, int maxAllowed = -1);
+    Q_INVOKABLE bool setPinned(const QString& pinKey, bool pinned, int maxAllowed = -1);
+    Q_INVOKABLE bool reorderPinned(int fromPinnedIndex, int toPinnedIndex);
+    Q_INVOKABLE bool movePinnedKey(const QString& pinKey, int delta);
 
     void setPaused(bool paused);
     void stop();
@@ -130,8 +143,16 @@ private:
     QVector<int> m_visibleIndices;
 #endif
 
+    static QString computePinKey(const InternalItem& item);
+    void loadPinnedKeys();
+    void savePinnedKeys() const;
+
+    SettingsStore* m_settings{nullptr};
+    QStringList m_pinnedKeys;
     QVector<InternalItem> m_tracked;
     QVariantList m_items;
+    QVariantList m_pinnedItems;
+    int m_unpinnedCount = 0;
     TrayListModel m_model{this};
     QString m_iconDir;
 };

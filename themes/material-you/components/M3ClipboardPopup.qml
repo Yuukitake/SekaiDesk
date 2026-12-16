@@ -87,14 +87,14 @@ PanelWindow {
                         width: 30; height: 30; radius: 15; color: m3Root.colPrimaryContainer
                         Text { anchors.centerIn: parent; font.family: m3Root.iconFontName; font.pixelSize: 16; text: m3Root.hasSymbols ? "content_paste" : "📋"; color: m3Root.colPrimary }
                     }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Clipboard (" + ClipboardService.count + ")"; font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: m3Root.tr("Clipboard (" + ClipboardService.count + ")", "Bảng nhớ tạm (" + ClipboardService.count + ")"); font.family: "Segoe UI"; font.pixelSize: 14; font.weight: Font.Bold; color: m3Root.colOnLayer0 }
                 }
 
                 Rectangle {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    width: 68; height: 26; radius: 13
+                    width: Math.max(76, clipClearTxt.implicitWidth + 20); height: 26; radius: 13
                     color: m3Root.colLayer2
-                    Text { anchors.centerIn: parent; text: "Clear"; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: m3Root.colOnLayer1 }
+                    Text { id: clipClearTxt; anchors.centerIn: parent; text: m3Root.tr("Clear", "Xóa hết"); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold; color: m3Root.colOnLayer1 }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.callLater(() => ClipboardService.clearUnpinned()) }
                 }
             }
@@ -106,7 +106,7 @@ PanelWindow {
                 Text {
                     visible: ClipboardService.count === 0
                     anchors.centerIn: parent
-                    text: "Clipboard history is empty"
+                    text: m3Root.tr("Clipboard history is empty", "Lịch sử bảng nhớ tạm trống")
                     font.family: "Segoe UI"; font.pixelSize: 12; color: m3Root.colOnLayer1; opacity: 0.75
                 }
 
@@ -162,7 +162,7 @@ PanelWindow {
                                 Text {
                                     width: parent.width
                                     maximumLineCount: 2; wrapMode: Text.WrapAnywhere; elide: Text.ElideRight
-                                    text: modelData.preview || modelData.text || "(image)"
+                                    text: modelData.preview || modelData.text || m3Root.tr("(image)", "(hình ảnh)")
                                     font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.DemiBold
                                     color: m3Root.colOnLayer0
                                 }

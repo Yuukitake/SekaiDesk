@@ -4,6 +4,7 @@
 // via QImage quantization, and supports folder picking + slideshow rotation.
 
 #include <QFileSystemWatcher>
+#include <QImage>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -56,6 +57,7 @@ public:
     Q_INVOKABLE QVariantMap extractCurrentPalette();
     Q_INVOKABLE QVariantMap extractPalette(const QString& filePath) const;
     Q_INVOKABLE bool resyncWallpaperPalette();
+    Q_INVOKABLE int captureWallpaperBlur();
     Q_INVOKABLE void pickFolder();
     Q_INVOKABLE void resetFolder();
     Q_INVOKABLE void nextRandomWallpaper();
@@ -83,7 +85,8 @@ private:
     bool tryExtractLiveWallpaperPalette(QVariantMap& outPalette,
                                          QString& outSource,
                                          QString& outKey,
-                                         bool forceDecode) const;
+                                         bool forceDecode,
+                                         QImage* outLiveImg = nullptr) const;
     void updateLiveWallpaperSource(const QString& source);
 
     SettingsStore* m_settings = nullptr;

@@ -54,7 +54,7 @@ HttpResult curlGetSync(const QString& urlStr)
 #ifdef Q_OS_WIN
     const QUrl url(urlStr);
     if (!url.isValid() || url.host().isEmpty()) {
-        res.error = QStringLiteral("Invalid URL");
+        res.error = QStringLiteral("URL không hợp lệ");
         return res;
     }
 
@@ -82,7 +82,7 @@ HttpResult curlGetSync(const QString& urlStr)
     HANDLE hRead = nullptr;
     HANDLE hWrite = nullptr;
     if (!CreatePipe(&hRead, &hWrite, &sa, 0)) {
-        res.error = QStringLiteral("CreatePipe failed");
+        res.error = QStringLiteral("Lỗi tạo pipe");
         return res;
     }
     SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
@@ -111,7 +111,7 @@ HttpResult curlGetSync(const QString& urlStr)
 
     if (!ok) {
         CloseHandle(hRead);
-        res.error = QStringLiteral("curl CreateProcessW failed (%1)").arg(GetLastError());
+        res.error = QStringLiteral("Lỗi khởi chạy curl (%1)").arg(GetLastError());
         return res;
     }
 
@@ -137,7 +137,7 @@ HttpResult curlGetSync(const QString& urlStr)
             res.statusCode = code;
             res.body = out.left(nl);
             if (res.statusCode == 0)
-                res.error = QStringLiteral("curl HTTP 000");
+                res.error = QStringLiteral("Không có phản hồi mạng");
             return res;
         }
     } else {
@@ -147,14 +147,14 @@ HttpResult curlGetSync(const QString& urlStr)
         if (codeOk && codeBytes.size() == 3) {
             res.statusCode = code;
             if (res.statusCode == 0)
-                res.error = QStringLiteral("curl HTTP 000");
+                res.error = QStringLiteral("Không có phản hồi mạng");
             return res;
         }
     }
-    res.error = QStringLiteral("curl parse failed");
+    res.error = QStringLiteral("Lỗi phân tích phản hồi");
 #else
     Q_UNUSED(urlStr);
-    res.error = QStringLiteral("Unsupported platform");
+    res.error = QStringLiteral("Nền tảng không được hỗ trợ");
 #endif
     return res;
 }
@@ -165,7 +165,7 @@ HttpResult winHttpGetSync(const QString& urlStr)
 #ifdef Q_OS_WIN
     const QUrl url(urlStr);
     if (!url.isValid() || url.host().isEmpty()) {
-        res.error = QStringLiteral("Invalid URL");
+        res.error = QStringLiteral("URL không hợp lệ");
         return res;
     }
 
@@ -186,7 +186,7 @@ HttpResult winHttpGetSync(const QString& urlStr)
         WINHTTP_NO_PROXY_BYPASS,
         0);
     if (!hSession) {
-        res.error = QStringLiteral("WinHttpOpen failed (%1)").arg(GetLastError());
+        res.error = QStringLiteral("Lỗi khởi tạo HTTP (%1)").arg(GetLastError());
         return res;
     }
 
@@ -196,7 +196,7 @@ HttpResult winHttpGetSync(const QString& urlStr)
 
     HINTERNET hConnect = WinHttpConnect(hSession, hostW.c_str(), port, 0);
     if (!hConnect) {
-        res.error = QStringLiteral("WinHttpConnect failed (%1)").arg(GetLastError());
+        res.error = QStringLiteral("Lỗi kết nối (%1)").arg(GetLastError());
         WinHttpCloseHandle(hSession);
         return res;
     }
@@ -210,7 +210,7 @@ HttpResult winHttpGetSync(const QString& urlStr)
         WINHTTP_DEFAULT_ACCEPT_TYPES,
         isHttps ? WINHTTP_FLAG_SECURE : 0);
     if (!hRequest) {
-        res.error = QStringLiteral("WinHttpOpenRequest failed (%1)").arg(GetLastError());
+        res.error = QStringLiteral("Lỗi tạo yêu cầu HTTP (%1)").arg(GetLastError());
         WinHttpCloseHandle(hConnect);
         WinHttpCloseHandle(hSession);
         return res;
@@ -219,7 +219,7 @@ HttpResult winHttpGetSync(const QString& urlStr)
     const wchar_t* headers = L"Accept: application/json\r\nUser-Agent: SekaiDesk/0.2 (Windows NT)\r\n";
     if (!WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(hRequest, nullptr)) {
-        res.error = QStringLiteral("HTTP request failed (%1)").arg(GetLastError());
+        res.error = QStringLiteral("Yêu cầu HTTP thất bại (%1)").arg(GetLastError());
         WinHttpCloseHandle(hRequest);
         WinHttpCloseHandle(hConnect);
         WinHttpCloseHandle(hSession);
@@ -254,7 +254,7 @@ HttpResult winHttpGetSync(const QString& urlStr)
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
 #else
-    res.error = QStringLiteral("Unsupported platform");
+    res.error = QStringLiteral("Nền tảng không được hỗ trợ");
 #endif
     return res;
 }
@@ -405,7 +405,7 @@ void LyricsService::refresh()
         m_plainText.clear();
         m_activeIndex = -1;
         m_trackKey.clear();
-        m_statusText = QStringLiteral("No track playing");
+        m_statusText = QStringLiteral("Chưa có bài hát đang phát");
         m_tickTimer.stop();
         emit lyricsChanged();
         emit activeIndexChanged();
@@ -435,7 +435,7 @@ void LyricsService::searchManual(const QString& query)
     m_anchorPosSec = m_media ? m_media->positionSec() : 0.0;
     m_anchorMs = QDateTime::currentMSecsSinceEpoch();
     m_wasPlaying = m_media ? m_media->isPlaying() : false;
-    m_statusText = QStringLiteral("Searching \"%1\"...").arg(cleaned);
+    m_statusText = QStringLiteral("Đang tìm \"%1\"...").arg(cleaned);
     m_tickTimer.stop();
     emit lyricsChanged();
     emit activeIndexChanged();
@@ -459,7 +459,7 @@ void LyricsService::onMediaUpdated()
         m_pendingKey.clear();
         m_lastReportedPosSec = -1.0;
         m_wasPlaying = false;
-        m_statusText = QStringLiteral("Play music or search manually");
+        m_statusText = QStringLiteral("Phát nhạc hoặc tìm thủ công");
         m_tickTimer.stop();
         if (!wasEmpty) {
             emit lyricsChanged();
@@ -533,7 +533,7 @@ void LyricsService::fetchLyrics(const QString& title, const QString& artist, dou
     m_anchorPosSec = m_media ? m_media->positionSec() : 0.0;
     m_anchorMs = QDateTime::currentMSecsSinceEpoch();
     m_wasPlaying = m_media ? m_media->isPlaying() : false;
-    m_statusText = QStringLiteral("Fetching lyrics...");
+    m_statusText = QStringLiteral("Đang tải lời bài hát...");
     m_tickTimer.stop();
     emit lyricsChanged();
     emit activeIndexChanged();
@@ -615,7 +615,7 @@ void LyricsService::fetchSearchFallback(const QString& query, double targetDurat
                     if (!syncedLrc.isEmpty()) {
                         parseLrc(syncedLrc);
                         m_synced = !m_lines.isEmpty();
-                        m_statusText = m_synced ? QStringLiteral("Synced") : QStringLiteral("Plain");
+                        m_statusText = m_synced ? QStringLiteral("Đồng bộ") : QStringLiteral("Thường");
                     } else if (!plainLrc.isEmpty()) {
                         applyPlainLyrics(plainLrc, effDur);
                     }
@@ -638,8 +638,8 @@ void LyricsService::fetchSearchFallback(const QString& query, double targetDurat
         m_translatedLines.clear();
         m_plainText.clear();
         m_statusText = res.error.isEmpty()
-            ? QStringLiteral("No lyrics found on LRCLIB")
-            : QStringLiteral("Lyrics offline (%1)").arg(res.error);
+            ? QStringLiteral("Không tìm thấy lời trên LRCLIB")
+            : QStringLiteral("Không tải được lời (%1)").arg(res.error);
         emit lyricsChanged();
         emit activeIndexChanged();
     });
@@ -666,7 +666,7 @@ bool LyricsService::applyTrackJson(const QByteArray& body, bool allowArray, doub
         parseLrc(syncedLrc);
         if (!m_lines.isEmpty()) {
             m_synced = true;
-            m_statusText = QStringLiteral("Synced");
+            m_statusText = QStringLiteral("Đồng bộ");
             return true;
         }
     }
@@ -697,7 +697,7 @@ void LyricsService::applyPlainLyrics(const QString& plainLrc, double targetDurat
         m_lines.append(row);
     }
     m_synced = !m_lines.isEmpty();
-    m_statusText = QStringLiteral("Auto-scroll");
+    m_statusText = QStringLiteral("Tự cuộn");
     if (!m_paused && m_media && m_media->isPlaying() && !m_lines.isEmpty())
         m_tickTimer.start();
 }
@@ -876,7 +876,7 @@ WeatherService::WeatherService(SettingsStore* settings, QObject* parent)
     , m_settings(settings)
 {
     if (m_settings) {
-        const QString savedCity = m_settings->get(QStringLiteral("weather.city"), QStringLiteral("Ho Chi Minh")).toString().trimmed();
+        const QString savedCity = m_settings->get(QStringLiteral("weather.city"), QStringLiteral("TP. Hồ Chí Minh")).toString().trimmed();
         if (!savedCity.isEmpty())
             m_city = savedCity;
         m_lat = m_settings->get(QStringLiteral("weather.lat"), 10.8231).toDouble();
@@ -1065,12 +1065,17 @@ void WeatherService::fetchForecast(double lat, double lon, const QString& cityLa
                     const QString dateStr = dTimes.at(i).toString();
                     QString dayLabel;
                     if (i == 0) {
-                        dayLabel = QStringLiteral("Today");
+                        dayLabel = QStringLiteral("Hôm nay");
                     } else if (i == 1) {
-                        dayLabel = QStringLiteral("Tomorrow");
+                        dayLabel = QStringLiteral("Ngày mai");
                     } else {
                         const QDate dt = QDate::fromString(dateStr, Qt::ISODate);
-                        dayLabel = dt.isValid() ? dt.toString(QStringLiteral("ddd")) : dateStr.mid(5);
+                        if (dt.isValid()) {
+                            const int dow = dt.dayOfWeek();
+                            dayLabel = (dow == 7) ? QStringLiteral("CN") : QStringLiteral("T%1").arg(dow + 1);
+                        } else {
+                            dayLabel = dateStr.mid(5);
+                        }
                     }
                     const int dCode = (i < dCodes.size()) ? dCodes.at(i).toInt(m_weatherCode) : m_weatherCode;
                     QVariantMap dSlot;
@@ -1122,8 +1127,8 @@ void WeatherService::fetchForecast(double lat, double lon, const QString& cityLa
                     const int hProb = idx < hRain.size() ? qRound(hRain.at(idx).toDouble()) : 0;
                     const bool hDay = idx < hIsDay.size() ? (hIsDay.at(idx).toInt(1) != 0) : m_isDay;
                     QVariantMap slot;
-                    slot[QStringLiteral("time")] = (k == 0) ? QStringLiteral("Now") : hh.left(2) + QStringLiteral("h");
-                    slot[QStringLiteral("label")] = (k == 0) ? QStringLiteral("Now") : hh;
+                    slot[QStringLiteral("time")] = (k == 0) ? QStringLiteral("Hiện tại") : hh.left(2) + QStringLiteral("h");
+                    slot[QStringLiteral("label")] = (k == 0) ? QStringLiteral("Hiện tại") : hh;
                     slot[QStringLiteral("temp")] = hTemp;
                     slot[QStringLiteral("feels")] = hFeel;
                     slot[QStringLiteral("code")] = hCode;
@@ -1142,18 +1147,18 @@ void WeatherService::fetchForecast(double lat, double lon, const QString& cityLa
 
 QString WeatherService::describeWmo(int code)
 {
-    if (code == 0) return QStringLiteral("Clear Sky");
-    if (code == 1) return QStringLiteral("Mainly Clear");
-    if (code == 2) return QStringLiteral("Partly Cloudy");
-    if (code == 3) return QStringLiteral("Overcast");
-    if (code == 45 || code == 48) return QStringLiteral("Foggy");
-    if (code >= 51 && code <= 57) return QStringLiteral("Drizzle");
-    if (code >= 61 && code <= 67) return QStringLiteral("Rain");
-    if (code >= 71 && code <= 77) return QStringLiteral("Snow");
-    if (code >= 80 && code <= 82) return QStringLiteral("Rain Showers");
-    if (code >= 85 && code <= 86) return QStringLiteral("Snow Showers");
-    if (code >= 95) return QStringLiteral("Thunderstorm");
-    return QStringLiteral("Cloudy");
+    if (code == 0) return QStringLiteral("Trời quang");
+    if (code == 1) return QStringLiteral("Ít mây");
+    if (code == 2) return QStringLiteral("Có mây rải rác");
+    if (code == 3) return QStringLiteral("U ám");
+    if (code == 45 || code == 48) return QStringLiteral("Có sương mù");
+    if (code >= 51 && code <= 57) return QStringLiteral("Mưa phùn");
+    if (code >= 61 && code <= 67) return QStringLiteral("Có mưa");
+    if (code >= 71 && code <= 77) return QStringLiteral("Có tuyết");
+    if (code >= 80 && code <= 82) return QStringLiteral("Mưa rào");
+    if (code >= 85 && code <= 86) return QStringLiteral("Mưa tuyết");
+    if (code >= 95) return QStringLiteral("Dông sét");
+    return QStringLiteral("Nhiều mây");
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,7 +1203,7 @@ void DropShelfService::appendSinglePath(const QString& rawPath)
         else
             entry[QStringLiteral("sizeText")] = QStringLiteral("%1 MB").arg(sz / (1024.0 * 1024.0), 0, 'f', 1);
     } else {
-        entry[QStringLiteral("sizeText")] = fi.isDir() ? QStringLiteral("Folder") : QStringLiteral("File");
+        entry[QStringLiteral("sizeText")] = fi.isDir() ? QStringLiteral("Thư mục") : QStringLiteral("Tệp");
     }
 
     m_items.prepend(entry);
@@ -1261,7 +1266,7 @@ void DropShelfService::addText(const QString& text)
     entry[QStringLiteral("name")] = firstLine;
     entry[QStringLiteral("isDir")] = false;
     entry[QStringLiteral("dir")] = false;
-    entry[QStringLiteral("sizeText")] = QStringLiteral("Note");
+    entry[QStringLiteral("sizeText")] = QStringLiteral("Ghi chú");
 
     m_items.prepend(entry);
     emit itemsChanged();
@@ -1314,10 +1319,10 @@ void DropShelfService::pickFiles()
             OPENFILENAMEW ofn{};
             ofn.lStructSize = sizeof(ofn);
             ofn.hwndOwner = ownerHwnd;
-            ofn.lpstrFilter = L"All Files (*.*)\0*.*\0\0";
+            ofn.lpstrFilter = L"Tất cả tệp (*.*)\0*.*\0\0";
             ofn.lpstrFile = buf.data();
             ofn.nMaxFile = static_cast<DWORD>(buf.size());
-            ofn.lpstrTitle = L"Add Files to Drop Shelf";
+            ofn.lpstrTitle = L"Thêm tệp vào Ngăn thả";
             ofn.Flags = OFN_ALLOWMULTISELECT | OFN_EXPLORER | OFN_FILEMUSTEXIST
                       | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
             const BOOL ok = pGetOpen(&ofn);

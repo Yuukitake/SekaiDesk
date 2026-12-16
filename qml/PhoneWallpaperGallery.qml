@@ -42,14 +42,14 @@ Item {
 
             // Back to Settings
             Item {
-                width: 104; height: 46; anchors.verticalCenter: parent.verticalCenter
+                width: root.themeHub.isVi ? 114 : 104; height: 46; anchors.verticalCenter: parent.verticalCenter
                 Rectangle { x: 4; y: 4; width: parent.width; height: parent.height; radius: 15; color: "#1A1B2E" }
                 Rectangle {
                     x: backSetMa.pressed ? 3 : 0; y: backSetMa.pressed ? 3 : 0
                     width: parent.width; height: parent.height; radius: 15
                     color: backSetMa.containsMouse ? root.themeHub.accentA : "#FFFFFF"
                     border.width: 3; border.color: "#1A1B2E"
-                    Text { anchors.centerIn: parent; text: "← SETTINGS"; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
+                    Text { anchors.centerIn: parent; text: root.themeHub.tr("← SETTINGS", "← CÀI ĐẶT"); font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.Black; color: "#1A1B2E" }
                     MouseArea { id: backSetMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.backToSettings() }
                 }
             }
@@ -57,12 +57,12 @@ Item {
             Column {
                 anchors.verticalCenter: parent.verticalCenter; spacing: 1
                 Text {
-                    text: "WALLPAPERS (" + root.filteredWallpapers.length + ")"
+                    text: root.themeHub.tr("WALLPAPERS (", "HÌNH NỀN (") + root.filteredWallpapers.length + ")"
                     font.family: "Segoe UI"; font.pixelSize: 22; font.weight: Font.Black; color: "#1A1B2E"
                 }
                 Text {
-                    width: 330; elide: Text.ElideMiddle
-                    text: WallpaperService.directory || "Pictures/Wallpapers"
+                    width: root.themeHub.isVi ? 280 : 330; elide: Text.ElideMiddle
+                    text: WallpaperService.directory || root.themeHub.tr("Pictures/Wallpapers", "Thư mục Hình nền")
                     font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#475569"
                 }
             }
@@ -85,7 +85,7 @@ Item {
                     Text {
                         visible: parent.text === ""
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Filter wallpapers..."
+                        text: root.themeHub.tr("Filter wallpapers...", "Tìm hình nền...")
                         font.family: "Segoe UI"; font.pixelSize: 13; color: "#94A3B8"
                     }
                 }
@@ -93,10 +93,10 @@ Item {
 
             // Pick Folder
             Rectangle {
-                width: 96; height: 42; radius: 13
+                width: root.themeHub.isVi ? 108 : 96; height: 42; radius: 13
                 color: pickFolderMa.containsMouse ? root.themeHub.hoverTint : "#FFFFFF"
                 border.width: 2.5; border.color: "#1A1B2E"
-                Text { anchors.centerIn: parent; text: "📁 FOLDER"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                Text { anchors.centerIn: parent; text: root.themeHub.tr("📁 FOLDER", "📁 THƯ MỤC"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                 MouseArea {
                     id: pickFolderMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: {
@@ -109,19 +109,19 @@ Item {
 
             // Random Wallpaper
             Rectangle {
-                width: 106; height: 42; radius: 13
+                width: root.themeHub.isVi ? 122 : 106; height: 42; radius: 13
                 color: randWallMa.containsMouse ? root.themeHub.accentB : root.themeHub.accentA
                 border.width: 2.5; border.color: "#1A1B2E"
-                Text { anchors.centerIn: parent; text: "🎲 RANDOM"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                Text { anchors.centerIn: parent; text: root.themeHub.tr("🎲 RANDOM", "🎲 NGẪU NHIÊN"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                 MouseArea { id: randWallMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperService.nextRandomWallpaper() }
             }
 
             // Match Theme Palette
             Rectangle {
-                width: 92; height: 42; radius: 13
+                width: root.themeHub.isVi ? 118 : 92; height: 42; radius: 13
                 color: root.themeHub.useCustomPalette ? "#ECFEFF" : "#FFFFFF"
                 border.width: 2.5; border.color: "#1A1B2E"
-                Text { anchors.centerIn: parent; text: "🎨 MATCH"; font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
+                Text { anchors.centerIn: parent; text: root.themeHub.tr("🎨 MATCH", "🎨 ĐỒNG BỘ"); font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E" }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                     onClicked: {
@@ -151,25 +151,26 @@ Item {
 
         Row {
             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "FX:"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#64748B" }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: root.themeHub.tr("FX:", "Hiệu ứng:"); font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Black; color: "#64748B" }
             Repeater {
                 model: [
-                    { id: "sekaiRing",      l: "RING" },
-                    { id: "star",           l: "STAR" },
-                    { id: "diagonalBlocks", l: "BLOCKS" },
-                    { id: "sekaiIris",      l: "IRIS" },
-                    { id: "sekaiFlash",     l: "FLASH" },
-                    { id: "fade",           l: "FADE" },
-                    { id: "random",         l: "RAND" },
-                    { id: "none",           l: "OFF" }
+                    { id: "sekaiRing",      en: "RING",   vi: "VÒNG" },
+                    { id: "star",           en: "STAR",   vi: "SAO" },
+                    { id: "diagonalBlocks", en: "BLOCKS", vi: "KHỐI" },
+                    { id: "sekaiIris",      en: "IRIS",   vi: "MỐNG MẮT" },
+                    { id: "sekaiFlash",     en: "FLASH",  vi: "CHỚP" },
+                    { id: "fade",           en: "FADE",   vi: "MỜ DẦN" },
+                    { id: "random",         en: "RAND",   vi: "NGẪU NHIÊN" },
+                    { id: "none",           en: "OFF",    vi: "TẮT" }
                 ]
                 delegate: Rectangle {
+                    id: fxChipBtn
                     required property var modelData
                     readonly property bool sel: WallpaperService.transitionStyle === modelData.id
                     width: fxLbl.implicitWidth + 18; height: 32; radius: 10
                     color: sel ? root.themeHub.accentB : "#FFFFFF"
                     border.width: sel ? 2.5 : 2; border.color: "#1A1B2E"
-                    Text { id: fxLbl; anchors.centerIn: parent; text: modelData.l; font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                    Text { id: fxLbl; anchors.centerIn: parent; text: root.themeHub.tr(modelData.en, modelData.vi); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperService.transitionStyle = modelData.id }
                 }
             }
@@ -178,8 +179,15 @@ Item {
         Row {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Rectangle {
-                width: 112; height: 32; radius: 10; color: "#FFFFFF"; border.width: 2; border.color: "#1A1B2E"
-                Text { anchors.centerIn: parent; text: "SORT: " + WallpaperService.sortBy.toUpperCase(); font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E" }
+                width: root.themeHub.isVi ? 136 : 112; height: 32; radius: 10; color: "#FFFFFF"; border.width: 2; border.color: "#1A1B2E"
+                Text {
+                    anchors.centerIn: parent
+                    text: root.themeHub.tr(
+                        "SORT: " + WallpaperService.sortBy.toUpperCase(),
+                        "XẾP: " + (WallpaperService.sortBy === "name" ? "TÊN" : (WallpaperService.sortBy === "oldest" ? "CŨ NHẤT" : "MỚI NHẤT"))
+                    )
+                    font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E"
+                }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                     onClicked: {
@@ -189,12 +197,14 @@ Item {
                 }
             }
             Rectangle {
-                width: 138; height: 32; radius: 10
+                width: root.themeHub.isVi ? 150 : 138; height: 32; radius: 10
                 color: WallpaperService.slideshowEnabled ? root.themeHub.accentA : "#FFFFFF"
                 border.width: 2; border.color: "#1A1B2E"
                 Text {
                     anchors.centerIn: parent
-                    text: WallpaperService.slideshowEnabled ? ("AUTO: " + WallpaperService.slideshowMinutes + "m") : "SLIDESHOW: OFF"
+                    text: WallpaperService.slideshowEnabled
+                        ? root.themeHub.tr("AUTO: " + WallpaperService.slideshowMinutes + "m", "TỰ ĐỔI: " + WallpaperService.slideshowMinutes + "p")
+                        : root.themeHub.tr("SLIDESHOW: OFF", "TRÌNH CHIẾU: TẮT")
                     font.family: "Segoe UI"; font.pixelSize: 11; font.weight: Font.Black; color: "#1A1B2E"
                 }
                 MouseArea {
@@ -224,8 +234,8 @@ Item {
         visible: root.filteredWallpapers.length === 0
         anchors.centerIn: wallGridWrap
         spacing: 8
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "No wallpapers found"; font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black; color: "#1A1B2E" }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Pick a folder containing PNG / JPG / WebP images."; font.family: "Segoe UI"; font.pixelSize: 13; color: "#64748B" }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.themeHub.tr("No wallpapers found", "Không tìm thấy hình nền"); font.family: "Segoe UI"; font.pixelSize: 18; font.weight: Font.Black; color: "#1A1B2E" }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.themeHub.tr("Pick a folder containing PNG / JPG / WebP images.", "Hãy chọn thư mục chứa ảnh PNG / JPG / WebP."); font.family: "Segoe UI"; font.pixelSize: 13; color: "#64748B" }
     }
 
     // Wallpaper 4-column Thumbnail Grid
@@ -291,14 +301,14 @@ Item {
                             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 6
                             width: curTag.implicitWidth + 12; height: 20; radius: 10
                             color: root.themeHub.accentA; border.width: 2; border.color: "#1A1B2E"
-                            Text { id: curTag; anchors.centerIn: parent; text: "ACTIVE"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: "#1A1B2E" }
+                            Text { id: curTag; anchors.centerIn: parent; text: root.themeHub.tr("ACTIVE", "ĐANG DÙNG"); font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Black; color: "#1A1B2E" }
                         }
                     }
 
                     Text {
                         x: 10; y: thumbBox.y + thumbBox.height + 6
                         width: parent.width - 20; elide: Text.ElideRight
-                        text: modelData.name || "Wallpaper"
+                        text: modelData.name || root.themeHub.tr("Wallpaper", "Hình nền")
                         font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.Black; color: "#1A1B2E"
                     }
 

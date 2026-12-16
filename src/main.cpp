@@ -49,6 +49,7 @@
 #include "services/TrashService.h"
 #include "services/WinIconProvider.h"
 #include "services/WinPreviewProvider.h"
+#include "services/DeskGlassProvider.h"
 #include "services/WindowTracker.h"
 #include "services/ClipboardService.h"
 #include "services/DeskExtrasService.h"
@@ -196,7 +197,7 @@ int main(int argc, char* argv[])
     app.setOrganizationName(QStringLiteral("SekaiDesk"));
     app.setApplicationName(QStringLiteral("SekaiDesk"));
 #ifndef SEKAIDESK_VERSION
-#define SEKAIDESK_VERSION "0.4.0"
+#define SEKAIDESK_VERSION "0.4.1"
 #endif
     app.setApplicationDisplayName(QStringLiteral("SekaiDesk"));
     app.setApplicationVersion(QStringLiteral(SEKAIDESK_VERSION));
@@ -231,8 +232,14 @@ int main(int argc, char* argv[])
     static SystemControlService systemControl;
     systemControl.setSuppressStockOsd(
         settings.boolValue(QStringLiteral("ui.osdEnabled"), true));
+    // Tu v0.4.1 tro di: "Alt tab dac biet" mac dinh TAT (auto tat 1 lan khi cap nhat de toi da hieu nang).
+    // Neu nguoi dung tu bat lai sau khi cap nhat, cac lan mo sau van giu lua chon do.
+    if (!settings.boolValue(QStringLiteral("migrations.altTabOff041"), false)) {
+        settings.set(QStringLiteral("ui.customAltTab"), false);
+        settings.set(QStringLiteral("migrations.altTabOff041"), true);
+    }
     systemControl.setCustomAltTabEnabled(
-        settings.boolValue(QStringLiteral("ui.customAltTab"), true));
+        settings.boolValue(QStringLiteral("ui.customAltTab"), false));
     systemControl.setCustomDesktopMenuEnabled(
         settings.boolValue(QStringLiteral("ui.customDesktopMenu"), true));
     QObject::connect(&systemControl, &SystemControlService::customAltTabEnabledChanged,
@@ -261,6 +268,7 @@ int main(int argc, char* argv[])
                              systemControl.hideStockOsdIfActive();
                      });
     static TrayService trayService;
+    trayService.setSettings(&settings);
     static ClipboardService clipboardService;
     static LyricsService lyricsService(&mediaService);
     static WeatherService weatherService(&settings);
@@ -394,6 +402,7 @@ int main(int argc, char* argv[])
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("winicon"), new WinIconProvider());
     engine.addImageProvider(QStringLiteral("winpreview"), new WinPreviewProvider());
+    engine.addImageProvider(QStringLiteral("deskglass"), new DeskGlassProvider());
 
     // <exe>/qml: qml module dirs deployed by windeployqt + the `qs` junction
     // created by CMake (build/qml/qs -> SekaiPop/sekaipop).
@@ -407,6 +416,11 @@ int main(int argc, char* argv[])
         engine.rootContext()->setContextProperty(
             QStringLiteral("shellDir"), shellDir);
     }
+
+    // Prefer Qt's in-DLL qrc QML imports (:/qt-project.org/imports) before disk
+    // <exe>/qml so runtime theme switches never fail on dynamic qtquick2plugin
+    // disk probes after sleep/hibernate or drive I/O hiccups.
+    engine.addImportPath(QStringLiteral("qrc:/qt-project.org/imports"));
 
     // --restore: emergency work-area / taskbar rescue (implemented Phase 1).
     // --edit / other flags handled in later phases.

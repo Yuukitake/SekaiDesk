@@ -91,13 +91,13 @@ PanelWindow {
                 spacing: 4
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Qt.formatDateTime(m3Root.nowDate, "hh:mm AP")
+                    text: Qt.formatDateTime(m3Root.nowDate, m3Root.tr("hh:mm AP", "HH:mm"))
                     font.family: "Segoe UI"; font.pixelSize: 38; font.weight: Font.Bold
                     color: m3Root.colOnLayer0
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Session & Power"
+                    text: m3Root.tr("Session & Power", "Phiên làm việc & Nguồn")
                     font.family: "Segoe UI"; font.pixelSize: 13
                     color: m3Root.colOnLayer1
                 }
@@ -111,14 +111,15 @@ PanelWindow {
 
                 Repeater {
                     model: [
-                        { act: "lock", label: "Lock", ic: "lock", fb: "🔒", danger: false },
-                        { act: "sleep", label: "Sleep", ic: "bedtime", fb: "☾", danger: false },
-                        { act: "hibernate", label: "Hibernate", ic: "downloading", fb: "⏾", danger: false },
-                        { act: "restart", label: "Restart", ic: "restart_alt", fb: "↻", danger: true },
-                        { act: "shutdown", label: "Shut Down", ic: "power_settings_new", fb: "⏻", danger: true },
-                        { act: "signout", label: "Sign Out", ic: "logout", fb: "↪", danger: false }
+                        { act: "lock", labelEn: "Lock", labelVi: "Khóa máy", ic: "lock", fb: "🔒", danger: false },
+                        { act: "sleep", labelEn: "Sleep", labelVi: "Ngủ", ic: "bedtime", fb: "☾", danger: false },
+                        { act: "hibernate", labelEn: "Hibernate", labelVi: "Ngủ đông", ic: "downloading", fb: "⏾", danger: false },
+                        { act: "restart", labelEn: "Restart", labelVi: "Khởi động lại", ic: "restart_alt", fb: "↻", danger: true },
+                        { act: "shutdown", labelEn: "Shut Down", labelVi: "Tắt máy", ic: "power_settings_new", fb: "⏻", danger: true },
+                        { act: "signout", labelEn: "Sign Out", labelVi: "Đăng xuất", ic: "logout", fb: "↪", danger: false }
                     ]
                     delegate: Rectangle {
+                        id: sessActionTile
                         required property var modelData
                         width: 112; height: 112; radius: 32
                         color: sessBtnMa.containsMouse
@@ -141,7 +142,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: modelData.label
+                                text: m3Root.tr(modelData.labelEn, modelData.labelVi)
                                 font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
                                 color: sessBtnMa.containsMouse
                                        ? (modelData.danger ? "#FFDAD6" : m3Root.colOnPrimary)

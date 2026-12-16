@@ -349,12 +349,12 @@ bool TaskbarManager::isActive() const
 QString TaskbarManager::statusText() const
 {
     if (m_hideMode == QStringLiteral("off"))
-        return QStringLiteral("Native taskbar visible");
+        return QStringLiteral("Đang hiện Thanh tác vụ Windows");
     if (m_temporarilyShown)
-        return QStringLiteral("Paused temporarily (Ctrl+Alt+T)");
+        return QStringLiteral("Đã tạm dừng ẩn (Ctrl+Alt+T)");
     if (m_hideMode == QStringLiteral("all"))
-        return QStringLiteral("Hidden on all displays");
-    return QStringLiteral("Hidden on primary display");
+        return QStringLiteral("Đang ẩn trên mọi màn hình");
+    return QStringLiteral("Đang ẩn trên màn hình chính");
 }
 
 void TaskbarManager::setHideMode(const QString& mode)

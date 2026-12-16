@@ -42,7 +42,6 @@ constexpr int kQunsRunningD3dFullScreen = 3;
 std::atomic<GameModeService*> s_gmInstance{nullptr};
 std::atomic<bool> s_fgWakeQueued{false};
 std::atomic<bool> s_fgWakeAgain{false};
-std::atomic<bool> s_gmHibernatedMirror{false};
 
 void setEcoQosAndPriority(bool eco, bool trimWorkingSet)
 {
@@ -76,19 +75,12 @@ void setEcoQosAndPriority(bool eco, bool trimWorkingSet)
     }
 }
 
-void CALLBACK foregroundWinEventProc(HWINEVENTHOOK, DWORD event, HWND fgHwnd,
+void CALLBACK foregroundWinEventProc(HWINEVENTHOOK, DWORD event, HWND,
                                      LONG idObject, LONG idChild, DWORD, DWORD)
 {
     if (event != 0x0003 /*EVENT_SYSTEM_FOREGROUND*/
         || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) {
         return;
-    }
-    if (s_gmHibernatedMirror.load(std::memory_order_acquire)) {
-        wchar_t clsBuf[128]{};
-        const QString cls = (fgHwnd && GetClassNameW(fgHwnd, clsBuf, static_cast<int>(std::size(clsBuf))) > 0)
-            ? QString::fromWCharArray(clsBuf)
-            : QStringLiteral("?");
-        qInfo("GameModeService: WinEvent FOREGROUND cls=%s (hibernated)", qPrintable(cls));
     }
     if (auto* self = s_gmInstance.load(std::memory_order_acquire)) {
         if (!s_fgWakeQueued.exchange(true, std::memory_order_acq_rel)) {
@@ -366,7 +358,6 @@ GameModeService::~GameModeService()
 {
 #ifdef Q_OS_WIN
     s_gmInstance.store(nullptr, std::memory_order_release);
-    s_gmHibernatedMirror.store(false, std::memory_order_release);
 #endif
     syncForegroundHook(false);
 }
@@ -663,6 +654,7 @@ void GameModeService::setAutoDetect(bool on)
         syncForegroundHook(false);
         m_pendingHits = 0;
         m_clearMisses = 0;
+        m_fgWasDesktopShell = false;
         const bool wasManualSuspended = m_manualSuspended;
         m_manualSuspended = false;
         if (m_autoActive) {
@@ -677,8 +669,9 @@ void GameModeService::setAutoDetect(bool on)
             emit activeChanged();
         }
     }
-    setStatus(on ? QStringLiteral("Auto Game Mode enabled (%1)").arg(m_mode)
-                 : QStringLiteral("Auto Game Mode disabled"));
+    setStatus(on ? QStringLiteral("Đã bật Chế độ chơi game tự động (%1)")
+                       .arg(m_mode == QLatin1String("zero") ? QStringLiteral("Tắt nền") : QStringLiteral("Ngủ đông"))
+                 : QStringLiteral("Đã tắt Chế độ chơi game tự động"));
     emit autoDetectChanged();
 }
 
@@ -725,9 +718,9 @@ void GameModeService::setManualActive(bool on)
     m_manualActive = on;
     m_manualSuspended = false;
     if (on) {
-        m_activeGameExe = QStringLiteral("Manual");
-        m_activeGameTitle = QStringLiteral("Manual Game Mode");
-        m_activeReason = QStringLiteral("Ctrl+Alt+G / Manual Toggle");
+        m_activeGameExe = QStringLiteral("Thủ công");
+        m_activeGameTitle = QStringLiteral("Chế độ chơi game thủ công");
+        m_activeReason = QStringLiteral("Ctrl+Alt+G / Bật thủ công");
         emit activeChanged();
         applyEffectiveState(QStringLiteral("Manual"));
     } else {
@@ -736,6 +729,7 @@ void GameModeService::setManualActive(bool on)
             m_activeGameTitle.clear();
             m_activeReason.clear();
         }
+        m_fgWasDesktopShell = false;
         applyEffectiveState(QStringLiteral("Manual Off"));
         emit activeChanged();
     }
@@ -752,7 +746,7 @@ void GameModeService::addGameExe(const QString& exeOrPath)
         m_gameList.prepend(norm);
         saveConfig();
         emit gameListChanged();
-        setStatus(QStringLiteral("Added %1 to Game List").arg(norm));
+        setStatus(QStringLiteral("Đã thêm %1 vào danh sách game").arg(norm));
     }
 }
 
@@ -776,7 +770,7 @@ void GameModeService::addExcludeExe(const QString& exeOrPath)
         m_excludeList.prepend(norm);
         saveConfig();
         emit excludeListChanged();
-        setStatus(QStringLiteral("Excluded %1 from Auto Game Mode").arg(norm));
+        setStatus(QStringLiteral("Đã loại trừ %1 khỏi Chế độ chơi game tự động").arg(norm));
     }
 }
 
@@ -796,7 +790,7 @@ void GameModeService::resetDefaultLists()
     saveConfig();
     emit gameListChanged();
     emit excludeListChanged();
-    setStatus(QStringLiteral("Reset Game & Exclude lists to defaults"));
+    setStatus(QStringLiteral("Đã đặt lại danh sách Game & Loại trừ về mặc định"));
 }
 
 void GameModeService::refreshRtssStatus()
@@ -827,7 +821,7 @@ bool GameModeService::applyRtssExclusion()
 #ifdef Q_OS_WIN
     refreshRtssStatus();
     if (!m_rtssDetected || m_rtssInstallDir.isEmpty()) {
-        setStatus(QStringLiteral("RTSS not found on system"));
+        setStatus(QStringLiteral("Không tìm thấy RTSS trên hệ thống"));
         return false;
     }
 
@@ -866,7 +860,7 @@ bool GameModeService::applyRtssExclusion()
         destFile.write(profileBytes);
         destFile.close();
         refreshRtssStatus();
-        setStatus(QStringLiteral("RTSS profile created: %1").arg(destPath));
+        setStatus(QStringLiteral("Đã tạo cấu hình RTSS: %1").arg(destPath));
         return m_rtssExcluded;
     }
 
@@ -875,7 +869,7 @@ bool GameModeService::applyRtssExclusion()
         QStandardPaths::writableLocation(QStandardPaths::TempLocation) + QStringLiteral("/SekaiDesk_rtss.cfg"));
     QFile tmp(tempPath);
     if (!tmp.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        setStatus(QStringLiteral("Failed to stage temporary RTSS profile"));
+        setStatus(QStringLiteral("Không thể tạo tệp cấu hình RTSS tạm thời"));
         return false;
     }
     tmp.write(profileBytes);
@@ -901,14 +895,14 @@ bool GameModeService::applyRtssExclusion()
         QFile::remove(tempPath);
         refreshRtssStatus();
         if (m_rtssExcluded) {
-            setStatus(QStringLiteral("RTSS exclusion applied via UAC"));
+            setStatus(QStringLiteral("Đã áp dụng loại trừ RTSS qua quyền quản trị (UAC)"));
             return true;
         }
     } else {
         QFile::remove(tempPath);
     }
 
-    setStatus(QStringLiteral("Could not write RTSS profile (UAC declined or denied)"));
+    setStatus(QStringLiteral("Không thể ghi cấu hình RTSS (UAC bị từ chối hoặc thiếu quyền)"));
     return false;
 #else
     return false;
@@ -940,7 +934,6 @@ void GameModeService::applyEffectiveState(const QString& reason)
         return;
 
     m_hibernatedState = wantHibernated;
-    s_gmHibernatedMirror.store(wantHibernated, std::memory_order_release);
     qInfo("GameModeService: %s (%s)", wantHibernated ? "ENTER HIBERNATE" : "EXIT HIBERNATE", qPrintable(reason));
     // Restore NORMAL_PRIORITY + disable EcoQoS BEFORE waking QML/PanelWindow/services,
     // and only apply EcoQoS AFTER overlays/timers pause when entering Hibernate.
@@ -1069,18 +1062,18 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
 
                 if (!isDesktopShell) {
                     const QString displayExe = exe.isEmpty()
-                        ? QStringLiteral("protected-game")
+                        ? QStringLiteral("trò chơi được bảo vệ")
                         : exe;
                     if (!exe.isEmpty() && m_gameList.contains(exe)
                         && IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
                         matched = true;
-                        triggerReason = QStringLiteral("Game List (%1)").arg(displayExe);
+                        triggerReason = QStringLiteral("Danh sách game (%1)").arg(displayExe);
                     } else if (IsWindowVisible(hwnd) && !IsIconic(hwnd) && isD3dExclusiveFullscreenActive()) {
                         matched = true;
-                        triggerReason = QStringLiteral("D3D Fullscreen (%1)").arg(displayExe);
+                        triggerReason = QStringLiteral("Toàn màn hình D3D (%1)").arg(displayExe);
                     } else if (isWindowGenuineBorderlessFullscreen(hwnd)) {
                         matched = true;
-                        triggerReason = QStringLiteral("Borderless Fullscreen (%1)").arg(displayExe);
+                        triggerReason = QStringLiteral("Toàn màn hình không viền (%1)").arg(displayExe);
                     }
                 }
             } else {
@@ -1092,12 +1085,16 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
     }
 
     // Foreground descriptors used by the Win+D / desktop exit paths below.
+    // Do NOT match all explorer.exe windows (File Explorer uses CabinetWClass);
+    // Win+D on Windows 10/11 focuses Progman, WorkerW, tray, or ForegroundStaging.
     const bool fgIconic = (hwnd && IsIconic(hwnd));
-    const bool fgIsDesktopShell = (cls == QStringLiteral("Progman")
+    const HWND shellWnd = GetShellWindow();
+    const bool fgIsDesktopShell = (hwnd && hwnd == shellWnd)
+        || cls == QStringLiteral("Progman")
         || cls == QStringLiteral("WorkerW")
         || cls == QStringLiteral("Shell_TrayWnd")
         || cls == QStringLiteral("Shell_SecondaryTrayWnd")
-        || exe == QStringLiteral("explorer.exe"));
+        || (cls == QStringLiteral("ForegroundStaging") && exe == QStringLiteral("explorer.exe"));
     const bool fgIsTransient = isTransientFocusOverlay(cls, exe);
 
     // Manual Game Mode is sticky by design, except: when the foreground
@@ -1123,20 +1120,7 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
     if (fgKnown)
         m_fgWasDesktopShell = fgIsDesktopShell;
 
-    // Transition-only foreground log while Game Mode is engaged: pinpoints
-    // Win+D detection latency (press -> first poll seeing the desktop)
-    // without spamming a line per poll tick.
-    if (fgKnown && (m_manualActive || m_autoActive || m_hibernatedState)) {
-        const QString fgKey = cls + QLatin1Char('|') + exe + (fgIconic ? QLatin1String("|iconic") : QString());
-        if (fgKey != m_lastFgLogKey) {
-            m_lastFgLogKey = fgKey;
-            qInfo("GameModeService: fg change cls=%s exe=%s iconic=%d desktop=%d transient=%d fromHook=%d",
-                  qPrintable(cls), qPrintable(exe), fgIconic ? 1 : 0, fgIsDesktopShell ? 1 : 0,
-                  fgIsTransient ? 1 : 0, fromEventHook ? 1 : 0);
-        }
-    }
-
-    const QString displayExe = exe.isEmpty() ? QStringLiteral("protected-game") : exe;
+    const QString displayExe = exe.isEmpty() ? QStringLiteral("trò chơi được bảo vệ") : exe;
 
     if (matched) {
         wchar_t titleBuf[256]{};
@@ -1204,11 +1188,6 @@ void GameModeService::pollForegroundInternal(bool fromEventHook)
             && (exe.isEmpty() || exe == m_activeGameExe);
         const bool d3dActive = isD3dExclusiveFullscreenActive();
         const bool d3dBlocksExit = d3dActive && fgIsActiveGame;
-        qInfo("GameModeService: exit-path poll fgCls=%s fgExe=%s iconic=%d desktop=%d transient=%d d3d=%d d3dBlocks=%d fromHook=%d misses=%d manual=%d manualSusp=%d",
-              qPrintable(cls), qPrintable(exe), fgIconic ? 1 : 0, fgIsDesktopShell ? 1 : 0,
-              transientOverlay ? 1 : 0, d3dActive ? 1 : 0, d3dBlocksExit ? 1 : 0,
-              fromEventHook ? 1 : 0, m_clearMisses, m_manualActive ? 1 : 0,
-              m_manualSuspended ? 1 : 0);
         if (d3dBlocksExit) {
             m_clearMisses = 0;
             if (fromEventHook && !transientOverlay && m_d3dExitRetries < 3) {

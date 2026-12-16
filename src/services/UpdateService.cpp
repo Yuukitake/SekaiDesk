@@ -120,7 +120,7 @@ bool openWinHttpRequest(const QString& urlStr,
 
     const QUrl url(urlStr);
     if (!url.isValid() || url.host().isEmpty()) {
-        outError = QStringLiteral("Invalid update URL");
+        outError = QStringLiteral("URL cập nhật không hợp lệ");
         return false;
     }
 
@@ -140,7 +140,7 @@ bool openWinHttpRequest(const QString& urlStr,
         WINHTTP_NO_PROXY_BYPASS,
         0);
     if (!out.hSession) {
-        outError = QStringLiteral("WinHttpOpen failed (%1)").arg(GetLastError());
+        outError = QStringLiteral("Lỗi khởi tạo HTTP (%1)").arg(GetLastError());
         return false;
     }
 
@@ -151,7 +151,7 @@ bool openWinHttpRequest(const QString& urlStr,
     const std::wstring hostW = url.host().toStdWString();
     out.hConnect = WinHttpConnect(out.hSession, hostW.c_str(), port, 0);
     if (!out.hConnect) {
-        outError = QStringLiteral("Connection failed (%1)").arg(GetLastError());
+        outError = QStringLiteral("Kết nối thất bại (%1)").arg(GetLastError());
         return false;
     }
 
@@ -165,7 +165,7 @@ bool openWinHttpRequest(const QString& urlStr,
         WINHTTP_DEFAULT_ACCEPT_TYPES,
         isHttps ? WINHTTP_FLAG_SECURE : 0);
     if (!out.hRequest) {
-        outError = QStringLiteral("Request init failed (%1)").arg(GetLastError());
+        outError = QStringLiteral("Khởi tạo yêu cầu thất bại (%1)").arg(GetLastError());
         return false;
     }
 
@@ -179,12 +179,12 @@ bool openWinHttpRequest(const QString& urlStr,
 
     if (!WinHttpSendRequest(out.hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
-        outError = QStringLiteral("Network error (%1)").arg(GetLastError());
+        outError = QStringLiteral("Lỗi mạng (%1)").arg(GetLastError());
         return false;
     }
 
     if (!WinHttpReceiveResponse(out.hRequest, nullptr)) {
-        outError = QStringLiteral("No server response (%1)").arg(GetLastError());
+        outError = QStringLiteral("Máy chủ không phản hồi (%1)").arg(GetLastError());
         return false;
     }
 
@@ -233,7 +233,7 @@ bool winHttpGetBytes(const QString& urlStr,
     DWORD avail = 0;
     while (WinHttpQueryDataAvailable(http.hRequest, &avail) && avail > 0) {
         if (cancelFlag.load()) {
-            outError = QStringLiteral("Cancelled");
+            outError = QStringLiteral("Đã hủy");
             return false;
         }
         const DWORD toRead = qMin<DWORD>(avail, 65536);
@@ -244,7 +244,7 @@ bool winHttpGetBytes(const QString& urlStr,
         chunk.truncate(static_cast<int>(readBytes));
         outBytes.append(chunk);
         if (outBytes.size() > 8 * 1024 * 1024) {
-            outError = QStringLiteral("Metadata payload too large");
+            outError = QStringLiteral("Dữ liệu phiên bản quá lớn");
             return false;
         }
     }
@@ -267,7 +267,7 @@ bool winHttpDownloadFileWithSha256(const QString& urlStr,
 
     QFile outFile(destPath);
     if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        outError = QStringLiteral("Cannot write temporary update file");
+        outError = QStringLiteral("Không thể ghi tệp cập nhật tạm thời");
         return false;
     }
 
@@ -286,14 +286,14 @@ bool winHttpDownloadFileWithSha256(const QString& urlStr,
         if (cancelFlag.load()) {
             outFile.close();
             QFile::remove(destPath);
-            outError = QStringLiteral("Cancelled");
+            outError = QStringLiteral("Đã hủy");
             return false;
         }
         const DWORD toRead = qMin<DWORD>(avail, 65536);
         QByteArray buf(static_cast<int>(toRead), Qt::Uninitialized);
         DWORD readBytes = 0;
         if (!WinHttpReadData(http.hRequest, buf.data(), toRead, &readBytes)) {
-            outError = QStringLiteral("Download stream interrupted (%1)").arg(GetLastError());
+            outError = QStringLiteral("Luồng tải xuống bị gián đoạn (%1)").arg(GetLastError());
             outFile.close();
             QFile::remove(destPath);
             return false;
@@ -303,7 +303,7 @@ bool winHttpDownloadFileWithSha256(const QString& urlStr,
 
         const qint64 written = outFile.write(buf.constData(), static_cast<qint64>(readBytes));
         if (written != static_cast<qint64>(readBytes)) {
-            outError = QStringLiteral("Disk write error while downloading update");
+            outError = QStringLiteral("Lỗi ghi ổ đĩa khi đang tải bản cập nhật");
             outFile.close();
             QFile::remove(destPath);
             return false;
@@ -322,7 +322,7 @@ bool winHttpDownloadFileWithSha256(const QString& urlStr,
 
     if (downloaded <= 0) {
         QFile::remove(destPath);
-        outError = QStringLiteral("Downloaded update package is empty");
+        outError = QStringLiteral("Gói cập nhật tải về bị rỗng");
         return false;
     }
 
@@ -356,7 +356,7 @@ bool spawnDetachedProcess(const QString& commandLine, const QString& workDir, QS
                         &pi)) {
         const DWORD err = GetLastError();
         qWarning("UpdateService: CreateProcessW failed (err=%lu) cmd=%s", err, qPrintable(commandLine));
-        outError = QStringLiteral("Failed to launch updater helper (%1)").arg(err);
+        outError = QStringLiteral("Không thể khởi chạy trình hỗ trợ cập nhật (%1)").arg(err);
         return false;
     }
     CloseHandle(pi.hThread);
@@ -427,7 +427,7 @@ void UpdateService::checkForUpdates(bool silent)
 
     m_busy.store(true);
     if (!silent)
-        setState(QStringLiteral("checking"), QStringLiteral("Checking GitHub Releases..."));
+        setState(QStringLiteral("checking"), QStringLiteral("Đang kiểm tra bản phát hành trên GitHub..."));
 
 #ifdef Q_OS_WIN
     const QPointer<UpdateService> self(this);
@@ -452,7 +452,7 @@ void UpdateService::checkForUpdates(bool silent)
         if (ok) {
             const QJsonDocument doc = QJsonDocument::fromJson(raw);
             if (!doc.isObject()) {
-                err = QStringLiteral("Invalid release metadata");
+                err = QStringLiteral("Dữ liệu bản phát hành không hợp lệ");
             } else {
                 const QJsonObject obj = doc.object();
                 tag = stripVersionPrefix(obj.value(QStringLiteral("tag_name")).toString());
@@ -491,7 +491,7 @@ void UpdateService::checkForUpdates(bool silent)
             if (!err.isEmpty()) {
                 if (silent) {
                     if (self->m_status == QLatin1String("checking"))
-                        self->setState(QStringLiteral("idle"), QStringLiteral("Ready to check for updates"));
+                        self->setState(QStringLiteral("idle"), QStringLiteral("Sẵn sàng kiểm tra cập nhật"));
                 } else {
                     self->setState(QStringLiteral("error"), err, err);
                 }
@@ -509,15 +509,15 @@ void UpdateService::checkForUpdates(bool silent)
                 self->m_updateAvailable = true;
                 self->m_toastVisible = true;
                 self->setState(QStringLiteral("available"),
-                               QStringLiteral("v%1 is ready to install").arg(tag));
+                               QStringLiteral("Phiên bản v%1 đã sẵn sàng cài đặt").arg(tag));
             } else {
                 self->m_updateAvailable = false;
                 if (!silent) {
                     self->setState(QStringLiteral("up_to_date"),
-                                   QStringLiteral("You are on the latest version (v%1)").arg(self->m_currentVersion));
+                                   QStringLiteral("Bạn đang dùng phiên bản mới nhất (v%1)").arg(self->m_currentVersion));
                 } else {
                     self->setState(QStringLiteral("idle"),
-                                   QStringLiteral("Up to date (v%1)").arg(self->m_currentVersion));
+                                   QStringLiteral("Đã cập nhật mới nhất (v%1)").arg(self->m_currentVersion));
                 }
             }
         }, Qt::QueuedConnection);
@@ -543,7 +543,7 @@ void UpdateService::startUpdate()
     m_toastVisible = true;
     emit progressChanged();
     setState(QStringLiteral("downloading"),
-             QStringLiteral("Downloading %1...").arg(m_targetAssetName));
+             QStringLiteral("Đang tải xuống %1...").arg(m_targetAssetName));
 
 #ifdef Q_OS_WIN
     const QPointer<UpdateService> self(this);
@@ -611,7 +611,7 @@ void UpdateService::startUpdate()
                     return;
                 self->m_downloadProgress = 1.0;
                 emit self->progressChanged();
-                self->setState(QStringLiteral("verifying"), QStringLiteral("Verifying SHA-256..."));
+                self->setState(QStringLiteral("verifying"), QStringLiteral("Đang xác minh SHA-256..."));
             }, Qt::QueuedConnection);
         }
 
@@ -622,7 +622,7 @@ void UpdateService::startUpdate()
                 QMetaObject::invokeMethod(this, [self]() {
                     if (!self || self->m_destroyed.load())
                         return;
-                    const QString msg = QStringLiteral("SHA-256 checksum mismatch");
+                    const QString msg = QStringLiteral("Mã kiểm tra SHA-256 không khớp");
                     self->setState(QStringLiteral("error"), msg, msg);
                 }, Qt::QueuedConnection);
             }
@@ -633,7 +633,7 @@ void UpdateService::startUpdate()
             QMetaObject::invokeMethod(this, [self]() {
                 if (!self || self->m_destroyed.load())
                     return;
-                self->setState(QStringLiteral("installing"), QStringLiteral("Closing & installing update..."));
+                self->setState(QStringLiteral("installing"), QStringLiteral("Đang đóng ứng dụng & cài đặt bản cập nhật..."));
             }, Qt::QueuedConnection);
         }
 
@@ -649,7 +649,7 @@ void UpdateService::startUpdate()
             const QString cmdPath = QDir::toNativeSeparators(workDir + QStringLiteral("/apply_installer.cmd"));
             QFile cmdFile(cmdPath);
             if (!cmdFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-                helperErr = QStringLiteral("Failed to write installer helper script");
+                helperErr = QStringLiteral("Không thể tạo tệp lệnh cài đặt");
             } else {
                 const QByteArray bat =
                     "@echo off\r\n"
@@ -689,7 +689,7 @@ void UpdateService::startUpdate()
             const QString psPath = QDir::toNativeSeparators(workDir + QStringLiteral("/apply_portable.ps1"));
             QFile psFile(psPath);
             if (!psFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                helperErr = QStringLiteral("Failed to write portable updater script");
+                helperErr = QStringLiteral("Không thể tạo tệp lệnh cập nhật bản Portable");
             } else {
                 const QByteArray ps1 =
                     "param([int]$AppPid, [string]$ZipPath, [string]$AppDir, [string]$WorkDir)\r\n"

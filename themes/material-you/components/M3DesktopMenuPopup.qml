@@ -20,15 +20,36 @@ Item {
     property int subPanelY: 220
     property int newRowY: 158
     property double openedAt: 0
+    property int glassGen: 0
+    property int subGlassGen: 0
+    property int capH: 0
 
     readonly property int minX: (m3Root && m3Root.themeHub && m3Root.themeHub.virtMinX !== undefined) ? m3Root.themeHub.virtMinX : 0
     readonly property int minY: (m3Root && m3Root.themeHub && m3Root.themeHub.virtMinY !== undefined) ? m3Root.themeHub.virtMinY : 0
     readonly property int maxX: (m3Root && m3Root.themeHub && m3Root.themeHub.virtMaxX !== undefined) ? m3Root.themeHub.virtMaxX : (m3Root ? m3Root.sw : 1920)
     readonly property int maxY: (m3Root && m3Root.themeHub && m3Root.themeHub.virtMaxY !== undefined) ? m3Root.themeHub.virtMaxY : (m3Root ? m3Root.sh : 1080)
 
-    readonly property int cardW: 244
-    readonly property int subW: 178
-    readonly property int mainH: m3MenuCol.implicitHeight + 20
+    readonly property int cardW: 214
+    readonly property int subW: 158
+    // Deterministic height so first-ever right-click has exact height BEFORE Repeater layout
+    readonly property int calcMainH: {
+        const items = menuItems || []
+        let seps = 0
+        for (let i = 0; i < items.length; ++i)
+            if (items[i].sep) seps += 1
+        const n = items.length
+        return 16 + n * 29 + Math.max(0, n - 1) * 3 + seps * 4
+    }
+    readonly property int calcSubH: {
+        const items = newSubItems || []
+        let seps = 0
+        for (let i = 0; i < items.length; ++i)
+            if (items[i].sep) seps += 1
+        const n = items.length
+        return 16 + n * 29 + Math.max(0, n - 1) * 2 + seps * 3
+    }
+    readonly property int mainH: Math.max(calcMainH, m3MenuCol.implicitHeight + 16)
+    readonly property int subH: Math.max(calcSubH, m3SubCol.implicitHeight + 16)
 
     property real popK: menuOpen ? 1.0 : 0.0
     Behavior on popK {
@@ -49,11 +70,11 @@ Item {
         targetX = mainX
         targetY = mainY
         subPanelX = flip ? Math.max(minX + 8, mainX - subW + 2) : (mainX + cardW - 2)
-        subPanelY = Math.max(minY + 8, Math.min(maxY - m3SubCard.height - 8, mainY + newRowY - 6))
+        subPanelY = Math.max(minY + 8, Math.min(maxY - subH - 8, mainY + newRowY - 6))
     }
 
     function refreshSubY() {
-        subPanelY = Math.max(minY + 8, Math.min(maxY - m3SubCard.height - 8, targetY + newRowY - 6))
+        subPanelY = Math.max(minY + 8, Math.min(maxY - subH - 8, targetY + newRowY - 6))
     }
 
     function closeMenu() {
@@ -90,6 +111,10 @@ Item {
             m3DeskMenuRoot.rawX = lx
             m3DeskMenuRoot.rawY = ly
             m3DeskMenuRoot.updateOpenPlacement(lx, ly)
+            m3DeskMenuRoot.capH = m3DeskMenuRoot.mainH
+            m3DeskMenuRoot.glassGen = SystemControl.captureGlassRegion(
+                m3DeskMenuRoot.targetX, m3DeskMenuRoot.targetY,
+                m3DeskMenuRoot.cardW, m3DeskMenuRoot.mainH, 18, true)
             m3DeskMenuRoot.openedAt = Date.now()
             m3DeskMenuRoot.menuOpen = true
             Qt.callLater(() => {
@@ -102,27 +127,38 @@ Item {
         }
     }
 
+    function ctxIconUrl(iconName) {
+        if (!m3Root || m3Root.presetDirUrl === "")
+            return ""
+        if (iconName === "eye")
+            return m3Root.presetDirUrl + "assets/ctx-icons/" + (m3DeskMenuRoot.iconsVis ? "eye-on.png" : "eye-off.png")
+        return m3Root.presetDirUrl + "assets/ctx-icons/" + iconName + ".png"
+    }
+
     readonly property var newSubItems: [
-        { id: "newFolder", sym: "folder",        fb: "📁", label: "Folder",        sep: false },
-        { id: "newLink",   sym: "open_in_new",   fb: "↗",  label: "Shortcut",      sep: true  },
-        { id: "newText",   sym: "sticky_note_2", fb: "📄", label: "Text Document", sep: false }
+        { id: "newFolder", icon: "new-folder",    sym: "folder",        fb: "📁", label: m3Root.tr("Folder",        "Thư mục"),          sep: false },
+        { id: "newLink",   icon: "",              sym: "open_in_new",   fb: "↗",  label: m3Root.tr("Shortcut",      "Lối tắt"),          sep: true  },
+        { id: "newText",   icon: "",              sym: "sticky_note_2", fb: "📄", label: m3Root.tr("Text Document", "Tài liệu văn bản"), sep: false }
     ]
 
     readonly property var menuItems: {
         const items = [
-            { id: "showIcons",   sym: m3DeskMenuRoot.iconsVis ? "check_box" : "check_box_outline_blank", fb: m3DeskMenuRoot.iconsVis ? "☑" : "☐", label: "Show Desktop Icons", sub: m3DeskMenuRoot.iconsVis ? "On" : "Off", sep: false },
-            { id: "refresh",     sym: "refresh",           fb: "↻",  label: "Refresh",               sub: "F5",   sep: false },
-            { id: "reduceMem",   sym: "bolt",              fb: "⚡", label: "Reduce Memory",         sub: "Deep", sep: true  },
-            { id: "terminal",    sym: "terminal",          fb: ">_", label: "Open Terminal",         sub: "",     sep: false },
-            { id: "newMenu",     sym: "create_new_folder", fb: "+",  label: "New",                   sub: "▸",    sep: true  },
-            { id: "editWidgets", sym: "open_with",         fb: "✎",  label: m3Root.widgetEditMode ? "Done Editing Widgets" : "Edit Widgets", sub: "", sep: false },
-            { id: "wallpaper",   sym: "wallpaper",         fb: "🖼", label: "Change Wallpaper",      sub: "",     sep: false },
-            { id: "display",     sym: "brightness_6",      fb: "🖥", label: "Display Settings",      sub: "",     sep: (SystemControl.gpuControlPanelLabel === "") }
+            { id: "showIcons",   icon: "eye",              label: m3Root.tr("Desktop icons",      "Hiện biểu tượng nền"), sub: m3DeskMenuRoot.iconsVis ? m3Root.tr("ON", "BẬT") : m3Root.tr("OFF", "TẮT"), pillKind: m3DeskMenuRoot.iconsVis ? "on" : "off", sep: false },
+            { id: "refresh",     icon: "refresh",          label: m3Root.tr("Refresh",            "Làm mới màn hình"),    sub: "F5",        pillKind: "key",      sep: false },
+            { id: "reduceMem",   icon: "clean-ram",        label: m3Root.tr("Clean RAM",          "Dọn RAM"),             sub: m3Root.tr("Deep", "Sâu"), pillKind: "deep",     sep: true  },
+            { id: "terminal",    icon: "terminal",         label: m3Root.tr("Open Terminal",      "Mở Terminal"),         sub: "",          pillKind: "",         sep: false },
+            { id: "newMenu",     icon: "new-folder",       label: m3Root.tr("New",                "Tạo mới"),             sub: "›",         pillKind: "arrow",    sep: true  },
+            { id: "editWidgets", icon: "edit-widget",      label: m3Root.widgetEditMode ? m3Root.tr("Done Editing", "Xong chỉnh Widget") : m3Root.tr("Edit Widgets", "Chỉnh sửa Widget"), sub: "", pillKind: "", sep: false },
+            { id: "wallpaper",   icon: "wallpaper",        label: m3Root.tr("Change Wallpaper",   "Đổi hình nền"),        sub: "",          pillKind: "",         sep: false },
+            { id: "display",     icon: "display-settings", label: m3Root.tr("Display Settings",   "Cài đặt hiển thị"),    sub: "",          pillKind: "",         sep: (SystemControl.gpuControlPanelLabel === "") }
         ]
         const gpuLbl = SystemControl.gpuControlPanelLabel || ""
-        if (gpuLbl !== "")
-            items.push({ id: "gpuPanel", sym: "tune", fb: "🎛", label: gpuLbl, sub: "", sep: true })
-        items.push({ id: "winMenu", sym: "open_in_new", fb: "⋯", label: "Show more options", sub: "Shift+RMB", sep: false })
+        if (gpuLbl !== "") {
+            const gl = gpuLbl.toLowerCase()
+            const gpuIc = gl.indexOf("amd") >= 0 ? "gpu-amd" : (gl.indexOf("intel") >= 0 ? "gpu-intel" : "gpu-nvidia")
+            items.push({ id: "gpuPanel", icon: gpuIc, label: gpuLbl, sub: "", pillKind: "", sep: true })
+        }
+        items.push({ id: "winMenu", icon: "more-options", label: m3Root.tr("More options", "Tùy chọn khác"), sub: "Shift+RMB", pillKind: "shiftKey", sep: false })
         return items
     }
 
@@ -130,6 +166,10 @@ Item {
         if (actionId === "newMenu") {
             m3NewCloseTimer.stop()
             refreshSubY()
+            if (!newSubOpen) {
+                subGlassGen = SystemControl.captureGlassRegion(
+                    subPanelX, subPanelY, subW, subH, 16, true)
+            }
             newSubOpen = !newSubOpen
             return
         }
@@ -193,7 +233,17 @@ Item {
 
         onXChanged: if (visible) syncGeo()
         onYChanged: if (visible) syncGeo()
-        onHeightChanged: if (visible) syncGeo()
+        onHeightChanged: {
+            if (visible) {
+                syncGeo()
+                if (m3DeskMenuRoot.menuOpen && Math.abs(height - m3DeskMenuRoot.capH) > 2) {
+                    m3DeskMenuRoot.capH = height
+                    m3DeskMenuRoot.glassGen = SystemControl.captureGlassRegion(
+                        m3DeskMenuRoot.targetX, m3DeskMenuRoot.targetY,
+                        m3DeskMenuRoot.cardW, height, 18, true)
+                }
+            }
+        }
         onVisibleChanged: {
             if (visible) {
                 m3DeskMenuRoot.openedAt = Date.now()
@@ -228,14 +278,32 @@ Item {
         Rectangle {
             id: m3DeskCard
             focus: true
-            anchors.fill: parent
-            radius: 22
-            color: m3Root.colLayer1
-            border.width: 1
-            border.color: m3Root.colLayer0Border
+            x: 0
+            y: 0
+            width: m3DeskMenuRoot.cardW
+            height: m3DeskMenuRoot.mainH
+            radius: 18
+            color: m3DeskMenuRoot.glassGen > 0 ? "transparent" : Qt.rgba(14/255, 18/255, 28/255, 0.88)
+            border.width: 0
             opacity: m3DeskMenuRoot.popK
-            scale: 0.94 + 0.06 * m3DeskMenuRoot.popK
             clip: true
+
+            Image {
+                anchors.fill: parent
+                visible: m3DeskMenuRoot.glassGen > 0
+                cache: false
+                asynchronous: false
+                fillMode: Image.PreserveAspectCrop
+                source: m3DeskMenuRoot.glassGen > 0 ? ("image://deskglass/region/" + m3DeskMenuRoot.glassGen) : ""
+            }
+            Rectangle {
+                z: 10
+                anchors.fill: parent
+                radius: 18
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.24)
+            }
 
             Keys.onEscapePressed: m3DeskMenuRoot.closeMenu()
 
@@ -244,7 +312,7 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 10
+                anchors.margins: 8
                 spacing: 3
 
                 Repeater {
@@ -257,55 +325,114 @@ Item {
 
                         onYChanged: {
                             if (modelData.id === "newMenu")
-                                m3DeskMenuRoot.newRowY = m3RowWrap.y + 10
+                                m3DeskMenuRoot.newRowY = m3RowWrap.y + 8
                         }
                         Component.onCompleted: {
                             if (modelData.id === "newMenu")
-                                m3DeskMenuRoot.newRowY = m3RowWrap.y + 10
+                                m3DeskMenuRoot.newRowY = m3RowWrap.y + 8
                         }
 
                         Rectangle {
                             id: m3RowRect
                             readonly property bool rowActive: m3ItemMa.containsMouse || (modelData.id === "newMenu" && m3DeskMenuRoot.newSubOpen)
                             width: parent.width
-                            height: 31
-                            radius: 13
-                            color: rowActive ? m3Root.colPrimaryContainer : "transparent"
+                            height: 29
+                            radius: 10
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop {
+                                    position: 0.0
+                                    color: m3RowRect.rowActive ? Qt.rgba(1, 1, 1, 0.22) : "transparent"
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: m3RowRect.rowActive ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                                }
+                            }
+                            border.width: rowActive ? 1 : 0
+                            border.color: Qt.rgba(1, 1, 1, 0.34)
 
                             Row {
                                 anchors.fill: parent
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
-                                spacing: 9
+                                spacing: 8
 
-                                Text {
+                                Image {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 18
-                                    horizontalAlignment: Text.AlignHCenter
-                                    font.family: m3Root.iconFontName
-                                    font.pixelSize: 16
-                                    text: m3Root.hasSymbols ? modelData.sym : modelData.fb
-                                    color: m3RowRect.rowActive ? m3Root.colPrimary : m3Root.colOnLayer1
+                                    width: 17
+                                    height: 17
+                                    sourceSize.width: 48
+                                    sourceSize.height: 48
+                                    smooth: true
+                                    mipmap: true
+                                    source: m3DeskMenuRoot.ctxIconUrl(modelData.icon)
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.max(60, parent.width - 28 - (m3SubTxt.visible ? m3SubTxt.implicitWidth + 6 : 0))
+                                    width: Math.max(60, parent.width - 30 - (m3PillBadge.visible ? m3PillBadge.width + 8 : (m3ArrowImg.visible ? 18 : 0)))
                                     elide: Text.ElideRight
                                     text: modelData.label
                                     font.family: "Segoe UI"
                                     font.pixelSize: 12
-                                    font.weight: m3RowRect.rowActive ? Font.Bold : Font.DemiBold
-                                    color: m3RowRect.rowActive ? m3Root.colOnPrimaryContainer : m3Root.colOnLayer0
+                                    font.weight: m3RowRect.rowActive ? Font.DemiBold : Font.Medium
+                                    color: "#F8FAFC"
                                 }
-                                Text {
-                                    id: m3SubTxt
-                                    visible: modelData.sub !== ""
+                                Image {
+                                    id: m3ArrowImg
+                                    visible: modelData.pillKind === "arrow"
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.sub
-                                    font.family: "Segoe UI"
-                                    font.pixelSize: modelData.id === "newMenu" ? 11 : 10
-                                    color: m3Root.colOnLayer1
-                                    opacity: 0.68
+                                    width: 13
+                                    height: 13
+                                    sourceSize.width: 28
+                                    sourceSize.height: 28
+                                    smooth: true
+                                    opacity: 0.75
+                                    source: m3DeskMenuRoot.ctxIconUrl("chevron-right")
+                                }
+                                Rectangle {
+                                    id: m3PillBadge
+                                    visible: modelData.sub !== "" && modelData.pillKind !== "arrow"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: m3BadgeRow.implicitWidth + 14
+                                    height: 20
+                                    radius: (modelData.pillKind === "key" || modelData.pillKind === "shiftKey") ? 6 : 10
+                                    color: {
+                                        if (modelData.pillKind === "deep")
+                                            return Qt.rgba(46/255, 160/255, 118/255, 0.38)
+                                        if (modelData.pillKind === "on")
+                                            return Qt.rgba(52/255, 211/255, 153/255, 0.26)
+                                        return Qt.rgba(1, 1, 1, 0.09)
+                                    }
+                                    border.width: 1
+                                    border.color: {
+                                        if (modelData.pillKind === "deep")
+                                            return Qt.rgba(110/255, 231/255, 183/255, 0.48)
+                                        return Qt.rgba(1, 1, 1, 0.22)
+                                    }
+                                    Row {
+                                        id: m3BadgeRow
+                                        anchors.centerIn: parent
+                                        spacing: 4
+                                        Rectangle {
+                                            visible: modelData.pillKind === "on" || modelData.pillKind === "off"
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 5
+                                            height: 5
+                                            radius: 3
+                                            color: modelData.pillKind === "on" ? "#34D399" : Qt.rgba(1, 1, 1, 0.50)
+                                        }
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: modelData.sub
+                                            font.family: (modelData.pillKind === "key" || modelData.pillKind === "shiftKey") ? "Consolas" : "Segoe UI"
+                                            font.pixelSize: 10
+                                            font.weight: Font.DemiBold
+                                            color: modelData.pillKind === "deep"
+                                                ? "#D1FAE5"
+                                                : Qt.rgba(1, 1, 1, 0.86)
+                                        }
+                                    }
                                 }
                             }
 
@@ -317,8 +444,13 @@ Item {
                                 onEntered: {
                                     if (modelData.id === "newMenu") {
                                         m3NewCloseTimer.stop()
-                                        m3DeskMenuRoot.newRowY = m3RowWrap.y + 10
+                                        m3DeskMenuRoot.newRowY = m3RowWrap.y + 8
                                         m3DeskMenuRoot.refreshSubY()
+                                        if (!m3DeskMenuRoot.newSubOpen) {
+                                            m3DeskMenuRoot.subGlassGen = SystemControl.captureGlassRegion(
+                                                m3DeskMenuRoot.subPanelX, m3DeskMenuRoot.subPanelY,
+                                                m3DeskMenuRoot.subW, m3DeskMenuRoot.subH, 16, true)
+                                        }
                                         m3DeskMenuRoot.newSubOpen = true
                                     } else if (m3DeskMenuRoot.newSubOpen) {
                                         m3NewCloseTimer.restart()
@@ -334,10 +466,10 @@ Item {
 
                         Rectangle {
                             visible: !!modelData.sep
-                            width: parent.width - 12
+                            width: parent.width - 14
                             anchors.horizontalCenter: parent.horizontalCenter
                             height: 1
-                            color: m3Root.colLayer0Border
+                            color: Qt.rgba(1, 1, 1, 0.14)
                         }
                     }
                 }
@@ -358,7 +490,7 @@ Item {
         x: m3DeskMenuRoot.subPanelX
         y: m3DeskMenuRoot.subPanelY
         width: m3DeskMenuRoot.subW
-        height: m3SubCard.height
+        height: m3DeskMenuRoot.subH
 
         function syncGeo() {
             setPanelGeometry(m3DeskMenuRoot.subPanelX, m3DeskMenuRoot.subPanelY, width, height)
@@ -378,12 +510,28 @@ Item {
             x: 0
             y: 0
             width: m3DeskMenuRoot.subW
-            height: m3SubCol.implicitHeight + 16
-            radius: 18
-            color: m3Root.colLayer1
-            border.width: 1
-            border.color: m3Root.colLayer0Border
+            height: m3DeskMenuRoot.subH
+            radius: 16
+            color: m3DeskMenuRoot.subGlassGen > 0 ? "transparent" : Qt.rgba(14/255, 18/255, 28/255, 0.88)
+            border.width: 0
             opacity: m3DeskMenuRoot.popK
+
+            Image {
+                anchors.fill: parent
+                visible: m3DeskMenuRoot.subGlassGen > 0
+                cache: false
+                asynchronous: false
+                fillMode: Image.PreserveAspectCrop
+                source: m3DeskMenuRoot.subGlassGen > 0 ? ("image://deskglass/region/" + m3DeskMenuRoot.subGlassGen) : ""
+            }
+            Rectangle {
+                z: 10
+                anchors.fill: parent
+                radius: 16
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.24)
+            }
 
             HoverHandler {
                 onHoveredChanged: {
@@ -405,37 +553,51 @@ Item {
                 Repeater {
                     model: m3DeskMenuRoot.newSubItems
                     delegate: Column {
+                        id: m3SubRowWrap
                         required property var modelData
                         width: m3SubCol.width
                         spacing: 2
 
                         Rectangle {
                             width: parent.width
-                            height: 30
-                            radius: 11
-                            color: subMa.containsMouse ? m3Root.colPrimaryContainer : "transparent"
+                            height: 29
+                            radius: 10
+                            color: subMa.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                            border.width: subMa.containsMouse ? 1 : 0
+                            border.color: Qt.rgba(1, 1, 1, 0.28)
 
                             Row {
                                 anchors.fill: parent
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 spacing: 8
-                                Text {
+                                Image {
+                                    visible: modelData.icon !== ""
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 16
+                                    width: 17
+                                    height: 17
+                                    sourceSize.width: 36
+                                    sourceSize.height: 36
+                                    smooth: true
+                                    source: modelData.icon !== "" ? m3DeskMenuRoot.ctxIconUrl(modelData.icon) : ""
+                                }
+                                Text {
+                                    visible: modelData.icon === ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 17
                                     horizontalAlignment: Text.AlignHCenter
                                     font.family: m3Root.iconFontName
                                     font.pixelSize: 15
                                     text: m3Root.hasSymbols ? modelData.sym : modelData.fb
-                                    color: subMa.containsMouse ? m3Root.colPrimary : m3Root.colOnLayer1
+                                    color: "#E2E8F0"
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.label
                                     font.family: "Segoe UI"
                                     font.pixelSize: 12
-                                    font.weight: subMa.containsMouse ? Font.Bold : Font.DemiBold
-                                    color: subMa.containsMouse ? m3Root.colOnPrimaryContainer : m3Root.colOnLayer0
+                                    font.weight: subMa.containsMouse ? Font.DemiBold : Font.Medium
+                                    color: "#F8FAFC"
                                 }
                             }
                             MouseArea {
@@ -453,7 +615,7 @@ Item {
                             width: parent.width - 10
                             anchors.horizontalCenter: parent.horizontalCenter
                             height: 1
-                            color: m3Root.colLayer0Border
+                            color: Qt.rgba(1, 1, 1, 0.14)
                         }
                     }
                 }

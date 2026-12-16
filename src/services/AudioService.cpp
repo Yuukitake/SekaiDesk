@@ -45,7 +45,7 @@ QString friendlyAppName(const QString& exePath, const QString& displayName, DWOR
         if (!base.isEmpty())
             return base.at(0).toUpper() + base.mid(1);
     }
-    return pid == 0 ? QStringLiteral("System Sounds") : QStringLiteral("App %1").arg(pid);
+    return pid == 0 ? QStringLiteral("Âm thanh hệ thống") : QStringLiteral("Ứng dụng %1").arg(pid);
 }
 
 template <typename Fn>
@@ -418,7 +418,7 @@ void AudioService::refreshSessions()
                         QVariantMap m;
                         m.insert(QStringLiteral("id"), key);
                         m.insert(QStringLiteral("pid"), static_cast<qint64>(pid));
-                        m.insert(QStringLiteral("name"), isSys ? QStringLiteral("System Sounds")
+                        m.insert(QStringLiteral("name"), isSys ? QStringLiteral("Âm thanh hệ thống")
                                                                : friendlyAppName(exePath, dispName, pid));
                         m.insert(QStringLiteral("volume"), qBound(0, qRound(vol * 100.0f), 100));
                         m.insert(QStringLiteral("muted"), muted != FALSE);
@@ -499,7 +499,18 @@ void AudioService::setAppVolume(const QString& sessionId, int volume)
         pDev->Release();
     }
     pEnum->Release();
-    refreshSessions();
+
+    // Update m_sessions in-place so active QML slider delegates keep drag focus smoothly
+    const int volPct = qBound(0, volume, 100);
+    for (int i = 0; i < m_sessions.size(); ++i) {
+        QVariantMap row = m_sessions.at(i).toMap();
+        if (row.value(QStringLiteral("id")).toString() == sessionId) {
+            row.insert(QStringLiteral("volume"), volPct);
+            m_sessions[i] = row;
+            emit sessionVolumeUpdated(sessionId, volPct, row.value(QStringLiteral("muted")).toBool());
+            break;
+        }
+    }
 #else
     Q_UNUSED(sessionId);
     Q_UNUSED(volume);
@@ -564,6 +575,17 @@ void AudioService::toggleAppMute(const QString& sessionId)
         pDev->Release();
     }
     pEnum->Release();
+
+    for (int i = 0; i < m_sessions.size(); ++i) {
+        QVariantMap row = m_sessions.at(i).toMap();
+        if (row.value(QStringLiteral("id")).toString() == sessionId) {
+            const bool nextM = !row.value(QStringLiteral("muted")).toBool();
+            row.insert(QStringLiteral("muted"), nextM);
+            m_sessions[i] = row;
+            emit sessionVolumeUpdated(sessionId, row.value(QStringLiteral("volume")).toInt(), nextM);
+            return;
+        }
+    }
     refreshSessions();
 #else
     Q_UNUSED(sessionId);
@@ -622,7 +644,7 @@ void AudioService::refreshOutputDevices()
                 devId = QString::fromWCharArray(idW);
                 CoTaskMemFree(idW);
             }
-            QString devName = QStringLiteral("Audio Device");
+            QString devName = QStringLiteral("Thiết bị âm thanh");
             IPropertyStore* pProps = nullptr;
             if (SUCCEEDED(pDev->OpenPropertyStore(STGM_READ, &pProps)) && pProps) {
                 PROPVARIANT varName;

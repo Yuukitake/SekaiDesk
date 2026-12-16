@@ -4,9 +4,9 @@
     {
       "id": "material-you",
       "name": "Material You (End-4)",
-      "author": "Yuukitake · inspired by end-4",
-      "version": "2.2.0",
-      "description": "Dynamic Material 3 Expressive UI synced to your static or live wallpaper (Wallpaper Engine / Lively / DWM): Material Symbols, 4-edge Unified Bar & Dock, M3 Slanted Alt+Tab with live DWM previews, M3 Desktop Context Menu, editable User Card (name & avatar), Terminal sync (Alacritty + WT), rotatable widgets with Lock & Click-Through, and Control Center.",
+      "author": "Yuukitake \u00b7 inspired by end-4",
+      "version": "2.2.10",
+      "description": "Material 3 Expressive theme with live dynamic wallpaper color extraction (static, video, Wallpaper Engine / Lively), Material Symbols, 4-edge Unified Bar & Dock, custom Alt-Tab with live DWM previews, frosted glass Desktop Context Menu, Alacritty & WT terminal sync, free-placement widgets with lock & click-through, and Control Center.",
       "tags": [
         "Material 3",
         "Dynamic Color",
@@ -17,7 +17,7 @@
       "previewColorB": "#86EFAC",
       "license": "GPL-3.0",
       "downloadUrl": "https://raw.githubusercontent.com/Yuukitake/SekaiDesk/main/packs/material-you.zip",
-      "sizeKb": 777
+      "sizeKb": 1014
     }
   ]
 }
